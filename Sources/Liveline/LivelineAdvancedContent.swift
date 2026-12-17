@@ -581,11 +581,17 @@ extension LivelineAdvancedChartContent {
 
     private func resolvedRange(_ values: [Double]) -> ClosedRange<Double>? {
         guard let lower = values.min(), let upper = values.max() else { return nil }
+        let padding: Double
         if lower == upper {
-            let padding = max(abs(lower) * 0.05, 0.5)
-            return (lower - padding)...(upper + padding)
+            padding = max(abs(lower) * 0.05, 0.5)
+        } else {
+            // Scale first when opposite signs could overflow the full span.
+            let inset = lower < 0 && upper > 0
+                ? upper * 0.06 - lower * 0.06
+                : (upper - lower) * 0.06
+            padding = max(inset, 0.000_001)
         }
-        let padding = max((upper - lower) * 0.06, 0.000_001)
-        return (lower - padding)...(upper + padding)
+        let limit = Double.greatestFiniteMagnitude
+        return max(-limit, lower - padding)...min(limit, upper + padding)
     }
 }

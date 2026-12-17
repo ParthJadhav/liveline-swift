@@ -94,36 +94,29 @@ enum LivelineAdvancedMath {
     ) -> LivelineDensityProfile? {
         let originalValues = values.filter(\.isFinite).sorted()
         guard let minimum = originalValues.first, let maximum = originalValues.last else { return nil }
-        let maximumMagnitude = max(abs(minimum), abs(maximum))
-        let doubledMagnitude = maximumMagnitude * 2
-        let dataScale = doubledMagnitude.isFinite && doubledMagnitude > 0
-            ? doubledMagnitude
-            : max(maximumMagnitude, 1)
-        // A bandwidth many orders larger than tiny observations still owns
-        // the density domain. Change coordinates when its ratio overflows,
-        // rather than replacing that requested width with an unrelated one.
-        let scale: Double
-        if let requestedBandwidth, requestedBandwidth.isFinite, requestedBandwidth > 0,
-           !(requestedBandwidth / dataScale).isFinite {
-            scale = requestedBandwidth
-        } else {
-            scale = dataScale
-        }
-        let values = originalValues.map { $0 / scale }
+        // Subtract the nearer endpoint before scaling a one-sided distribution.
+        // A zero-straddling interval already has a safe origin, even at opposite finite extremes.
+        let requested = requestedBandwidth.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let origin = min(max(0, minimum), maximum)
+        let magnitude = max(abs(minimum - origin), abs(maximum - origin))
+        let dataScale = (magnitude * 2).livelineFinite(or: magnitude)
+        // A flat series has no spread to estimate. Give it a resolvable domain
+        // even if consecutive representable values are many units apart.
+        let flatBandwidth = max(minimum.ulp * 32, 0.000_001)
+        let scale = max(dataScale, requested ?? (magnitude == 0 ? flatBandwidth : 0))
+        let values = originalValues.map { ($0 - origin) / scale }
         let normalizedMinimum = values[0]
         let normalizedMaximum = values[values.count - 1]
-        // `values` is already finite and sorted (dividing by a positive scale
-        // preserves order), so the quantiles skip re-filtering and re-sorting.
+        // The affine transform preserves order, so the quantiles skip re-sorting.
         let normalizedLowerQuartile = quantile(sortedFinite: values, probability: 0.25)
         let normalizedUpperQuartile = quantile(sortedFinite: values, probability: 0.75)
-        let spread = max(normalizedMaximum - normalizedMinimum, 0.000_001)
+        let spread = normalizedMaximum - normalizedMinimum
         let bandwidth: Double
-        if let requestedBandwidth, requestedBandwidth.isFinite, requestedBandwidth > 0 {
-            let normalized = requestedBandwidth / scale
-            bandwidth = max(
-                normalized.isFinite ? normalized : Double.greatestFiniteMagnitude,
-                0.000_000_000_001)
-        } else if values.count > 1 {
+        if let requested {
+            bandwidth = max(requested / scale, 0.000_000_000_001)
+        } else if spread == 0 {
+            bandwidth = 1
+        } else {
             let mean = values.reduce(0, +) / Double(values.count)
             let variance = values.reduce(0) {
                 let deviation = $1 - mean
@@ -135,15 +128,15 @@ enum LivelineAdvancedMath {
                 (normalizedUpperQuartile - normalizedLowerQuartile) / 1.34)
             let scale = robustSigma > 0 ? robustSigma : spread / 4
             bandwidth = max(0.9 * scale * pow(Double(values.count), -0.2), spread / 200)
-        } else {
-            bandwidth = max(abs(normalizedMinimum) * 0.05, 0.000_001)
         }
 
         let padding = max(bandwidth * 2.5, spread * 0.04)
-        let normalizedLimit = min(
-            Double.greatestFiniteMagnitude / scale, Double.greatestFiniteMagnitude)
-        let domainMin = max(normalizedMinimum - padding, -normalizedLimit)
-        let domainMax = min(normalizedMaximum + padding, normalizedLimit)
+        let limit = Double.greatestFiniteMagnitude
+        // On the far side of zero, scale before subtracting the origin.
+        let lowerLimit = origin > 0 ? -limit / scale - origin / scale : (-limit - origin) / scale
+        let upperLimit = origin < 0 ? limit / scale - origin / scale : (limit - origin) / scale
+        let domainMin = max(normalizedMinimum - padding, lowerLimit)
+        let domainMax = min(normalizedMaximum + padding, upperLimit)
         let count = min(max(sampleCount, 24), 160)
         // Divide in stages so a large finite bandwidth does not overflow the
         // denominator and erase a representable (subnormal) density.
@@ -173,7 +166,8 @@ enum LivelineAdvancedMath {
             }
             let density = sum * gaussianScale
             peakDensity = max(peakDensity, density)
-            samples.append(LivelineDensitySample(value: normalizedValue * scale, density: density))
+            let value = origin.addingProduct(normalizedValue, scale)
+            samples.append(LivelineDensitySample(value: min(max(value, -limit), limit), density: density))
         }
         return LivelineDensityProfile(
             samples: samples,

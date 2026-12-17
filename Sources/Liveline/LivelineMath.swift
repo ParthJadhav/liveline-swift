@@ -151,7 +151,9 @@ enum LivelineMath {
         if speed >= 1 { return target }
         let clampedSpeed = min(max(speed, 0), 1)
         let normalized = 1 - pow(1 - clampedSpeed, deltaTime / 16.667)
-        return current + (target - current) * normalized
+        let delta = target - current
+        if delta.isFinite { return current + delta * normalized }
+        return current * (1 - normalized) + target * normalized
     }
 
     static func lerpCGFloat(_ current: CGFloat, _ target: CGFloat, speed: Double, deltaTime: TimeInterval) -> CGFloat {
@@ -509,7 +511,13 @@ struct LivelineLayout {
 
     func y(for value: Double) -> CGFloat {
         let range = max(0.001, maxValue - minValue)
-        let t = (value - minValue) / range
+        let y = bottomY - CGFloat((value - minValue) / range) * chartHeight
+        if range.isFinite && y.isFinite { return y }
+
+        // During range easing, a finite sample can be far beyond the old
+        // bounds. Only clamp when the usual extrapolation cannot be drawn.
+        guard minValue < maxValue else { return bottomY }
+        let t = LivelineScalar.unitPosition(value, in: minValue...maxValue)
         return bottomY - CGFloat(t) * chartHeight
     }
 

@@ -142,7 +142,8 @@ enum LivelineRenderer {
         let previousSmooth = state.smoothValue ?? currentValue
         let rangeForSpeed = max(0.001, (state.displayMax ?? currentValue + 0.2) - (state.displayMin ?? currentValue - 0.2))
         let valueGap = abs(currentValue - previousSmooth)
-        let adaptiveSpeed = config.lerpSpeed + (1 - min(valueGap / rangeForSpeed, 1)) * 0.20
+        let valueGapRatio = valueGap.isFinite ? min(valueGap / rangeForSpeed, 1) : 1
+        let adaptiveSpeed = config.lerpSpeed + (1 - valueGapRatio) * 0.20
         if input.motion.isPaused {
             state.smoothValue = previousSmooth
         } else if input.motion.settlesImmediately {
@@ -173,7 +174,8 @@ enum LivelineRenderer {
             case .closesGap:
                 let gapMin = abs(currentMin - range.lowerBound)
                 let gapMax = abs(currentMax - range.upperBound)
-                let gapRatio = min((gapMin + gapMax) / currentRange, 1)
+                let gap = gapMin + gapMax
+                let gapRatio = gap.isFinite ? min(gap / currentRange, 1) : 1
                 rangeSpeed = 0.15 + (1 - gapRatio) * 0.20
             case .followsValue:
                 rangeSpeed = adaptiveSpeed

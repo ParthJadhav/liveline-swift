@@ -90,6 +90,64 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(bins.cells[0].weight / bins.maximumWeight, 0.5)
     }
 
+    func testDensityShapeIsIndependentOfLargeOffsets() throws {
+        let observations = [0.0, 0.01, 0.02]
+        for bandwidth in [nil, 0.002] as [Double?] {
+            let base = try XCTUnwrap(LivelineAdvancedMath.densityProfile(
+                values: observations, bandwidth: bandwidth))
+            for offset in [-1e9, 1e9] {
+                let shifted = try XCTUnwrap(LivelineAdvancedMath.densityProfile(
+                    values: observations.map { $0 + offset }, bandwidth: bandwidth))
+                XCTAssertEqual(shifted.samples.count, base.samples.count)
+                let largestError = zip(base.samples, shifted.samples).map {
+                    abs(($1.value - offset) - $0.value)
+                }.max() ?? .infinity
+                XCTAssertLessThan(largestError, 2 * offset.ulp)
+                let shapeError = zip(base.samples, shifted.samples).map {
+                    abs($1.density / shifted.peakDensity - $0.density / base.peakDensity)
+                }.max() ?? .infinity
+                XCTAssertLessThan(shapeError, 0.000_01)
+            }
+        }
+    }
+
+    func testAdvancedPriceRangeRemainsFiniteAtDoubleLimits() throws {
+        let limit = Double.greatestFiniteMagnitude
+        func priceRange(_ low: Double, _ high: Double) throws -> ClosedRange<Double> {
+            let candle = LivelineCandleVolume(
+                time: 1, open: low, high: high, low: low, close: high, volume: 1)
+            let content = LivelineAdvancedChartContent.ohlcVolume([candle], .init())
+            let prepared = content.prepared(leftEdge: 0, rightEdge: 2, configuration: .init())
+            return try XCTUnwrap(prepared.rangeOverride)
+        }
+        XCTAssertEqual(try priceRange(10, 20), 9.4...20.6)
+        XCTAssertEqual(try priceRange(10, 10), 9.5...10.5)
+        for value in [-limit, limit] {
+            let range = try priceRange(value, value)
+            XCTAssertTrue(range.lowerBound.isFinite && range.upperBound.isFinite)
+            XCTAssertLessThan(range.lowerBound, range.upperBound)
+            XCTAssertTrue(range.contains(value))
+        }
+        let asymmetric = try priceRange(-limit, limit / 2)
+        XCTAssertEqual(asymmetric.lowerBound, -limit)
+        XCTAssertEqual(asymmetric.upperBound / limit, 0.59, accuracy: 1e-14)
+        let step = LivelineRenderer.pickGridInterval(
+            valueRange: limit, pxPerUnit: 200 / limit, minGap: 32)
+        XCTAssertTrue(step.isFinite && step > 0)
+
+        let range = try priceRange(-limit, limit)
+        XCTAssertEqual(range, -limit...limit)
+        var extreme = layout
+        extreme.minValue = range.lowerBound
+        extreme.maxValue = range.upperBound
+        XCTAssertEqual(extreme.y(for: -limit), extreme.bottomY)
+        XCTAssertEqual(extreme.y(for: 0), extreme.bottomY - extreme.chartHeight / 2)
+        XCTAssertEqual(extreme.y(for: limit), extreme.padding.top)
+        XCTAssertEqual(LivelineMath.lerp(-limit, limit, speed: 0.5, deltaTime: 16.667), 0)
+        XCTAssertEqual(layout.y(for: limit), layout.padding.top)
+        XCTAssertEqual(layout.y(for: -limit), layout.bottomY)
+    }
+
     func testDensityWithHugeBandwidthRemainsFiniteAndNonzero() throws {
         let profile = try XCTUnwrap(LivelineAdvancedMath.densityProfile(
             values: [0, 0], bandwidth: .greatestFiniteMagnitude))

@@ -320,6 +320,7 @@ extension LivelineRenderer {
         var best = Double.infinity
         for divisors in divisorSets {
             var span = pow(10, ceil(log10(valueRange)))
+            guard span.isFinite else { continue }
             var index = 0
             while span / divisors[index % divisors.count] * pxPerUnit >= minGap {
                 span /= divisors[index % divisors.count]
