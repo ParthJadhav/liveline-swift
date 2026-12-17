@@ -263,8 +263,24 @@ struct LivelineHexbinCell {
 struct LivelineHexbinLayout {
     var plot: CGRect
     var radius: CGFloat
-    /// Sorted by grid position: hex fills overlap slightly, so a stable order
-    /// keeps repeated renders of identical input byte-for-byte identical.
+    var verticalRadius: CGFloat { radius * plot.height / plot.width }
+
+    // Bin membership is independent of viewport shape. Project the vertices
+    // with the same two scale factors as the centers, including for hit tests.
+    func path(for cell: LivelineHexbinCell, scale: CGFloat = 1) -> Path {
+        var path = Path()
+        for index in 0..<6 {
+            let angle = Double(index) * Double.pi / 3
+            let point = CGPoint(
+                x: cell.center.x + CGFloat(cos(angle)) * radius * scale,
+                y: cell.center.y + CGFloat(sin(angle)) * verticalRadius * scale)
+            index == 0 ? path.move(to: point) : path.addLine(to: point)
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    /// Sorted by grid position to keep repeated renders deterministic.
     var cells: [LivelineHexbinCell]
     var maximumWeight: Double
 }
@@ -297,7 +313,7 @@ extension LivelineAdvancedLayout {
         let xMax = points.map(\.x).max() ?? 1
         let yMin = points.map(\.y).min() ?? 0
         let yMax = points.map(\.y).max() ?? 1
-        let radius = max(plot.width / CGFloat(style.resolvedBinsAcross) / 1.5, 2)
+        let radius = plot.width / CGFloat(style.resolvedBinsAcross) / 1.5
         let normalizedRadius = 1 / CGFloat(style.resolvedBinsAcross) / 1.5
         let normalizedRowHeight = normalizedRadius * sqrt(3)
 

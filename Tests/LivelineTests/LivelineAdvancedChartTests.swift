@@ -1567,6 +1567,12 @@ final class LivelineAdvancedChartTests: XCTestCase {
             wideHexbins.cells.map { ($0.column, $0.row, $0.count) }.description,
             tallHexbins.cells.map { ($0.column, $0.row, $0.count) }.description)
         XCTAssertEqual(wideHexbins.cells.map(\.weight), tallHexbins.cells.map(\.weight))
+        for hex in [wideHexbins, tallHexbins] {
+            let cell = try XCTUnwrap(hex.cells.first)
+            let bounds = hex.path(for: cell).boundingRect
+            XCTAssertEqual(bounds.width / hex.plot.width, 2 / 12.0, accuracy: 0.0001)
+            XCTAssertEqual(bounds.height / hex.plot.height, sqrt(3) / 12.0, accuracy: 0.0001)
+        }
 
         let tinyLayout = LivelineLayout(
             size: CGSize(width: 24, height: 24),

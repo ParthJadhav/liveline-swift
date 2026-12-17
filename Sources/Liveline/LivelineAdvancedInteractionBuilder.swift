@@ -311,7 +311,7 @@ enum LivelineAdvancedInteractionBuilder {
                         row(
                             LivelineStrings.labelWeight, configuration.formatValue(cell.weight),
                             palette.gridLabel),
-                    ], region: .circle(center: cell.center, radius: max(geometry.radius, 8)))
+                    ], region: .path(geometry.path(for: cell)))
             }
 
         case .marimekko(let columns, let style):

@@ -192,6 +192,12 @@ extension StorybookData {
         }
     }
 
+    static func depthConfiguration(theme: LivelineThemeMode) -> LivelineChartConfiguration {
+        var config = staticSnapshotConfig(theme: theme, window: 180, suffix: "")
+        config.formatValue = { $0.formatted(.number.precision(.fractionLength(2))) }
+        return config
+    }
+
     static var marketDepth: [LivelineOrderBookLevel] {
         (1...14).flatMap { index in
             [

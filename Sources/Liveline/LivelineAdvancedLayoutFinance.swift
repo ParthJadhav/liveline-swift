@@ -202,6 +202,7 @@ extension LivelineAdvancedLayout {
 
 struct LivelineMarketDepthLayout {
     var curve: LivelineMarketDepthCurve
+    var labelY: CGFloat?
     var plot: CGRect
     var priceDomain: ClosedRange<Double>
     var maximumSize: Double
@@ -235,8 +236,16 @@ extension LivelineAdvancedLayout {
         let curve = LivelineAdvancedMath.marketDepthCurve(levels)
         let all = curve.bids + curve.asks
         guard !all.isEmpty else { return nil }
-        let plot = LivelineRenderer.advancedPlotRect(layout)
+        var plot = LivelineRenderer.advancedPlotRect(layout)
             .livelineInset(dx: textScale.scaled(8), dy: textScale.scaled(8))
+        // The tallest step reaches the top of the plot. Keep price text
+        // outside the marks, sharing the reduced plot with hit testing.
+        let header = textScale.scaled(17)
+        let labelY = plot.height >= 3 * header ? plot.minY : nil
+        if labelY != nil {
+            plot.origin.y += header
+            plot.size.height -= header
+        }
         let minimum = all.map(\.time).min() ?? 0
         let maximum = all.map(\.time).max() ?? 1
         let priceDomain: ClosedRange<Double>
@@ -250,6 +259,7 @@ extension LivelineAdvancedLayout {
         }
         return LivelineMarketDepthLayout(
             curve: curve,
+            labelY: labelY,
             plot: plot,
             priceDomain: priceDomain,
             maximumSize: max(all.map(\.value).max() ?? 0, Double.leastNonzeroMagnitude),

@@ -88,6 +88,15 @@ final class LivelineReleaseRegressionTests: XCTestCase {
         }
     }
 
+    func testMarketDepthKeepsTheHighestStepBelowPriceLabels() throws {
+        let scale = LivelineTextScale(factor: 1.8)
+        let depth = try XCTUnwrap(LivelineAdvancedLayout.marketDepth(
+            levels: [.init(price: 99.82, bidSize: 3)], layout: layout, textScale: scale))
+        let point = try XCTUnwrap(depth.curve.bids.first)
+        let labelY = try XCTUnwrap(depth.labelY)
+        XCTAssertGreaterThan(depth.point(point).y - labelY, scale.scaled(12))
+    }
+
     func testRTLNetworkAndTinyDistributionGeometry() throws {
         var rtl = layout
         rtl.isRTL = true

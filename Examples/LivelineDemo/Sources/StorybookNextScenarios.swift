@@ -300,7 +300,7 @@ extension StorybookCatalog {
     ) {
         LivelineChart(
             marketDepth: StorybookData.marketDepth,
-            configuration: StorybookData.staticSnapshotConfig(theme: .dark, window: 180, suffix: "")
+            configuration: StorybookData.depthConfiguration(theme: .dark)
         )
     }
 

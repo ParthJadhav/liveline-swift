@@ -142,38 +142,26 @@ extension LivelineRenderer {
         let plot = geometry.plot
         let radius = geometry.radius
         if drawMarks {
-            let bleed = plot.insetBy(dx: -radius, dy: -radius)
+            let bleed = plot.insetBy(dx: -radius, dy: -geometry.verticalRadius)
             for cell in geometry.cells where bleed.contains(cell.center) {
                 let ratio = cell.weight / geometry.maximumWeight
                 let opacity =
                     style.resolvedMinimumOpacity
                     + (style.resolvedMaximumOpacity - style.resolvedMinimumOpacity) * ratio
                 context.fill(
-                    hexagon(center: cell.center, radius: radius * 0.94),
+                    geometry.path(for: cell, scale: 0.94),
                     with: .color(palette.line.opacity(opacity * reveal)))
             }
         }
-        if drawLabels, style.showsCounts {
+        if drawLabels, style.showsCounts, geometry.verticalRadius * 1.5 >= textScale.scaled(10) {
             for cell in geometry.cells where cell.count > 1 && plot.contains(cell.center) {
+                guard CGFloat(String(cell.count).count) * textScale.scaled(5) <= radius * 1.4 else { continue }
                 drawText(
                     "\(cell.count)", context: &context, at: cell.center, anchor: .center,
                     color: palette.tooltipText,
                     font: textScale.font(8, weight: .semibold, design: .monospaced))
             }
         }
-    }
-
-    static func hexagon(center: CGPoint, radius: CGFloat) -> Path {
-        var path = Path()
-        for index in 0..<6 {
-            let angle = Double(index) * Double.pi / 3
-            let point = CGPoint(
-                x: center.x + CGFloat(Foundation.cos(angle)) * radius,
-                y: center.y + CGFloat(Foundation.sin(angle)) * radius)
-            index == 0 ? path.move(to: point) : path.addLine(to: point)
-        }
-        path.closeSubpath()
-        return path
     }
 
     static func drawMarimekko(

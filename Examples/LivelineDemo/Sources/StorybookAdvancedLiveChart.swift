@@ -330,7 +330,7 @@ struct StorybookAdvancedLiveChart: View {
                         askSize: level.askSize * liveFactor(index + 3, elapsed: elapsed)
                     )
                 },
-                configuration: configuration(window: 180, suffix: "")
+                configuration: StorybookData.depthConfiguration(theme: .light)
             ))
 
         case "ohlc-volume-basic":

@@ -199,23 +199,23 @@ extension LivelineRenderer {
                     line, with: .color(palette.referenceLine), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
             }
         }
-        if drawLabels, let bid = curve.bestBid {
-            drawText(
-                String(
-                    format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelBid,
-                    configuration.formatValue(bid)), context: &context,
-                at: CGPoint(x: geometry.isRTL ? plot.maxX : plot.minX, y: plot.minY),
-                anchor: geometry.isRTL ? .topTrailing : .topLeading, color: style.bidColor,
-                font: textScale.font(9, weight: .semibold, design: .monospaced))
-        }
-        if drawLabels, let ask = curve.bestAsk {
-            drawText(
-                String(
-                    format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelAsk,
-                    configuration.formatValue(ask)), context: &context,
-                at: CGPoint(x: geometry.isRTL ? plot.minX : plot.maxX, y: plot.minY),
-                anchor: geometry.isRTL ? .topLeading : .topTrailing, color: style.askColor,
-                font: textScale.font(9, weight: .semibold, design: .monospaced))
+        guard drawLabels, let labelY = geometry.labelY else { return }
+        let font = textScale.font(9, weight: .semibold, design: .monospaced)
+        let hasBothSides = curve.bestBid != nil && curve.bestAsk != nil
+        let available = hasBothSides ? (plot.width - textScale.scaled(6)) / 2 : plot.width
+        for (price, name, color, trailing) in [
+            (curve.bestBid, LivelineStrings.labelBid, style.bidColor, geometry.isRTL),
+            (curve.bestAsk, LivelineStrings.labelAsk, style.askColor, !geometry.isRTL),
+        ] {
+            guard let price else { continue }
+            let label = String(format: LivelineStrings.accessibilityNamedValueFormat,
+                               name, configuration.formatValue(price))
+            // A truncated price can imply a different quote. Keep it in the
+            // tooltip when the complete text cannot fit.
+            guard measureText(label, context: context, font: font).width <= available else { continue }
+            drawText(label, context: &context,
+                     at: CGPoint(x: trailing ? plot.maxX : plot.minX, y: labelY),
+                     anchor: trailing ? .topTrailing : .topLeading, color: color, font: font)
         }
     }
 
@@ -359,22 +359,40 @@ extension LivelineRenderer {
                         symbol.move(to: CGPoint(x: rect.maxX, y: rect.minY))
                         symbol.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
                     } else {
-                        symbol.addEllipse(in: rect.insetBy(dx: 1, dy: 1))
+                        let inset = min(1, box * 0.15)
+                        symbol.addEllipse(in: rect.insetBy(dx: inset, dy: inset))
                     }
                     context.stroke(
                         symbol, with: .color(color),
-                        style: StrokeStyle(lineWidth: style.resolvedSymbolLineWidth, lineCap: .round))
+                        style: StrokeStyle(lineWidth: min(style.resolvedSymbolLineWidth, box * 0.4), lineCap: .round))
                 }
             }
         }
         if drawLabels {
-            drawText(
-                String(
-                    format: LivelineStrings.labelPointFigureLegendFormat,
-                    LivelineStrings.labelRising.lowercased(), LivelineStrings.labelFalling.lowercased()),
-                context: &context, at: CGPoint(x: layout.isRTL ? plot.maxX : plot.minX, y: plot.minY),
-                anchor: layout.isRTL ? .topTrailing : .topLeading,
-                color: palette.gridLabel, font: textScale.font(8, weight: .medium))
+            let legend = String(
+                format: LivelineStrings.labelPointFigureLegendFormat,
+                LivelineStrings.labelRising.lowercased(), LivelineStrings.labelFalling.lowercased())
+            let font = textScale.font(8, weight: .medium)
+            let size = measureText(legend, context: context, font: font)
+            guard size.width <= plot.width, size.height <= plot.height else { return }
+            // Keep the shared price scale intact. Place the legend in free
+            // space, preferring the reading edge, or omit it on dense charts.
+            for fraction: CGFloat in [0, 0.5, 1] {
+                let origin = CGPoint(
+                    x: plot.minX + (plot.width - size.width) * (layout.isRTL ? 1 - fraction : fraction),
+                    y: plot.minY)
+                let bounds = CGRect(origin: origin, size: size).insetBy(dx: -3, dy: -3)
+                let overlaps = columns.contains { column in
+                    let x = geometry.x(column: column)
+                    return x + box / 2 >= bounds.minX && x - box / 2 <= bounds.maxX
+                        && geometry.y(column.high) - box / 2 <= bounds.maxY
+                }
+                if !overlaps {
+                    drawText(legend, context: &context, at: origin, anchor: .topLeading,
+                             color: palette.gridLabel, font: font)
+                    break
+                }
+            }
         }
     }
 }

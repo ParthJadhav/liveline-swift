@@ -139,3 +139,12 @@ requirement; adding a Sendable constraint would restrict the public API. The
 streaming API was preserved. visionOS type-checking also reports existing
 `onChange` deprecations. This follow-up is local chart evidence; complete release
 acceptance still requires the publishing gates.
+
+## 0.8.0 release review
+
+The iPhone 17 Pro review covered ECDF, strip plot, bump, Gantt, ridgeline,
+market depth, hexbin and point-and-figure. A second pass verified the spread
+labels at 99.82 and 100.18 above the depth curves, a point-and-figure legend
+clear of the first column, and hexagon heights that follow the row spacing.
+The three updated light Dither images are in the advanced gallery. The earlier
+review boards are historical.

@@ -388,7 +388,9 @@ enum LivelineRenderer {
             animationTimestamp: animationTimestamp
         )
 
-        if config.fadeEffects {
+        // Only time series have a past edge. Fading a numeric or categorical
+        // plot would erase its first mark and labels.
+        if config.fadeEffects && capabilities.usesTimeAxis {
             drawLeftFade(context: &context, layout: layout)
         }
 
