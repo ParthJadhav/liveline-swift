@@ -93,14 +93,14 @@ jobs:
         include:
           - label: iOS 17.5
             artifact: ios-17
-            runner: macos-14
-            xcode: "15.4"
-            runtime_major: "17"
+            runner: macos-15
+            xcode: "16.4"
+            runtime: "17.5"
           - label: Current
             artifact: current
             runner: macos-latest
             xcode: latest-stable
-            runtime_major: latest
+            runtime: latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -114,6 +114,20 @@ jobs:
         run: |
           swift --version
           xcodebuild -version
+
+      - name: Install the pinned iOS simulator runtime
+        if: matrix.runtime != 'latest'
+        timeout-minutes: 20
+        env:
+          IOS_VERSION: ${{ matrix.runtime }}
+        run: |
+          set -euo pipefail
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS_VERSION//./-}"
+          if ! xcrun simctl list runtimes available -j | jq -e --arg id "$runtime" 'any(.runtimes[]; .identifier == $id)' >/dev/null; then
+            xcodebuild -downloadPlatform iOS -buildVersion "$IOS_VERSION"
+          fi
+          # Newly installed runtimes may not have any devices yet.
+          xcrun simctl create "iPhone 15 Pro (Liveline)" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro "$runtime"
 
       - name: Install pinned XcodeGen
         run: |
@@ -137,7 +151,7 @@ jobs:
           python3 - \
             "$ARTIFACT_DIR/devices.json" \
             "$ARTIFACT_DIR/destination.txt" \
-            "${{ matrix.runtime_major }}" <<'PY'
+            "${{ matrix.runtime }}" <<'PY'
           import json
           import pathlib
           import re
@@ -145,7 +159,7 @@ jobs:
 
           source = pathlib.Path(sys.argv[1])
           destination = pathlib.Path(sys.argv[2])
-          requested_major = sys.argv[3]
+          requested_runtime = sys.argv[3]
           payload = json.loads(source.read_text())
           candidates = []
           for runtime_id, devices in payload.get("devices", {}).items():
@@ -162,16 +176,17 @@ jobs:
                           "runtime": runtime_id,
                       })
 
-          if requested_major != "latest":
+          if requested_runtime != "latest":
+              requested_version = tuple(map(int, requested_runtime.split(".")))
               candidates = [
                   candidate
                   for candidate in candidates
-                  if candidate["version"][0] == int(requested_major)
+                  if candidate["version"] == requested_version
               ]
 
           if not candidates:
               raise SystemExit(
-                  f"No available iPhone simulator was found for runtime {requested_major}"
+                  f"No available iPhone simulator was found for runtime {requested_runtime}"
               )
 
           def device_score(candidate):
