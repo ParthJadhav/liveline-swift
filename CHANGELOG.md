@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-17
+
+- Adds `LivelineChart(data:)` and Date/Double key paths for app records.
+- Publishes a single bounded update per stream batch and reuses chart preparation,
+  distribution fingerprints and rank domains across unchanged frames.
+- Fixes decimal price grids, OHLC revisions, RTL distribution and market labels,
+  clipped Gantt progress and dependencies, sparse rank inspection, empty audio
+  graphs and the animation phase of still exports.
 
 - Fixes narrow numeric-domain positioning, tiny proportional chart values,
   contour interpolation, extreme density bandwidth and financial domains,

@@ -23,6 +23,7 @@ struct LivelineRenderInput {
     /// it once per body evaluation so the render pipeline can mirror the time
     /// axis, the gutters, and every hover coordinate.
     var isRTL: Bool = false
+    var exportElapsedTime: TimeInterval? = nil
 }
 
 enum LivelineRenderer {
@@ -124,7 +125,7 @@ enum LivelineRenderer {
         )
         let frame = state.frame(for: input.timestamp, isPaused: input.motion.isPaused)
         let dt = frame.deltaMilliseconds
-        let animationTimestamp = frame.elapsed
+        let animationTimestamp = input.exportElapsedTime ?? frame.elapsed
         let hasRenderableData = renderData.hasData
         let targetReveal = hasRenderableData && !config.loading ? 1.0 : 0.0
         if config.fadeEffects && !input.motion.settlesImmediately && !input.motion.isPaused {

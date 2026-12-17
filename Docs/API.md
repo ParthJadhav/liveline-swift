@@ -26,9 +26,30 @@ LivelineChart(data: points, value: latest)
     .frame(height: 280)
 ```
 
-Initializers:
+### Lines from points or app records
 
 ```swift
+struct Reading {
+    let date: Date
+    let latency: Double
+}
+
+let readings = [Reading(date: .now, latency: 42)]
+LivelineChart(readings, date: \.date, value: \.latency)
+LivelineChart(data: [LivelinePoint(time: 1, value: 42)])
+```
+
+Both forms derive the current value from the newest valid timestamp. Times are
+Unix seconds. Nonfinite samples are discarded and the last valid observation
+at each timestamp wins. Pass `data:value:` to display a separate quote.
+For live ingestion, `LivelineDataStream.replace(_:)` and batch append publish
+one bounded update after ordering, duplicate resolution and retention.
+
+### Public initializer index
+
+```swift
+LivelineChart(data:color:configuration:)
+LivelineChart(_:date:value:color:configuration:)
 LivelineChart(data:value:color:configuration:)
 LivelineChart(series:configuration:)
 LivelineChart(data:value:candles:candleWidth:liveCandle:lineData:lineValue:color:configuration:)

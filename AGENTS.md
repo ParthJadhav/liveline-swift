@@ -1,6 +1,9 @@
 # Working in Liveline Swift
 
-Start with the task routes below. Paths in the source column are relative to
+For apps consuming the library, start with [the integration guide](llms.txt) and
+[the public initializer index](Docs/API.md#public-initializer-index).
+
+For changes to the library, start with the task routes below. Paths in the source column are relative to
 `Sources/Liveline/` unless stated otherwise. Read [Architecture](Docs/Architecture.md)
 for the rendering flow and [Development](Docs/Development.md) for checks,
 prerequisites, and output locations. Keep the Swift package dependency-free

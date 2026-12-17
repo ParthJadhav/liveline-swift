@@ -42,7 +42,7 @@ struct LivelineContentOverlay {
         return true
     }
 
-    static let standard = LivelineContentOverlay()
+    static var standard: Self { Self() }
 }
 
 struct LivelineCandleOverlay {

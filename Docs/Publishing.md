@@ -32,6 +32,8 @@ Confirm local build evidence:
 ```bash
 swift test
 swift build -c release
+swift package dump-symbol-graph --minimum-access-level public
+python3 scripts/check_chart_api.py
 BASELINE_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*')
 swift package diagnose-api-breaking-changes "$BASELINE_TAG" --products Liveline
 xcodebuild docbuild -scheme Liveline -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO OTHER_DOCC_FLAGS='--warnings-as-errors'
@@ -73,7 +75,7 @@ Run `scripts/verify-release-ready.sh` immediately before tagging. Do not tag or
 publish from a commit that fails the check.
 
 ```bash
-VERSION=0.7.0
+VERSION=0.8.0
 git tag "$VERSION"
 git push origin "$VERSION"
 ```
@@ -87,7 +89,7 @@ git show --stat --oneline "$VERSION"
 Then depend on:
 
 ```swift
-.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.7.0")
+.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.8.0")
 ```
 
 ## GitHub Release

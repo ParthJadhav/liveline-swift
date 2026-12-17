@@ -304,7 +304,8 @@ extension LivelineChart {
                     timestamp: timestamp,
                     size: size,
                     textScale: textScale,
-                    isRTL: isRTL
+                    isRTL: isRTL,
+                    exportElapsedTime: rendersSettledFrame ? snapshotElapsedTime : nil
                 )
             )
         }

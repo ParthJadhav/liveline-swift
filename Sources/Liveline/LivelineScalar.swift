@@ -55,6 +55,16 @@ enum LivelineScalar {
         return scaled.isFinite ? scaled.rounded() / scale : value
     }
 
+    /// Keep the total finite without changing the relative sizes of marks.
+    static func positiveTotal<Element>(_ data: [Element], _ key: KeyPath<Element, Double>) -> Double {
+        var sum = 0.0
+        for entry in data {
+            sum += max(0, entry[keyPath: key])
+            if !sum.isFinite { return .greatestFiniteMagnitude }
+        }
+        return sum
+    }
+
     /// A finite arithmetic mean that never forms an overflowing sum.
     static func mean(_ values: [Double], fallback: Double = 0) -> Double {
         let values = values.filter(\.isFinite)

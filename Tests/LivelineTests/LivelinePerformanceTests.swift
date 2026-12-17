@@ -13,6 +13,13 @@ final class LivelinePerformanceTests: XCTestCase {
             throw XCTSkip("Run scripts/benchmark-performance.sh to execute performance benchmarks.")
         }
 
+        let stream = LivelineDataStream(capacity: 1_000)
+        let history = (0..<5_000).reversed().map { LivelinePoint(time: Double($0), value: Double($0)) }
+        benchmark(name: "stream.replace-reversed-5000", iterations: 10) { _ in
+            stream.replace(history)
+            return stream.points.count
+        }
+
         let fixture = makeFixture()
         let layout = makeLayout()
         let style = LivelineDitherStyle(bloom: .low, cellSize: 2, sparkleDensity: 0.018)

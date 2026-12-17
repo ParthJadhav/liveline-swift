@@ -156,7 +156,7 @@ final class LivelineSampleChartTests: XCTestCase {
             XCTAssertLessThan(axis.range.lowerBound, axis.range.upperBound)
             for value in values { XCTAssertTrue(axis.range.contains(value)) }
             if values.count > 1 { XCTAssertEqual(axis.range, values.min()!...values.max()!) }
-            let yAxis = try XCTUnwrap(descriptor.yAxis as? AXNumericDataAxisDescriptor)
+            let yAxis = try XCTUnwrap(descriptor.yAxis)
             XCTAssertEqual(yAxis.title, LivelineStrings.labelCumulativeProbability)
             XCTAssertEqual(yAxis.valueDescriptionProvider(0.5), 0.5.formatted(.percent.precision(.fractionLength(1))))
         }

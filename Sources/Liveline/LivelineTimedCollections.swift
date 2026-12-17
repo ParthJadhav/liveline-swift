@@ -4,6 +4,7 @@ protocol LivelineTimedDatum {
     var time: TimeInterval { get }
 }
 
+extension LivelineCandleVolume: LivelineTimedDatum {}
 extension LivelinePoint: LivelineTimedDatum {}
 extension LivelineRangePoint: LivelineTimedDatum {}
 extension LivelineBubblePoint: LivelineTimedDatum {}

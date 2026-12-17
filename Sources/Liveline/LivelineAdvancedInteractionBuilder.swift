@@ -126,9 +126,10 @@ enum LivelineAdvancedInteractionBuilder {
                 tasks: tasks, style: style, layout: layout, textScale: textScale)
             return LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
                 tasks, layout: layout
-            ).map { index in
+            ).compactMap { index in
                 let task = tasks[index]
-                let rect = geometry.rect(for: task, layout: layout)
+                let rect = geometry.rect(for: task, layout: layout).intersection(geometry.plot)
+                guard !rect.isEmpty else { return nil }
                 return target(
                     time: task.start,
                     value: task.end - task.start,
@@ -150,24 +151,36 @@ enum LivelineAdvancedInteractionBuilder {
         case .bump(let series, let style):
             guard
                 let geometry = LivelineAdvancedLayout.bump(
-                    series: series, style: style, layout: layout, textScale: textScale)
+                    series: series, style: style, layout: layout, textScale: textScale, state: state)
             else { return [] }
             return series.enumerated().flatMap { index, entry -> [LivelineInteractionTarget] in
                 let color = LivelineRenderer.advancedColor(
                     index: index, colors: style.colors, palette: palette)
-                guard
-                    let visible = geometry.visibleIndexRange(
-                        in: entry.points, includingBoundaryPoints: false)
-                else { return [] }
-                let visiblePoints = Array(entry.points[visible])
+                let line = geometry.clippedPoints(in: entry.points)
+                guard !line.isEmpty else { return [] }
                 let lineRegion = polylineRegion(
-                    visiblePoints.map {
-                        CGPoint(x: geometry.x(time: $0.time), y: geometry.y(rank: $0.rank))
-                    },
+                    line.map { CGPoint(x: geometry.x(time: $0.time), y: geometry.y(rank: $0.rank)) },
                     hitWidth: max(style.resolvedLineWidth, 12))
-                return nearestTimed(
-                    visiblePoints, targetLocation: targetLocation, layout: layout, time: \.time
-                ).map { point in
+                let markers = geometry.visibleIndexRange(in: entry.points, includingBoundaryPoints: false)
+                let inspectLine = !style.showsPoints || markers == nil
+                let candidates = markers.map { Array(entry.points[$0]) } ?? line
+                let selected: [LivelineRankPoint]
+                if let targetLocation {
+                    let time = geometry.time(at: targetLocation.x)
+                    if inspectLine, line.count > 1 {
+                        // A connecting segment is visible even when neither observation is.
+                        let right = line.firstIndex { $0.time >= time } ?? line.count - 1
+                        let a = line[max(0, right - 1)]
+                        let b = line[right]
+                        let t = LivelineScalar.unitPosition(time, in: a.time...b.time)
+                        selected = [.init(time: min(b.time, max(a.time, time)), rank: (1 - t) * a.rank + t * b.rank)]
+                    } else {
+                        selected = candidates.min { abs($0.time - time) < abs($1.time - time) }.map { [$0] } ?? []
+                    }
+                } else {
+                    selected = candidates
+                }
+                return selected.map { point in
                     let center = CGPoint(
                         x: geometry.x(time: point.time), y: geometry.y(rank: point.rank))
                     return target(
@@ -181,7 +194,7 @@ enum LivelineAdvancedInteractionBuilder {
                                 palette.gridLabel),
                             row(LivelineStrings.labelRank, configuration.formatValue(point.rank), color),
                         ],
-                        region: style.showsPoints
+                        region: !inspectLine
                             ? .circle(center: center, radius: max(style.resolvedPointSize / 2, 5))
                             : lineRegion
                     )
@@ -520,8 +533,8 @@ enum LivelineAdvancedInteractionBuilder {
                     levels: levels, layout: layout, textScale: textScale)
             else { return [] }
             return [
-                (LivelineStrings.labelBid, geometry.curve.bids, style.bidColor, geometry.plot.minX),
-                (LivelineStrings.labelAsk, geometry.curve.asks, style.askColor, geometry.plot.maxX),
+                (LivelineStrings.labelBid, geometry.curve.bids, style.bidColor, geometry.bidBoundaryX),
+                (LivelineStrings.labelAsk, geometry.curve.asks, style.askColor, geometry.askBoundaryX),
             ].flatMap { label, points, color, boundaryX in
                 let lineRegion = LivelineRenderer.depthCurvePaths(
                     points: points, plot: geometry.plot, point: geometry.point,

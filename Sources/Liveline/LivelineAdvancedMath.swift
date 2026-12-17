@@ -208,18 +208,27 @@ enum LivelineAdvancedMath {
         return start..<low
     }
 
+    // Decimal price ticks can land just below an integer after subtracting
+    // two large prices. Snap only within the rounding error of the operands.
+    private static func gridFloor(_ delta: Double, size: Double, anchor: Double) -> Double {
+        let units = delta / size
+        let nearest = units.rounded()
+        let tolerance = min(0.000001, 4 * max(anchor.ulp, delta.ulp) / size)
+        return abs(units - nearest) <= tolerance ? nearest : units.rounded(.down)
+    }
+
     static func renkoBricks(points: [LivelinePoint], brickSize: Double) -> [LivelineRenkoBrick] {
         let points = LivelineInputNormalizer.points(points)
         guard let first = points.first else { return [] }
         let size = brickSize.livelinePositive(atLeast: 0.000_001, fallback: 1)
-        var anchor = (first.value / size).rounded(.down) * size
+        var anchor = gridFloor(first.value, size: size, anchor: first.value) * size
         var result: [LivelineRenkoBrick] = []
         result.reserveCapacity(points.count)
 
         for point in points.dropFirst() {
             let delta = point.value - anchor
             let direction = delta >= 0 ? 1.0 : -1.0
-            let rawCount = (abs(delta) / size).rounded(.down)
+            let rawCount = gridFloor(abs(delta), size: size, anchor: anchor)
             // A move this large cannot be represented faithfully inside the
             // bounded derived-series contract. Reject it instead of returning a
             // truncated chart whose final brick and internal anchor disagree
@@ -308,8 +317,8 @@ enum LivelineAdvancedMath {
 
         for point in points.dropFirst() {
             guard
-                let upBoxes = representableBoxDelta(point.value - anchor, size: size),
-                let downBoxes = representableBoxDelta(anchor - point.value, size: size)
+                let upBoxes = representableBoxDelta(point.value - anchor, size: size, anchor: anchor),
+                let downBoxes = representableBoxDelta(anchor - point.value, size: size, anchor: anchor)
             else { return [] }
 
             if direction == 0 {
@@ -363,8 +372,8 @@ enum LivelineAdvancedMath {
         return columns
     }
 
-    private static func representableBoxDelta(_ delta: Double, size: Double) -> Int? {
-        let quotient = (delta / size).rounded(.down)
+    private static func representableBoxDelta(_ delta: Double, size: Double, anchor: Double) -> Int? {
+        let quotient = gridFloor(delta, size: size, anchor: anchor)
         guard
             quotient.isFinite,
             quotient > Double(Int.min),

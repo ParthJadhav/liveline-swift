@@ -50,6 +50,36 @@ public struct LivelineChart: View {
     @FocusState var remoteChartHasFocus: Bool
     #endif
 
+    /// Plots a line using the newest finite sample as its current value.
+    /// Times are Unix seconds. When times repeat, the last valid sample wins.
+    /// Pass an explicit ``init(data:value:color:configuration:)`` for a separate live quote.
+    public init(
+        data: [LivelinePoint],
+        color: Color = Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255),
+        configuration: LivelineChartConfiguration = .init()
+    ) {
+        // The normalizer resolves a missing quote after ordering the samples.
+        self.init(data: data, value: .nan, color: color, configuration: configuration)
+    }
+
+    /// Plots a line directly from records with a Date and a Double property.
+    ///
+    /// ```swift
+    /// LivelineChart(readings, date: \.recordedAt, value: \.temperature)
+    /// ```
+    public init<Records: Collection>(
+        _ records: Records,
+        date: KeyPath<Records.Element, Date>,
+        value: KeyPath<Records.Element, Double>,
+        color: Color = Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255),
+        configuration: LivelineChartConfiguration = .init()
+    ) {
+        let points = records.map {
+            LivelinePoint(time: $0[keyPath: date].timeIntervalSince1970, value: $0[keyPath: value])
+        }
+        self.init(data: points, color: color, configuration: configuration)
+    }
+
     public init(
         data: [LivelinePoint],
         value: Double,

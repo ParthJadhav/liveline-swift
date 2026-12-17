@@ -875,7 +875,7 @@ enum LivelineInputNormalizer {
         }
     }
 
-    private static func timed<Element: LivelineTimedDatum & Equatable>(
+    static func timed<Element: LivelineTimedDatum & Equatable>(
         _ source: [Element],
         normalize: (Element) -> Element?
     ) -> [Element] {

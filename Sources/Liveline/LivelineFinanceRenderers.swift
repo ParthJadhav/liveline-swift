@@ -199,7 +199,7 @@ extension LivelineRenderer {
                     line, with: .color(palette.referenceLine), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
             }
         }
-        if drawLabels, let bid = curve.bestBid, let ask = curve.bestAsk {
+        if drawLabels, let bid = curve.bestBid {
             drawText(
                 String(
                     format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelBid,
@@ -207,6 +207,8 @@ extension LivelineRenderer {
                 at: CGPoint(x: geometry.isRTL ? plot.maxX : plot.minX, y: plot.minY),
                 anchor: geometry.isRTL ? .topTrailing : .topLeading, color: style.bidColor,
                 font: textScale.font(9, weight: .semibold, design: .monospaced))
+        }
+        if drawLabels, let ask = curve.bestAsk {
             drawText(
                 String(
                     format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelAsk,
@@ -370,7 +372,8 @@ extension LivelineRenderer {
                 String(
                     format: LivelineStrings.labelPointFigureLegendFormat,
                     LivelineStrings.labelRising.lowercased(), LivelineStrings.labelFalling.lowercased()),
-                context: &context, at: CGPoint(x: plot.minX, y: plot.minY), anchor: .topLeading,
+                context: &context, at: CGPoint(x: layout.isRTL ? plot.maxX : plot.minX, y: plot.minY),
+                anchor: layout.isRTL ? .topTrailing : .topLeading,
                 color: palette.gridLabel, font: textScale.font(8, weight: .medium))
         }
     }

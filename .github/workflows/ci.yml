@@ -178,6 +178,8 @@ jobs:
           fi
           echo "Comparing public API with $BASELINE_TAG"
           swift package diagnose-api-breaking-changes "$BASELINE_TAG" --products Liveline
+          swift package dump-symbol-graph --minimum-access-level public
+          python3 scripts/check_chart_api.py
 
       - name: Build DocC documentation
         if: needs.validate.outputs.full == 'true' && needs.validate.outputs.source == 'true'

@@ -50,6 +50,7 @@ enum LivelineAdvancedAudioGraph {
                 series: series, isCategorical: false, categoryOrder: [], valueRange: range)
         }
 
+        guard !content.isEmpty else { return time([]) }
         switch content {
         case .ecdf(let series, _):
             return LivelineAdvancedAudioGraphDescriptor(
@@ -94,14 +95,18 @@ enum LivelineAdvancedAudioGraph {
                 guard let visibleRange else { return true }
                 return task.end >= visibleRange.lowerBound && task.start <= visibleRange.upperBound
             }
+            // Duration and completion share an axis. Scale duration to the
+            // longest visible task only when completion is also present.
+            let longest = visible.reduce(0.0) { max($0, $1.end - $1.start) }
+            let scale = style.showsProgress && longest > 0 ? longest : 1
             var series = [
                 LivelineAudioGraphSeries(
-                    name: LivelineStrings.labelDuration,
+                    name: style.showsProgress ? LivelineStrings.labelRelativeDuration : LivelineStrings.labelDuration,
                     isContinuous: false,
                     points: visible.map { task in
                         LivelineAudioGraphPoint(
                             time: max(task.start, visibleRange?.lowerBound ?? task.start),
-                            category: nil, value: task.end - task.start)
+                            category: nil, value: (task.end - task.start) / scale)
                     })
             ]
             if style.showsProgress {
@@ -115,7 +120,7 @@ enum LivelineAdvancedAudioGraph {
                                 category: nil, value: task.progress)
                         }))
             }
-            return time(series)
+            return time(series, range: style.showsProgress ? 0...1 : nil)
         case .chord(let links, _):
             let nodeSamples = LivelineAdvancedLayout.chordNodeTotals(links).map {
                 ($0.label, $0.value)

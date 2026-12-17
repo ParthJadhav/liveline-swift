@@ -58,7 +58,7 @@ extension LivelineAdvancedLayout {
     ) -> LivelineVolumeProfileLayout {
         let valid = volumeProfileLevels(levels)
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(5), dy: textScale.scaled(5))
+            .livelineInset(dx: textScale.scaled(5), dy: textScale.scaled(5))
         let labelWidth = style.showsValues
             ? min(textScale.scaled(70), max(plot.width - 1, 0))
             : 0
@@ -236,7 +236,7 @@ extension LivelineAdvancedLayout {
         let all = curve.bids + curve.asks
         guard !all.isEmpty else { return nil }
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(8), dy: textScale.scaled(8))
+            .livelineInset(dx: textScale.scaled(8), dy: textScale.scaled(8))
         let minimum = all.map(\.time).min() ?? 0
         let maximum = all.map(\.time).max() ?? 1
         let priceDomain: ClosedRange<Double>

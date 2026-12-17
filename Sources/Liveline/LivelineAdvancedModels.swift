@@ -12,7 +12,7 @@ public struct LivelineDistributionSeries: Identifiable, Hashable, Sendable {
     public init(id: String, label: String, values: [Double]) {
         self.id = id
         self.label = label
-        self.values = values.filter(\.isFinite)
+        self.values = values.allSatisfy(\.isFinite) ? values : values.filter(\.isFinite)
     }
 }
 

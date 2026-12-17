@@ -84,6 +84,8 @@ final class LivelineRenderState: ObservableObject {
     private var sankeyKey: LivelineSankeyKey?
     private var sankeyCache: LivelineSankeyGraph?
     private var sankeySource: [LivelineSankeyLink]?
+    private var rankSource: [LivelineRankSeries]?
+    private var rankDomain: ClosedRange<Double>?
     private var contourKey: LivelineContourKey?
     private var contourCache: LivelineContourGeometry?
     private var ecdfSource: [LivelineDistributionSeries]?
@@ -273,6 +275,16 @@ final class LivelineRenderState: ObservableObject {
         return graph
     }
 
+    func bumpDomain(_ series: [LivelineRankSeries]) -> ClosedRange<Double>? {
+        if let rankSource, rankSource.count == series.count,
+           zip(rankSource, series).allSatisfy({ $0.points.livelineSharesStorage(with: $1.points) }) {
+            return rankDomain
+        }
+        rankSource = series
+        rankDomain = LivelineAdvancedLayout.bumpDomain(series)
+        return rankDomain
+    }
+
     /// Bicubic sampling and isoline stitching are substantially more expensive
     /// than painting the resulting paths. Cache the settled geometry across
     /// reveal frames and Dither's separate mark/text passes.
@@ -314,9 +326,6 @@ final class LivelineRenderState: ObservableObject {
         return geometry
     }
 
-    /// KDE sorts observations and scans them for every sample in the profile.
-    /// The mark, text, and active-interaction passes all read the same result,
-    /// so retain it until either the observations or bandwidth changes.
     func ecdfSeries(_ series: [LivelineDistributionSeries]) -> [LivelineECDFSeries] {
         if ecdfSource == series { return ecdfCache }
         ecdfSource = series
@@ -326,6 +335,9 @@ final class LivelineRenderState: ObservableObject {
         return ecdfCache
     }
 
+    /// KDE sorts observations and scans them for every sample in the profile.
+    /// The mark, text, and active-interaction passes all read the same result,
+    /// so retain it until either the observations or bandwidth changes.
     func distributionProfiles(
         series: [LivelineDistributionSeries],
         bandwidth: Double?
@@ -476,6 +488,8 @@ final class LivelineRenderState: ObservableObject {
         sankeyKey = nil
         sankeyCache = nil
         sankeySource = nil
+        rankSource = nil
+        rankDomain = nil
         contourKey = nil
         contourCache = nil
         paletteCache.removeAll(keepingCapacity: true)

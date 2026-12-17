@@ -22,7 +22,7 @@ DEFAULT_MANIFEST = (
 )
 # Only these marked current facts are checked; release records stay historical.
 CATALOG_FACTS = {
-    "README.md": ("scenarios",),
+    "README.md": ("scenarios", "families"),
     "Docs/Development.md": ("scenarios", "families", "advanced"),
     "Docs/ParityStatus.md": ("scenarios", "families"),
     "Docs/AdvancedCharts.md": ("advanced",),

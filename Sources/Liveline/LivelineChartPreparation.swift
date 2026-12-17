@@ -84,7 +84,7 @@ enum LivelineChartPreparer {
             )
         }
         if let state, let key, let cached = state.preparedChart(for: key) {
-            if key.ignoresWindow
+            if key.ignoresWindow || (key.leftEdge == leftEdge && key.rightEdge == rightEdge)
                 || cached.rangePointsFit(leftEdge: leftEdge, rightEdge: rightEdge) {
                 return cached
             }
@@ -116,7 +116,7 @@ enum LivelineChartPreparer {
             state.storePreparedChart(prepared, for: key, retaining: content)
         }
         guard let key else { return prepared }
-        if key.ignoresWindow
+        if key.ignoresWindow || (key.leftEdge == leftEdge && key.rightEdge == rightEdge)
             || prepared.rangePointsFit(leftEdge: leftEdge, rightEdge: rightEdge) {
             return prepared
         }

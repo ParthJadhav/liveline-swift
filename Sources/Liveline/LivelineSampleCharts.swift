@@ -86,8 +86,15 @@ enum LivelineSampleChartGeometry {
     }
 
     static func domain(_ series: [LivelineDistributionSeries]) -> ClosedRange<Double> {
-        let values = series.flatMap(\.values).filter(\.isFinite)
-        guard let lower = values.min(), let upper = values.max() else { return 0...1 }
+        var lower = Double.infinity
+        var upper = -Double.infinity
+        for entry in series {
+            for value in entry.values where value.isFinite {
+                lower = min(value, lower)
+                upper = max(value, upper)
+            }
+        }
+        guard lower <= upper else { return 0...1 }
         // A constant distribution lives at the midpoint without inventing a padded numeric span.
         return lower...upper
     }

@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension CGRect {
+    /// Leave a finite body when scaled padding exceeds the available space.
+    func livelineInset(dx: CGFloat, dy: CGFloat) -> CGRect {
+        insetBy(dx: min(dx, width * 0.45), dy: min(dy, height * 0.45))
+    }
+}
+
 /// The single source of truth for where every advanced chart places its marks.
 ///
 /// Drawing and hit testing are two readers of the same geometry. When each one
@@ -120,8 +127,8 @@ extension LivelineAdvancedLayout {
     ) -> LivelineViolinLayout {
         let profiles = suppliedProfiles ?? distributionProfiles(series, bandwidth: style.bandwidth)
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(4), dy: textScale.scaled(4))
-        let labelHeight = style.showsLabels ? textScale.scaled(22) : 0
+            .livelineInset(dx: textScale.scaled(4), dy: textScale.scaled(4))
+        let labelHeight = style.showsLabels ? min(plot.height * 0.45, textScale.scaled(22)) : 0
         let lower = profiles.compactMap { $0.profile.samples.first?.value }.min() ?? 0
         let upper = profiles.compactMap { $0.profile.samples.last?.value }.max() ?? 1
         return LivelineViolinLayout(
@@ -143,10 +150,10 @@ extension LivelineAdvancedLayout {
     ) -> LivelineRidgelineLayout {
         let profiles = suppliedProfiles ?? distributionProfiles(series, bandwidth: style.bandwidth)
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(4), dy: textScale.scaled(8))
+            .livelineInset(dx: textScale.scaled(4), dy: textScale.scaled(8))
         let labelWidth = style.showsLabels ? min(textScale.scaled(82), layout.chartWidth * 0.24) : 0
         let body = CGRect(
-            x: plot.minX + labelWidth,
+            x: plot.minX + (layout.isRTL ? 0 : labelWidth),
             y: plot.minY,
             width: max(plot.width - labelWidth, 1),
             height: plot.height
@@ -231,7 +238,7 @@ extension LivelineAdvancedLayout {
         let weekdayGutter = style.showsWeekdayLabels ? textScale.scaled(22) : 0
         let monthGutter = style.showsMonthLabels ? textScale.scaled(18) : 0
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(4), dy: textScale.scaled(4))
+            .livelineInset(dx: textScale.scaled(4), dy: textScale.scaled(4))
         let body = CGRect(
             x: layout.isRTL ? plot.minX : plot.minX + weekdayGutter,
             y: plot.minY + monthGutter,
@@ -323,7 +330,7 @@ extension LivelineAdvancedLayout {
         let maximumLane = min(max(tasks.map(\.lane).max() ?? 0, 0), 10_000)
         let laneCount = maximumLane + 1
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(2), dy: textScale.scaled(4))
+            .livelineInset(dx: textScale.scaled(2), dy: textScale.scaled(4))
         return LivelineGanttLayout(
             plot: plot,
             slot: plot.height / CGFloat(laneCount),
@@ -364,6 +371,32 @@ struct LivelineBumpLayout {
     func x(time: TimeInterval) -> CGFloat {
         let x = LivelineRenderer.mapped(time, from: timeDomain, to: body.minX...body.maxX)
         return isRTL ? body.minX + body.maxX - x : x
+    }
+
+    func time(at x: CGFloat) -> TimeInterval {
+        let fraction = min(1, max(0, (x - body.minX) / body.width))
+        return timeDomain.lowerBound + Double(isRTL ? 1 - fraction : fraction)
+            * (timeDomain.upperBound - timeDomain.lowerBound)
+    }
+
+    /// Intersect a straight rank segment with the time window before drawing.
+    /// Clamping only X would move offscreen ranks onto the visible endpoints.
+    func clippedPoints(in points: [LivelineRankPoint]) -> [LivelineRankPoint] {
+        guard let range = visibleIndexRange(in: points, includingBoundaryPoints: true) else { return [] }
+        var result = Array(points[range])
+        guard result.count >= 2 else { return result }
+        func sample(_ a: LivelineRankPoint, _ b: LivelineRankPoint, at time: Double) -> LivelineRankPoint {
+            let t = LivelineScalar.unitPosition(time, in: a.time...b.time)
+            return .init(time: time, rank: (1 - t) * a.rank + t * b.rank)
+        }
+        let last = result.count - 1
+        if result[0].time < timeDomain.lowerBound {
+            result[0] = sample(result[0], result[1], at: timeDomain.lowerBound)
+        }
+        if result[last].time > timeDomain.upperBound {
+            result[last] = sample(result[last - 1], result[last], at: timeDomain.upperBound)
+        }
+        return result
     }
 
     func y(rank: Double) -> CGFloat {
@@ -416,18 +449,30 @@ struct LivelineBumpLayout {
 }
 
 extension LivelineAdvancedLayout {
+    static func bumpDomain(_ series: [LivelineRankSeries]) -> ClosedRange<Double>? {
+        var minimum = Double.infinity
+        var maximum = -Double.infinity
+        for entry in series {
+            for point in entry.points {
+                minimum = min(minimum, point.rank)
+                maximum = max(maximum, point.rank)
+            }
+        }
+        return minimum <= maximum ? minimum...maximum : nil
+    }
+
     static func bump(
         series: [LivelineRankSeries],
         style: LivelineBumpStyle,
         layout: LivelineLayout,
-        textScale: LivelineTextScale
+        textScale: LivelineTextScale,
+        state: LivelineRenderState? = nil
     ) -> LivelineBumpLayout? {
-        let ranks = series.flatMap(\.points).map(\.rank)
-        guard let minimum = ranks.min(), let maximum = ranks.max() else { return nil }
+        guard let domain = state?.bumpDomain(series) ?? bumpDomain(series) else { return nil }
         let labelReserve =
             style.showsEndLabels ? min(textScale.scaled(82), layout.chartWidth * 0.26) : 0
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(3), dy: textScale.scaled(8))
+            .livelineInset(dx: textScale.scaled(3), dy: textScale.scaled(8))
         return LivelineBumpLayout(
             body: CGRect(
                 x: plot.minX + (layout.isRTL ? labelReserve : 0),
@@ -435,7 +480,7 @@ extension LivelineAdvancedLayout {
                 width: max(plot.width - labelReserve, 1),
                 height: plot.height
             ),
-            rankDomain: minimum...maximum,
+            rankDomain: domain,
             lowerRankIsBetter: style.lowerRankIsBetter,
             timeDomain: layout.leftEdge...(layout.leftEdge == layout.rightEdge
                 ? layout.rightEdge + 1 : layout.rightEdge),

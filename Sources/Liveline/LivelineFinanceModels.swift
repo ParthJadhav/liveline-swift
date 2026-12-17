@@ -168,7 +168,7 @@ public struct LivelineCandleVolume: Identifiable, Hashable, Sendable {
         let high = high.isFinite ? high : open
         let low = low.isFinite ? low : open
         let close = close.isFinite ? close : open
-        self.time = time.isFinite ? time : 0
+        self.time = LivelineScalar.time(time) ?? 0
         self.open = open
         self.high = max(low, high, open, close)
         self.low = min(low, high, open, close)

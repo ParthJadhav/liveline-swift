@@ -86,7 +86,7 @@ extension LivelineRenderer {
                 drawLabels: drawLabels)
         case .bump(let data, let style):
             drawBump(
-                context: &context, series: data, style: style, layout: layout, palette: palette,
+                context: &context, state: state, series: data, style: style, layout: layout, palette: palette,
                 reveal: reveal, textScale: textScale, drawMarks: drawMarks, drawLabels: drawLabels)
         case .horizon(let data, let style):
             drawHorizon(
@@ -289,8 +289,9 @@ extension LivelineRenderer {
                     return CGPoint(x: x, y: y)
                 }
                 var path = LivelineMath.monotoneSplinePath(points: ridgePoints)
-                path.addLine(to: CGPoint(x: body.maxX, y: baseline))
-                path.addLine(to: CGPoint(x: body.minX, y: baseline))
+                guard let first = ridgePoints.first, let last = ridgePoints.last else { continue }
+                path.addLine(to: CGPoint(x: last.x, y: baseline))
+                path.addLine(to: CGPoint(x: first.x, y: baseline))
                 path.closeSubpath()
                 var markLayer = context
                 markLayer.clip(to: Path(horizontalRevealClip(
@@ -340,8 +341,9 @@ extension LivelineRenderer {
         let monthFormatter: DateFormatter? = {
             guard drawLabels, style.showsMonthLabels else { return nil }
             let formatter = DateFormatter()
-            formatter.calendar = calendar
             formatter.locale = calendar.locale
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
             formatter.dateFormat = "MMM"
             return formatter
         }()
@@ -420,11 +422,15 @@ extension LivelineRenderer {
         guard !tasks.isEmpty else { return }
         let geometry = LivelineAdvancedLayout.gantt(
             tasks: tasks, style: style, layout: layout, textScale: textScale)
-        let taskByID = LivelineAdvancedLayout.ganttTasksByID(tasks)
+        var context = context
+        context.clip(to: Path(geometry.plot))
         let visibleTaskIndices = LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
             tasks, layout: layout)
 
         if drawMarks, style.showsDependencies {
+            let taskByID = LivelineAdvancedLayout.ganttTasksByID(tasks)
+            var connectors = context
+            connectors.opacity *= reveal
             for index in visibleTaskIndices {
                 let task = tasks[index]
                 for dependencyID in task.dependencyIDs {
@@ -438,7 +444,7 @@ extension LivelineRenderer {
                     path.addLine(to: CGPoint(x: bend, y: start.y))
                     path.addLine(to: CGPoint(x: bend, y: end.y))
                     path.addLine(to: end)
-                    context.stroke(
+                    connectors.stroke(
                         path, with: .color(palette.referenceLine),
                         style: StrokeStyle(lineWidth: 1, lineJoin: .round))
                 }
@@ -467,7 +473,9 @@ extension LivelineRenderer {
                         Path(roundedRect: rect, cornerRadius: radius), with: .color(color), lineWidth: 1.25)
                 }
             }
-            if drawLabels, style.showsLabels, rect.width >= textScale.scaled(34) {
+            let visible = rect.intersection(geometry.plot)
+            if drawLabels, style.showsLabels, visible.width >= textScale.scaled(34) {
+                let rect = visible
                 var labelLayer = context
                 labelLayer.clip(to: Path(rect.insetBy(dx: 3, dy: 0)))
                 drawText(
@@ -486,6 +494,7 @@ extension LivelineRenderer {
 
     static func drawBump(
         context: inout GraphicsContext,
+        state: LivelineRenderState,
         series: [LivelineRankSeries],
         style: LivelineBumpStyle,
         layout: LivelineLayout,
@@ -497,7 +506,7 @@ extension LivelineRenderer {
     ) {
         guard
             let geometry = LivelineAdvancedLayout.bump(
-                series: series, style: style, layout: layout, textScale: textScale)
+                series: series, style: style, layout: layout, textScale: textScale, state: state)
         else { return }
         let body = geometry.body
         for (index, entry) in series.enumerated() where !entry.points.isEmpty {
@@ -509,11 +518,11 @@ extension LivelineRenderer {
                 continue
             }
             var path = Path()
-            for (pointIndex, point) in entry.points[lineRange].enumerated() {
+            for (pointIndex, point) in geometry.clippedPoints(in: entry.points).enumerated() {
                 let x = geometry.x(time: point.time)
                 let y = geometry.y(rank: point.rank)
                 pointIndex == 0 ? path.move(to: CGPoint(x: x, y: y)) : path.addLine(to: CGPoint(x: x, y: y))
-                if drawMarks, style.showsPoints, geometry.timeDomain.contains(point.time) {
+                if drawMarks, style.showsPoints, geometry.timeDomain.contains(entry.points[lineRange.lowerBound + pointIndex].time) {
                     let size = style.resolvedPointSize * CGFloat(reveal)
                     context.fill(
                         Path(ellipseIn: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)),

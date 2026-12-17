@@ -4,6 +4,7 @@ Liveline has an opt-in release benchmark suite for comparing rendering changes
 on the same machine. It covers the costs that execute most often in animated
 charts:
 
+- replacing a stream with 5,000 newest-first samples at capacity 1,000, including sorting and trimming,
 - warm animated sparkle path generation;
 - cold dither geometry construction;
 - idle and active interaction snapshot construction;

@@ -1263,7 +1263,7 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertTrue(hexbinEntries[0].value.contains("24"))
     }
 
-    func testTargetedAdvancedInteractionFormatsOnlyNearestTimedMarks() {
+    func testTargetedAdvancedInteractionFormatsOnlyNearestTimedMarks() throws {
         let layout = LivelineLayout(
             size: CGSize(width: 320, height: 240),
             padding: .init(top: 20, right: 20, bottom: 20, left: 20),
@@ -1278,14 +1278,16 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(horizon.count, 1)
         XCTAssertEqual(horizon[0].selection.hover.time, 60)
 
+        let rank = LivelineRankSeries(
+            id: "rank", label: "Rank",
+            points: points.map { .init(time: $0.time, rank: $0.value) })
+        // End labels reserve space, so a rank marker has its own X scale.
+        let geometry = try XCTUnwrap(LivelineAdvancedLayout.bump(
+            series: [rank], style: .init(), layout: layout, textScale: .standard))
         let bump = LivelineAdvancedInteractionBuilder.targets(
-            content: .bump([
-                .init(
-                    id: "rank", label: "Rank",
-                    points: points.map { .init(time: $0.time, rank: $0.value) })
-            ], .init()),
+            content: .bump([rank], .init()),
             layout: layout, palette: palette, configuration: .init(),
-            targetLocation: location, textScale: .standard)
+            targetLocation: CGPoint(x: geometry.x(time: 60), y: geometry.y(rank: 60)), textScale: .standard)
         XCTAssertEqual(bump.count, 1)
         XCTAssertEqual(bump[0].selection.hover.time, 60)
 

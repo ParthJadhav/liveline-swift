@@ -67,7 +67,7 @@ extension LivelineAdvancedChartContent {
         case .bump(let data, _): return data.allSatisfy { $0.points.isEmpty }
         case .horizon(let data, _): return data.count < 2
         case .marimekko(let data, _):
-            return !data.contains { $0.width > 0 && $0.segments.contains { $0.value > 0 } }
+            return !data.contains(where: \.hasVisibleSegments)
         case .polarArea(let data, _), .waffle(let data, _): return !data.contains { $0.value > 0 }
         case .network(let nodes, _, _): return nodes.isEmpty
         case .contour(let data, _):
@@ -185,7 +185,7 @@ extension LivelineAdvancedChartContent {
                     LivelineOrderBookLevel(price: $0.price, bidSize: $0.bidSize, askSize: $0.askSize)
                 }), style)
         case .ohlcVolume(let data, let style):
-            let values = data.map {
+            let values = LivelineInputNormalizer.timed(data) {
                 LivelineCandleVolume(
                     time: $0.time,
                     open: $0.open,
@@ -194,7 +194,7 @@ extension LivelineAdvancedChartContent {
                     close: $0.close,
                     volume: $0.volume
                 )
-            }.sorted { $0.time < $1.time }
+            }
             return .ohlcVolume(values, style)
         }
     }
@@ -244,11 +244,11 @@ extension LivelineAdvancedChartContent {
                 capabilities: .advancedTimeline
             )
         case .chord(let links, _):
-            return .untimed(value: links.reduce(0) { $0 + $1.value }, count: links.count)
+            return .untimed(value: LivelineScalar.positiveTotal(links, \.value), count: links.count)
         case .parallelCoordinates(let records, _):
             return .untimed(value: records.last?.values.last ?? 0, count: records.count)
         case .hexbin(let points, _):
-            return .untimed(value: points.reduce(0) { $0 + $1.weight }, count: points.count)
+            return .untimed(value: LivelineScalar.positiveTotal(points, \.weight), count: points.count)
         case .bump(let series, _):
             let primary = series.first?.points.map { LivelinePoint(time: $0.time, value: $0.rank) } ?? []
             let all = series.flatMap(\.points)
@@ -269,17 +269,18 @@ extension LivelineAdvancedChartContent {
             // axis.
             return .timed(value: points.last?.value ?? 0, points: points, capabilities: .advancedTimeline)
         case .marimekko(let columns, _):
-            return .untimed(value: columns.reduce(0) { $0 + $1.width }, count: columns.count)
+            let valid = columns.filter(\.hasVisibleSegments)
+            return .untimed(value: LivelineScalar.positiveTotal(valid, \.width), count: valid.count)
         case .polarArea(let values, _), .waffle(let values, _):
-            return .untimed(value: values.reduce(0) { $0 + max($1.value, 0) }, count: values.count)
+            return .untimed(value: LivelineScalar.positiveTotal(values, \.value), count: values.count)
         case .network(let nodes, let edges, _):
-            return .untimed(value: edges.reduce(0) { $0 + $1.value }, count: nodes.count)
+            return .untimed(value: LivelineScalar.positiveTotal(edges, \.value), count: nodes.count)
         case .contour(let samples, _):
             return .untimed(value: samples.last?.value ?? 0, count: samples.count)
         case .ternary(let points, _):
-            return .untimed(value: points.reduce(0) { $0 + $1.magnitude }, count: points.count)
+            return .untimed(value: LivelineScalar.positiveTotal(points, \.magnitude), count: points.count)
         case .volumeProfile(let levels, _):
-            return .untimed(value: levels.reduce(0) { $0 + $1.volume }, count: levels.count)
+            return .untimed(value: LivelineScalar.positiveTotal(levels, \.volume), count: levels.count)
         case .renko(let series, _):
             return .untimed(
                 value: series.points.last?.value ?? 0, count: series.points.count,
@@ -359,28 +360,28 @@ extension LivelineChartCapabilities {
         usesValueAxis: false,
         usesCartesianGrid: false,
         usesTimeAxis: false,
-        hoverBehavior: .discrete
+        hoverBehavior: .none
     )
 
     fileprivate static let advancedTimeline = LivelineChartCapabilities(
         usesValueAxis: false,
         usesCartesianGrid: false,
         usesTimeAxis: true,
-        hoverBehavior: .discrete
+        hoverBehavior: .none
     )
 
     fileprivate static let advancedCartesian = LivelineChartCapabilities(
         usesValueAxis: true,
         usesCartesianGrid: true,
         usesTimeAxis: true,
-        hoverBehavior: .discrete
+        hoverBehavior: .none
     )
 
     fileprivate static let advancedOrdinal = LivelineChartCapabilities(
         usesValueAxis: true,
         usesCartesianGrid: true,
         usesTimeAxis: false,
-        hoverBehavior: .discrete
+        hoverBehavior: .none
     )
 }
 
@@ -430,7 +431,7 @@ extension LivelineAdvancedChartContent {
 
         case .chord(let links, _):
             return untimedPrepared(
-                values: links.map(\.value), primaryValue: links.reduce(0) { $0 + $1.value })
+                values: links.map(\.value), primaryValue: LivelineScalar.positiveTotal(links, \.value))
 
         case .parallelCoordinates(let records, _):
             let values = records.flatMap(\.values)
@@ -438,7 +439,7 @@ extension LivelineAdvancedChartContent {
 
         case .hexbin(let points, _):
             return untimedPrepared(
-                values: points.map(\.weight), primaryValue: points.reduce(0) { $0 + $1.weight })
+                values: points.map(\.weight), primaryValue: LivelineScalar.positiveTotal(points, \.weight))
 
         case .bump(let series, _):
             let all = series.flatMap(\.points)
@@ -466,27 +467,28 @@ extension LivelineAdvancedChartContent {
             )
 
         case .marimekko(let columns, _):
+            let columns = columns.filter(\.hasVisibleSegments)
             let values = columns.flatMap { $0.segments.map(\.value) }
-            return untimedPrepared(values: values, primaryValue: columns.reduce(0) { $0 + $1.width })
+            return untimedPrepared(values: values, primaryValue: LivelineScalar.positiveTotal(columns, \.width))
 
         case .polarArea(let values, _), .waffle(let values, _):
             return untimedPrepared(
-                values: values.map(\.value), primaryValue: values.reduce(0) { $0 + max($1.value, 0) })
+                values: values.map(\.value), primaryValue: LivelineScalar.positiveTotal(values, \.value))
 
         case .network(let nodes, let edges, _):
             return untimedPrepared(
-                values: nodes.map(\.weight), primaryValue: edges.reduce(0) { $0 + $1.value })
+                values: nodes.map(\.weight), primaryValue: LivelineScalar.positiveTotal(edges, \.value))
 
         case .contour(let samples, _):
             return untimedPrepared(values: samples.map(\.value), primaryValue: samples.last?.value ?? 0)
 
         case .ternary(let points, _):
             return untimedPrepared(
-                values: points.map(\.magnitude), primaryValue: points.reduce(0) { $0 + $1.magnitude })
+                values: points.map(\.magnitude), primaryValue: LivelineScalar.positiveTotal(points, \.magnitude))
 
         case .volumeProfile(let levels, _):
             return untimedPrepared(
-                values: levels.map(\.volume), primaryValue: levels.reduce(0) { $0 + $1.volume })
+                values: levels.map(\.volume), primaryValue: LivelineScalar.positiveTotal(levels, \.volume))
 
         case .renko(let series, let style):
             let bricks = series.bricks

@@ -216,7 +216,7 @@ extension LivelineAdvancedLayout {
         let recordLabelWidth =
             records.count <= 8 ? min(textScale.scaled(52), layout.chartWidth * 0.18) : 0
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(8), dy: textScale.scaled(8))
+            .livelineInset(dx: textScale.scaled(8), dy: textScale.scaled(8))
         let ranges = parallelCoordinateRanges(records: records, axisCount: axisCount)
         return LivelineParallelLayout(
             plot: plot,
@@ -292,7 +292,7 @@ extension LivelineAdvancedLayout {
     ) -> LivelineHexbinLayout? {
         guard !points.isEmpty else { return nil }
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(5), dy: textScale.scaled(5))
+            .livelineInset(dx: textScale.scaled(5), dy: textScale.scaled(5))
         let xMin = points.map(\.x).min() ?? 0
         let xMax = points.map(\.x).max() ?? 1
         let yMin = points.map(\.y).min() ?? 0
@@ -387,6 +387,10 @@ struct LivelineHexbinCellKey: Hashable {
 
 // MARK: - Marimekko
 
+extension LivelineMarimekkoColumn {
+    var hasVisibleSegments: Bool { width > 0 && segments.contains { $0.value > 0 } }
+}
+
 struct LivelineMarimekkoLayout {
     var columns: [LivelineMarimekkoColumn]
     var plot: CGRect
@@ -405,10 +409,10 @@ extension LivelineAdvancedLayout {
         textScale: LivelineTextScale,
         displayScale: CGFloat? = nil
     ) -> LivelineMarimekkoLayout {
-        let valid = columns.filter { $0.width > 0 && $0.segments.contains { $0.value > 0 } }
+        let valid = columns.filter(\.hasVisibleSegments)
         let labelHeight = style.showsLabels ? textScale.scaled(22) : 0
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(4), dy: textScale.scaled(4))
+            .livelineInset(dx: textScale.scaled(4), dy: textScale.scaled(4))
         let body = CGRect(
             x: plot.minX,
             y: plot.minY,
@@ -575,7 +579,8 @@ extension LivelineAdvancedLayout {
             connectionCounts[edge.target, default: 0] += 1
         }
 
-        var groupIndices: [String: Int] = [:]
+        enum Group: Hashable { case named(String), individual(Int) }
+        var groupIndices: [Group: Int] = [:]
         var positionsByID: [String: CGPoint] = [:]
         var placements: [LivelineNetworkPlacement] = []
         placements.reserveCapacity(nodes.count)
@@ -590,8 +595,9 @@ extension LivelineAdvancedLayout {
                     angle: -Double.pi / 2 + 2 * Double.pi * Double(index) / Double(nodes.count)
                 )
             case .grid:
+                let column = layout.isRTL ? columns - 1 - index % columns : index % columns
                 point = CGPoint(
-                    x: plot.minX + (CGFloat(index % columns) + 0.5) / CGFloat(columns) * plot.width,
+                    x: plot.minX + (CGFloat(column) + 0.5) / CGFloat(columns) * plot.width,
                     y: plot.minY + (CGFloat(index / columns) + 0.5) / CGFloat(rows) * plot.height
                 )
             }
@@ -599,7 +605,7 @@ extension LivelineAdvancedLayout {
             // identifier so edges resolve to exactly one endpoint.
             let ownsIdentifier = positionsByID[node.id] == nil
             if ownsIdentifier { positionsByID[node.id] = point }
-            let group = node.group ?? "__\(index)"
+            let group = node.group.map(Group.named) ?? .individual(index)
             let colorIndex = groupIndices[group] ?? groupIndices.count
             groupIndices[group] = colorIndex
             placements.append(
@@ -705,7 +711,7 @@ extension LivelineAdvancedLayout {
             return nil
         }
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(5), dy: textScale.scaled(5))
+            .livelineInset(dx: textScale.scaled(5), dy: textScale.scaled(5))
         let minimum = collapsed.map(\.value).min() ?? 0
         let maximum = collapsed.map(\.value).max() ?? 1
         let coarseCellWidth = plot.width / CGFloat(xs.count - 1)
@@ -870,7 +876,7 @@ extension LivelineAdvancedLayout {
         let valid = values.filter { $0.value > 0 }
         let legendHeight = style.showsLegend ? textScale.scaled(24) : 0
         let plot = LivelineRenderer.advancedPlotRect(layout)
-            .insetBy(dx: textScale.scaled(6), dy: textScale.scaled(6))
+            .livelineInset(dx: textScale.scaled(6), dy: textScale.scaled(6))
         let body = CGRect(
             x: plot.minX,
             y: plot.minY,

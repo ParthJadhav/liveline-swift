@@ -312,7 +312,7 @@ enum LivelineHoverResolver {
                 height: snapshot.layout.chartHeight
             )
             guard plot.contains(location) else { return nil }
-            return snapshot.targets
+            return snapshot.targets.lazy
                 .filter { if case .x = $0.region { return true }; return false }
                 .min { abs($0.selection.anchor.x - location.x) < abs($1.selection.anchor.x - location.x) }?
                 .selection
@@ -332,7 +332,7 @@ enum LivelineHoverResolver {
         _ location: CGPoint,
         in snapshot: LivelineInteractionSnapshot
     ) -> LivelineTooltipSelection? {
-        snapshot.targets
+        snapshot.targets.lazy
             .filter { contains(location, region: $0.region) }
             .min { distanceSquared(location, $0.selection.anchor) < distanceSquared(location, $1.selection.anchor) }?
             .selection
