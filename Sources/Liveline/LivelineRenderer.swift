@@ -328,6 +328,7 @@ enum LivelineRenderer {
                 state: state,
                 window: effectiveWindow,
                 formatTime: config.formatTime,
+                timeZone: config.formatting.timeAxisTimeZone,
                 textScale: textScale,
                 alpha: revealAmount(
                     state.chartReveal,
