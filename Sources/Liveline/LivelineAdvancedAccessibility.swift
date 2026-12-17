@@ -427,7 +427,7 @@ extension LivelineAdvancedChartContent {
         case .gantt(let tasks, let style):
             identifiers = tasks.flatMap { [$0.id, $0.label] + $0.dependencyIDs }
             variants = [style.showsDependencies ? 1 : 0]
-                + tasks.flatMap { [$0.start, $0.end, Double($0.lane), $0.progress] }
+                + tasks.flatMap { [$0.start, $0.end, Double($0.lane), $0.progress, Double($0.dependencyIDs.count)] }
             count = tasks.count
         case .chord(let links, _):
             identifiers = links.flatMap { [$0.source, $0.target] }
@@ -435,7 +435,7 @@ extension LivelineAdvancedChartContent {
             count = links.count
         case .parallelCoordinates(let records, let style):
             identifiers = style.axisLabels + records.flatMap { [$0.id, $0.label] }
-            variants = records.flatMap(\.values)
+            variants = records.flatMap { [Double($0.values.count)] + $0.values }
             count = records.count
         case .hexbin(let points, let style):
             identifiers = points.flatMap { [$0.id, $0.label ?? ""] }
@@ -451,7 +451,7 @@ extension LivelineAdvancedChartContent {
             count = points.count
         case .marimekko(let columns, _):
             identifiers = columns.flatMap { [$0.id, $0.label] + $0.segments.map(\.label) }
-            variants = columns.flatMap { [$0.width] + $0.segments.map(\.value) }
+            variants = columns.flatMap { [$0.width, Double($0.segments.count)] + $0.segments.map(\.value) }
             count = columns.count
         case .polarArea(let values, _):
             identifiers = values.map(\.label)

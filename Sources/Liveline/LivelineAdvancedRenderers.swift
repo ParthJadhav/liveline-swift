@@ -571,6 +571,25 @@ extension LivelineRenderer {
         }
     }
 
+    // Interpolate once in signed band units. Clipping this same curve to each
+    // band preserves zero crossings and avoids interpolating clamped samples.
+    static func horizonArea(points: [LivelinePoint], layout: LivelineLayout, bandHeight: Double) -> Path {
+        guard let first = points.first, let last = points.last, bandHeight > 0 else { return Path() }
+        var area = LivelineMath.monotoneSplinePath(points: points.map {
+            CGPoint(x: layout.x(for: $0.time), y: CGFloat($0.value / bandHeight))
+        })
+        area.addLine(to: CGPoint(x: layout.x(for: last.time), y: 0))
+        area.addLine(to: CGPoint(x: layout.x(for: first.time), y: 0))
+        area.closeSubpath()
+        return area
+    }
+
+    static func horizonBand(_ area: Path, plot: CGRect, band: Int, positive: Bool) -> Path {
+        area.applying(CGAffineTransform(
+            a: 1, b: 0, c: 0, d: positive ? -plot.height : plot.height,
+            tx: 0, ty: plot.maxY + CGFloat(band) * plot.height))
+    }
+
     static func drawHorizon(
         context: inout GraphicsContext,
         points: [LivelinePoint],
@@ -587,29 +606,19 @@ extension LivelineRenderer {
         let plot = advancedPlotRect(layout)
         let maximum = max(visible.map { abs($0.value) }.max() ?? 0, 0.000_001)
         let bandHeight = maximum / Double(style.resolvedBandCount)
+        let area = horizonArea(points: visible, layout: layout, bandHeight: bandHeight)
         let positive = style.positiveColor ?? palette.line
         var layer = context
         layer.clip(to: Path(plot))
         for band in 0..<style.resolvedBandCount {
             let opacity =
                 (0.28 + 0.62 * Double(band + 1) / Double(style.resolvedBandCount)) * reveal
-            for sign in [1.0, -1.0] {
-                let folded = visible.map { point -> CGPoint in
-                    let height = LivelineAdvancedLayout.horizonFoldedHeight(
-                        value: point.value,
-                        band: band,
-                        bandHeight: bandHeight,
-                        plotHeight: plot.height)
-                    let y = sign * point.value >= 0 ? plot.maxY - height : plot.maxY
-                    return CGPoint(x: layout.x(for: point.time), y: y)
-                }
-                var path = LivelineMath.monotoneSplinePath(points: folded)
-                path.addLine(to: CGPoint(x: folded.last?.x ?? plot.maxX, y: plot.maxY))
-                path.addLine(to: CGPoint(x: folded.first?.x ?? plot.minX, y: plot.maxY))
-                path.closeSubpath()
-                layer.fill(
-                    path, with: .color((sign > 0 ? positive : style.negativeColor).opacity(opacity)))
-            }
+            layer.fill(
+                horizonBand(area, plot: plot, band: band, positive: true),
+                with: .color(positive.opacity(opacity)))
+            layer.fill(
+                horizonBand(area, plot: plot, band: band, positive: false),
+                with: .color(style.negativeColor.opacity(opacity)))
         }
         if style.showsBaseline {
             var baseline = Path()

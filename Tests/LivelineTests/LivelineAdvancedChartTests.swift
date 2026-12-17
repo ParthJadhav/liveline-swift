@@ -516,6 +516,83 @@ final class LivelineAdvancedChartTests: XCTestCase {
     /// The chart draws one hexagon per bin, so the hover targets have to describe
     /// bins as well — one target per raw point would leave hit regions scattered
     /// away from the marks and report a single sample instead of the bin total.
+    func testHexbinMembershipFollowsSlopedEdgesBeforeProjection() throws {
+        let layout = LivelineLayout(
+            size: CGSize(width: 480, height: 160),
+            padding: .init(top: 0, right: 0, bottom: 0, left: 0),
+            minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1)
+        let radius = 1.0 / 6
+        for column in [1, 2] {
+            let x = Double(column) * radius * 1.5
+            let y = (column == 1 ? 1.5 : 2) * radius * sqrt(3.0)
+            for dx in [-0.74, 0.74] {
+                for dy in [-0.85, 0.85] {
+                    let sample = LivelineXYPoint(
+                        id: "sample", x: x + dx * radius, y: 1 - (y + dy * radius), weight: 7)
+                    let geometry = try XCTUnwrap(LivelineAdvancedLayout.hexbin(
+                        points: [.init(id: "min", x: 0, y: 0), .init(id: "max", x: 1, y: 1), sample],
+                        style: .init(binsAcross: 4), layout: layout, textScale: .standard))
+                    let cell = try XCTUnwrap(geometry.cells.first { $0.weight >= 7 })
+                    XCTAssertEqual(cell.column, column + (dx > 0 ? 1 : -1))
+                    XCTAssertTrue(geometry.path(for: cell).contains(CGPoint(
+                        x: geometry.plot.minX + sample.x * geometry.plot.width,
+                        y: geometry.plot.minY + (1 - sample.y) * geometry.plot.height)))
+                }
+            }
+        }
+    }
+
+    func testHorizonBandsMeetAtSourceZeroCrossing() {
+        let layout = LivelineLayout(
+            size: CGSize(width: 300, height: 100),
+            padding: .init(top: 0, right: 0, bottom: 0, left: 0),
+            minValue: -3, maxValue: 3, leftEdge: 0, rightEdge: 1)
+        let plot = LivelineRenderer.advancedPlotRect(layout)
+        for end in [-3.0, -1.0] {
+            let area = LivelineRenderer.horizonArea(
+                points: [.init(time: 0, value: 3), .init(time: 1, value: end)],
+                layout: layout, bandHeight: 1)
+            let crossing = 3 / (3 - end)
+            for positive in [true, false] {
+                for band in 0..<3 {
+                    let path = LivelineRenderer.horizonBand(area, plot: plot, band: band, positive: positive)
+                    for t in [0.05, 0.30, crossing, 0.85, 0.99] {
+                        let signed = (3 + t * (end - 3)) * (positive ? 1 : -1)
+                        XCTAssertEqual(
+                            path.contains(CGPoint(x: layout.x(for: t), y: plot.midY)),
+                            signed > Double(band) + 0.5)
+                    }
+                }
+            }
+        }
+    }
+
+    func testFingerprintPreservesNestedRecordBoundaries() {
+        func parallel(_ a: [Double], _ b: [Double]) -> LivelineContentFingerprint {
+            LivelineChartContent.advanced(.parallelCoordinates([
+                .init(id: "a", label: "A", values: a), .init(id: "b", label: "B", values: b),
+            ], .init())).fingerprint
+        }
+        XCTAssertNotEqual(parallel([1, 2], [3, 4, 5]), parallel([1, 2, 3], [4, 5]))
+
+        func gantt(_ first: [String], _ second: [String]) -> LivelineContentFingerprint {
+            LivelineChartContent.advanced(.gantt([
+                .init(id: "a", label: "A", start: 0, end: 2, lane: 0, dependencyIDs: first),
+                .init(id: "b", label: "b", start: 1, end: 3, lane: 1, dependencyIDs: second),
+            ], .init())).fingerprint
+        }
+        XCTAssertNotEqual(gantt(["b"], []), gantt([], ["b"]))
+
+        func mekko(_ first: Int, _ second: Int) -> LivelineContentFingerprint {
+            let segment = LivelineCategoryValue(id: "b", label: "b", value: 1)
+            return LivelineChartContent.advanced(.marimekko([
+                .init(id: "a", label: "A", width: 1, segments: Array(repeating: segment, count: first)),
+                .init(id: "b", label: "b", width: 1, segments: Array(repeating: segment, count: second)),
+            ], .init())).fingerprint
+        }
+        XCTAssertNotEqual(mekko(1, 2), mekko(2, 1))
+    }
+
     func testHexbinTargetsDescribeDrawnBinsRatherThanRawPoints() throws {
         let layout = LivelineLayout(
             size: CGSize(width: 360, height: 240),

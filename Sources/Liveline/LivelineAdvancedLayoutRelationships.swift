@@ -317,6 +317,14 @@ extension LivelineAdvancedLayout {
         let normalizedRadius = 1 / CGFloat(style.resolvedBinsAcross) / 1.5
         let normalizedRowHeight = normalizedRadius * sqrt(3)
 
+        func nearestRow(in column: Int, y: CGFloat) -> (row: Int, center: CGPoint) {
+            let offset = column.isMultiple(of: 2) ? 0 : normalizedRowHeight / 2
+            let row = Int(((y - offset) / normalizedRowHeight).rounded())
+            return (row, CGPoint(
+                x: CGFloat(column) * normalizedRadius * 1.5,
+                y: CGFloat(row) * normalizedRowHeight + offset))
+        }
+
         struct Aggregate {
             var center: CGPoint
             var count: Int
@@ -330,12 +338,17 @@ extension LivelineAdvancedLayout {
         for point in points {
             let normalizedX = CGFloat(normalizedProgress(point.x, minimum: xMin, maximum: xMax))
             let normalizedY = CGFloat(1 - normalizedProgress(point.y, minimum: yMin, maximum: yMax))
-            let column = Int((normalizedX / (normalizedRadius * 1.5)).rounded())
-            let rowOffset = column.isMultiple(of: 2) ? 0 : normalizedRowHeight / 2
-            let row = Int(((normalizedY - rowOffset) / normalizedRowHeight).rounded())
-            let center = CGPoint(
-                x: CGFloat(column) * normalizedRadius * 1.5,
-                y: CGFloat(row) * normalizedRowHeight + rowOffset)
+            // Rounding gives a rectangle around the closest column's center.
+            // Beyond either sloped edge the point belongs to the adjacent
+            // staggered column. Test before stretching or mirroring the plot.
+            var column = Int((normalizedX / (normalizedRadius * 1.5)).rounded())
+            var (row, center) = nearestRow(in: column, y: normalizedY)
+            let dx = normalizedX - center.x
+            let dy = normalizedY - center.y
+            if abs(dx) + abs(dy) / sqrt(3) > normalizedRadius {
+                column += dx > 0 ? 1 : -1
+                (row, center) = nearestRow(in: column, y: normalizedY)
+            }
             let key = LivelineHexbinCellKey(column: column, row: row)
             let current = bins[key]
             let weight = (current?.weight ?? 0) + point.weight
