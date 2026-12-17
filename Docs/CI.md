@@ -58,7 +58,8 @@ branch. Manual full runs remain available through the Actions UI.
 
 - XcodeGen is pinned and checksum-verified by `scripts/install-xcodegen.sh`.
 - The visual diff's Pillow versions live in `scripts/visual-requirements.txt`.
-- The legacy lane intentionally pins Xcode 15.4 and the iOS 17 runtime. Update
-  that lane only when dropping or advancing compatibility coverage.
+- The legacy job uses Xcode 16.4 on macOS 15 and installs the iOS 17.5
+  simulator runtime if needed. Keep the runtime pinned when updating the runner
+  so the job continues to exercise that OS version.
 - When the upstream web implementation or pin changes, run `Visual Parity`
   manually and commit reviewed updates under `Media/web-reference`.

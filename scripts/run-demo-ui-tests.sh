@@ -2,13 +2,13 @@
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
-  echo "Usage: scripts/run-demo-ui-tests.sh <runtime-major|latest> <artifact-dir> <artifact-name>" >&2
+  echo "Usage: scripts/run-demo-ui-tests.sh <major[.minor]|latest> <artifact-dir> <artifact-name>" >&2
   exit 2
 fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT="$ROOT_DIR/Examples/LivelineDemo/LivelineDemo.xcodeproj"
-RUNTIME_MAJOR="$1"
+RUNTIME_VERSION="$1"
 ARTIFACT_DIR="$2"
 ARTIFACT_NAME="$3"
 TEMP_ROOT="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
@@ -20,7 +20,7 @@ xcrun simctl list devices available -j > "$ARTIFACT_DIR/devices.json"
 python3 - \
   "$ARTIFACT_DIR/devices.json" \
   "$ARTIFACT_DIR/destination.txt" \
-  "$RUNTIME_MAJOR" <<'PY'
+  "$RUNTIME_VERSION" <<'PY'
 import json
 import pathlib
 import re
@@ -28,7 +28,7 @@ import sys
 
 source = pathlib.Path(sys.argv[1])
 destination = pathlib.Path(sys.argv[2])
-requested_major = sys.argv[3]
+requested_runtime = sys.argv[3]
 payload = json.loads(source.read_text())
 candidates = []
 for runtime_id, devices in payload.get("devices", {}).items():
@@ -47,15 +47,16 @@ for runtime_id, devices in payload.get("devices", {}).items():
                 }
             )
 
-if requested_major != "latest":
+if requested_runtime != "latest":
+    requested_version = tuple(map(int, requested_runtime.split(".")))
     candidates = [
         candidate
         for candidate in candidates
-        if candidate["version"][0] == int(requested_major)
+        if candidate["version"][:len(requested_version)] == requested_version
     ]
 
 if not candidates:
-    raise SystemExit(f"No available iPhone simulator was found for runtime {requested_major}")
+    raise SystemExit(f"No available iPhone simulator was found for runtime {requested_runtime}")
 
 
 def device_score(candidate):

@@ -530,6 +530,11 @@ phrasing, and Audio Graph axes. Caller-provided titles, series labels, dates,
 and values remain the host app's responsibility; use `formatValue` and
 `formatTime` when those need domain-specific localization.
 
+Time-axis ticks align to UTC by default. To align them with local clock
+boundaries, set `configuration.formatting.timeAxisTimeZone = .current` and
+use the same time zone in your formatter. This changes tick placement only.
+Data timestamps and the visible time range stay unchanged.
+
 ## Right-to-left layouts
 
 The chart reads `\.layoutDirection` from the environment and mirrors the plot

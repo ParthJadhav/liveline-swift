@@ -143,6 +143,8 @@ recipes. CI builds the demo target as an iOS simulator app.
 Liveline's own chart, control, VoiceOver, and Audio Graph terminology ships in
 English and Spanish. Other app-localized value and time formatters remain under
 the host app's control through `formatValue` and `formatTime`.
+To align ticks with a local clock, set `configuration.formatting.timeAxisTimeZone = .current`
+and use a matching time formatter. Leave the time zone unset to keep UTC boundaries.
 
 ## Documentation
 

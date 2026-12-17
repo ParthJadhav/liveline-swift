@@ -238,6 +238,8 @@ public struct LivelineChartAnnotations {
 public struct LivelineChartFormatting {
     public var value: (Double) -> String
     public var time: (TimeInterval) -> String
+    /// Set this to match a local time formatter. Nil keeps UTC-aligned ticks.
+    public var timeAxisTimeZone: TimeZone?
 
     public init(
         value: @escaping (Double) -> String = LivelineFormatters.value,

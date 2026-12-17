@@ -81,7 +81,7 @@ extension LivelineRenderer {
         layer.opacity *= alpha
 
         let valueRange = layout.maxValue - layout.minValue
-        guard valueRange > 0, layout.chartHeight > 0 else { return }
+        guard valueRange.isFinite, valueRange > 0, layout.chartHeight > 0 else { return }
         let pxPerUnit = Double(layout.chartHeight) / valueRange
         // Taller labels need proportionally more room before they collide.
         let coarse = pickGridInterval(
@@ -96,22 +96,14 @@ extension LivelineRenderer {
         let fineTarget = finePx < 40 ? 0 : finePx >= 60 ? 1 : (finePx - 40) / 20
 
         var targets: [Double: Double] = [:]
-        let first = ceil(layout.minValue / fine) * fine
-        var value = first
-        var count = 0
-        while value <= layout.maxValue + fine * 0.5, count < 32 {
+        for value in gridValues(minimum: layout.minValue, maximum: layout.maxValue, step: fine) {
             let y = layout.y(for: value)
-            defer {
-                value += fine
-                count += 1
-            }
             guard y >= layout.padding.top - 2, y <= layout.bottomY + 2 else { continue }
 
             let edgeDistance = min(y - layout.padding.top, layout.bottomY - y)
             let edgeAlpha = max(0, min(1, edgeDistance / 32))
             let labelAlpha = (isDivisible(value, by: coarse) ? 1 : fineTarget) * Double(edgeAlpha)
-            let key = LivelineScalar.quantized(value, scale: 1_000)
-            targets[key] = labelAlpha
+            targets[value] = labelAlpha
         }
 
         for key in Array(state.gridLabelAlphas.keys) {
@@ -185,6 +177,7 @@ extension LivelineRenderer {
         state: LivelineRenderState,
         window: TimeInterval,
         formatTime: (TimeInterval) -> String,
+        timeZone: TimeZone?,
         textScale: LivelineTextScale,
         alpha: Double,
         fadeEffects: Bool,
@@ -205,10 +198,9 @@ extension LivelineRenderer {
             interval *= 2
         }
 
-        let first = ceil((layout.leftEdge - interval) / interval) * interval
-        var time = first
         var targets: Set<TimeInterval> = []
-        while time <= layout.rightEdge + interval, time.isFinite, targets.count < 30 {
+        for time in timeTicks(from: layout.leftEdge - interval, through: layout.rightEdge + interval,
+                              interval: interval, timeZone: timeZone) {
             let key = LivelineScalar.quantized(time, scale: 100)
             targets.insert(key)
             let text = formatTime(key)
@@ -218,7 +210,6 @@ extension LivelineRenderer {
                 state.timeAxisLabels[key]?.text = text
                 state.timeAxisLabels[key]?.measuredWidth = nil
             }
-            time += interval
         }
 
         for key in Array(state.timeAxisLabels.keys) {
@@ -307,8 +298,21 @@ extension LivelineRenderer {
         }
     }
 
+    // Stable tick identities without accumulated addition or fixed decimal rounding.
+    static func gridValues(minimum: Double, maximum: Double, step: Double) -> some Sequence<Double> {
+        let first = ceil(minimum / step)
+        // The interval cycles use at most three significant digits (e.g. 1.25).
+        // Decimal units give a shared tick the same animation key after a zoom.
+        let scale = pow(10.0, max(0, 2 - floor(log10(step))))
+        let units = (step * scale).rounded()
+        return (0..<32).lazy.map { index -> Double in
+            let tick = (first + Double(index)) * units
+            return abs(tick) < 0x1p53 ? tick / scale : (first + Double(index)) * step
+        }.prefix { $0.isFinite && $0 <= maximum + step * 0.5 }
+    }
+
     static func pickGridInterval(valueRange: Double, pxPerUnit: Double, minGap: Double, previous: Double = 0) -> Double {
-        guard valueRange > 0, pxPerUnit > 0 else { return 1 }
+        guard valueRange.isFinite, valueRange > 0, pxPerUnit.isFinite, pxPerUnit > 0 else { return 1 }
         if previous > 0 {
             let previousPx = previous * pxPerUnit
             if previousPx >= minGap * 0.5, previousPx <= minGap * 4 {
@@ -335,6 +339,41 @@ extension LivelineRenderer {
         guard interval > 0 else { return false }
         let ratio = value / interval
         return abs(ratio - ratio.rounded()) < 0.01
+    }
+
+    static func timeTicks(from start: TimeInterval, through end: TimeInterval,
+                          interval: TimeInterval, timeZone: TimeZone?) -> [TimeInterval] {
+        guard start.isFinite, end.isFinite, interval.isFinite, interval > 0 else { return [] }
+        func offset(_ time: TimeInterval) -> TimeInterval {
+            guard let zone = timeZone else { return 0 }
+            return TimeInterval(zone.secondsFromGMT(for: Date(timeIntervalSince1970: time)))
+        }
+        // Advance in elapsed seconds, preserving both copies of a repeated hour.
+        var shift = offset(start)
+        var previous = start
+        var time = ceil((start + shift) / interval) * interval - shift
+        var ticks: [TimeInterval] = []
+        for _ in 0..<30 {
+            let nextShift = offset(time)
+            if (nextShift - shift).truncatingRemainder(dividingBy: interval) != 0 {
+                // Re-align from the first second on the new clock. This also
+                // handles fractional-hour transitions and missing spring hours.
+                var low = floor(previous)
+                var high = ceil(time)
+                while high - low > 1 {
+                    let mid = low + floor((high - low) / 2)
+                    guard low < mid, mid < high else { break }
+                    if offset(mid) == nextShift { high = mid } else { low = mid }
+                }
+                shift = nextShift
+                time = ceil((high + shift) / interval) * interval - shift
+            }
+            guard time.isFinite, time <= end else { break }
+            ticks.append(time)
+            previous = time
+            time += interval
+        }
+        return ticks
     }
 
     static func niceTimeInterval(_ window: TimeInterval) -> TimeInterval {

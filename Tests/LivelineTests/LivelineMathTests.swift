@@ -2,6 +2,62 @@ import XCTest
 @testable import Liveline
 
 final class LivelineMathTests: XCTestCase {
+    func testLocalTimeTicksPreserveFractionalOffsetsAndUTCFallback() throws {
+        for name in ["Asia/Kolkata", "Asia/Kathmandu", "America/New_York", "UTC"] {
+            let zone = try XCTUnwrap(TimeZone(identifier: name))
+            for interval: TimeInterval in [1800, 7200, 86400] {
+                let ticks = LivelineRenderer.timeTicks(from: 1_797_465_600, through: 1_797_638_400,
+                                                       interval: interval, timeZone: zone)
+                XCTAssertFalse(ticks.isEmpty)
+                for tick in ticks {
+                    let offset = zone.secondsFromGMT(for: Date(timeIntervalSince1970: tick))
+                    XCTAssertEqual((Int(tick) + offset) % Int(interval), 0)
+                }
+            }
+        }
+        XCTAssertEqual(LivelineRenderer.timeTicks(from: 1, through: 7200, interval: 3600, timeZone: nil),
+                       [3600, 7200])
+    }
+
+    func testRepeatedHourKeepsEveryTenMinuteTick() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-01T05:00:00Z"))
+        let start = date.timeIntervalSince1970
+        let ticks = LivelineRenderer.timeTicks(from: start, through: start + 7200, interval: 600, timeZone: zone)
+        XCTAssertEqual(ticks, (0...12).map { start + Double($0 * 600) })
+    }
+
+    func testLocalMidnightCrossesBothDaylightSavingBoundaries() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let parser = ISO8601DateFormatter()
+        for (date, hours) in [("2026-03-08T05:00:00Z", 23), ("2026-11-01T04:00:00Z", 25)] {
+            let start = try XCTUnwrap(parser.date(from: date)).timeIntervalSince1970
+            let ticks = LivelineRenderer.timeTicks(from: start, through: start + 26 * 3600,
+                                                   interval: 86400, timeZone: zone)
+            XCTAssertEqual(ticks, [start, start + Double(hours * 3600)])
+        }
+    }
+
+    func testGridSharesAnchorKeysAcrossZoomLevels() {
+        for step in [0.02, 0.05] {
+            let ticks = LivelineRenderer.gridValues(minimum: 0.4, maximum: 0.7, step: step)
+            XCTAssertTrue(ticks.contains(0.6))
+        }
+    }
+
+    func testGridKeepsSmallAndNegativeTickValuesDistinct() {
+        for minimum in [0.000118, -0.000142, 1.085] {
+            let range = 0.000024
+            let coarse = LivelineRenderer.pickGridInterval(valueRange: range, pxPerUnit: 300 / range, minGap: 36)
+            let ticks = Array(LivelineRenderer.gridValues(minimum: minimum, maximum: minimum + range, step: coarse / 2))
+            XCTAssertGreaterThan(Set(ticks).count, 5)
+            XCTAssertEqual(Set(ticks).count, ticks.count)
+            for (left, right) in zip(ticks, ticks.dropFirst()) {
+                XCTAssertEqual(right - left, coarse / 2, accuracy: 1e-14)
+            }
+        }
+    }
+
     // MARK: - Squarified treemap
 
     private func aspectRatio(_ rect: CGRect) -> CGFloat {
