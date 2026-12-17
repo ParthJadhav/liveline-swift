@@ -1,6 +1,45 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-17
+
+- Adds `LivelineChart(data:)` and Date/Double key paths for app records.
+- Publishes a single bounded update per stream batch and reuses chart preparation,
+  distribution fingerprints and rank domains across unchanged frames.
+- Fixes decimal price grids, OHLC revisions, RTL distribution and market labels,
+  clipped Gantt progress and dependencies, sparse rank inspection, empty audio
+  graphs and the animation phase of still exports.
+
+- Fixes narrow numeric-domain positioning, tiny proportional chart values,
+  contour interpolation, extreme density bandwidth and financial domains,
+  Point-and-Figure integer overflow, and duplicate-ID series visibility.
+
+- Adds empirical cumulative distribution (`ecdf:`) and strip plot (`stripPlot:`)
+  families with typed styles, exact tied cumulative steps, deterministic sample
+  jitter, numeric axes, shared hover geometry, localized VoiceOver and Audio Graph.
+- Adds two deterministic Storybook scenarios, reaching 94 scenarios and 49 chart
+  kinds, with reviewed standard and light-mode Dither captures.
+
+- Adds 21 native chart families: violin, ridgeline, calendar heatmap, Gantt,
+  chord, parallel coordinates, hexbin, bump, horizon, Marimekko, polar area,
+  network, contour, ternary, waffle, volume profile, Renko, Heikin-Ashi,
+  market depth, synchronized OHLC with volume, and point-and-figure.
+- Gives every new family typed models and styles, deterministic rendering,
+  direct tooltip targets, VoiceOver inspection, localized Audio Graph data,
+  standard and Dither treatments, and unsafe-input normalization.
+- Expands Storybook from 71 to 92 deterministic scenarios and adds a complete
+  advanced-chart screenshot set, chart-selection guide, quality standard, and
+  repeatable advanced-chart verification gate.
+- Adds transform recurrence, accessibility, audio, interaction, standard and
+  Dither render, edge-case, strict-concurrency, and release benchmark coverage.
+- Refines continuous chart geometry with bounded curves, stitched contour
+  isolines, seamless scalar fills, rounded joins, and plot-edge clipping while
+  preserving intentional corners in discrete financial and rank encodings.
+- Corrects Marimekko gap budgeting and reveal stability, separates axis and
+  direct-label gutters, and distributes colliding endpoint labels without
+  moving their data marks.
+- Adds a 92-scenario screenshot integrity gate, reusable review-board tooling,
+  settled visual baselines, a five-gate pixel-quality rubric, and a complete
+  48-family audit record.
 
 ## 0.7.0 - 2026-08-09
 

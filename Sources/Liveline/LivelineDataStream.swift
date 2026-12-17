@@ -83,23 +83,21 @@ public final class LivelineDataStream: ObservableObject {
     ///
     /// Trimming runs once for the whole batch rather than once per sample.
     public func append(contentsOf newPoints: some Sequence<LivelinePoint>) {
-        var changed = false
-        for point in newPoints where insert(point) {
-            changed = true
-        }
-        guard changed else { return }
-        trim()
+        var batch = points
+        batch.append(contentsOf: newPoints)
+        guard batch.count > points.count else { return }
+        replace(batch)
     }
 
-    /// Replaces the buffer with `newPoints`, sorting, de-duplicating, and
-    /// trimming them the same way ``append(_:)`` would.
+    /// Sorts, resolves duplicate times and trims before publishing a single update.
     public func replace(_ newPoints: [LivelinePoint]) {
-        points.removeAll(keepingCapacity: true)
-        points.reserveCapacity(newPoints.count)
-        for point in newPoints {
-            _ = insert(point)
+        let sorted = LivelineInputNormalizer.points(newPoints)
+        var start = max(0, sorted.count - capacity)
+        if let retention, let newest = sorted.last?.time {
+            let oldest = newest - retention
+            while start < sorted.count && sorted[start].time < oldest { start += 1 }
         }
-        trim()
+        points = start == 0 ? sorted : Array(sorted[start...])
     }
 
     /// Empties the buffer.
@@ -119,10 +117,27 @@ public final class LivelineDataStream: ObservableObject {
     /// ```
     public func consume<Source: AsyncSequence>(_ sequence: Source) async throws
     where Source.Element == LivelinePoint {
+        #if compiler(>=6.0)
+        try await consumeIterator(sequence.makeAsyncIterator())
+        #else
         for try await point in sequence {
+            guard !Task.isCancelled else { return }
+            append(point)
+        }
+        #endif
+    }
+
+    #if compiler(>=6.0)
+    // Transfer the fresh iterator once, keeping publication on the main actor.
+    private func consumeIterator<I: AsyncIteratorProtocol>(_ iterator: sending I) async throws
+    where I.Element == LivelinePoint {
+        var iterator = iterator
+        while !Task.isCancelled, let point = try await iterator.next() {
+            guard !Task.isCancelled else { return }
             append(point)
         }
     }
+    #endif
 
     // MARK: - Internals
 

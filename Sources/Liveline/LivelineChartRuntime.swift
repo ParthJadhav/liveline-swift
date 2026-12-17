@@ -46,7 +46,7 @@ enum LivelineSelectionReconciler {
             return (hidden, true)
         }
 
-        let visibleCount = availableIDs.reduce(into: 0) { count, availableID in
+        let visibleCount = Set(availableIDs).reduce(into: 0) { count, availableID in
             if !hidden.contains(availableID) { count += 1 }
         }
         guard visibleCount > 1 else { return nil }
@@ -62,7 +62,7 @@ enum LivelineSelectionReconciler {
         guard availableIDs.contains(id) else { return false }
         let hidden = hiddenSeries(current: current, availableIDs: availableIDs)
         if hidden.contains(id) { return true }
-        return availableIDs.reduce(into: 0) { count, availableID in
+        return Set(availableIDs).reduce(into: 0) { count, availableID in
             if !hidden.contains(availableID) { count += 1 }
         } > 1
     }
@@ -246,6 +246,25 @@ struct LivelineInteractionSnapshot {
     var behavior: LivelineHoverBehavior
     var isEnabled: Bool
     var targets: [LivelineInteractionTarget] = []
+    var targetScope: TargetScope = .all
+
+    // Only reuse a narrowed snapshot for the coordinates it was built for.
+    // Input can move between frames, including within a single hit region.
+    enum TargetScope {
+        case all
+        case x(CGFloat)
+        case location(CGPoint)
+    }
+
+    func needsTargets(at location: CGPoint) -> Bool {
+        guard isEnabled, behavior == .none else { return false }
+        guard !targets.isEmpty else { return true }
+        switch targetScope {
+        case .all: return false
+        case .x(let x): return x != location.x
+        case .location(let point): return point != location
+        }
+    }
 }
 
 struct LivelineTooltipRow {
@@ -275,6 +294,7 @@ enum LivelineInteractionRegion {
     case x
     case rect(CGRect)
     case circle(center: CGPoint, radius: CGFloat)
+    case path(Path)
     case sector(center: CGPoint, innerRadius: CGFloat, outerRadius: CGFloat, startAngle: Double, endAngle: Double)
 }
 
@@ -286,6 +306,11 @@ enum LivelineHoverResolver {
         snapshot: LivelineInteractionSnapshot?
     ) -> LivelineHoverPoint? {
         guard let location, let snapshot, snapshot.isEnabled else { return nil }
+        // Advanced charts carry their own folded or pane-specific anchors.
+        // Cartesian callbacks must still interpolate at the current pointer.
+        if snapshot.behavior == .none {
+            return resolveSelection(location: location, snapshot: snapshot)?.hover
+        }
         if let direct = directHit(location, in: snapshot) { return direct.hover }
         return resolveHover(location: location, snapshot: snapshot)
     }
@@ -296,7 +321,7 @@ enum LivelineHoverResolver {
     ) -> LivelineTooltipSelection? {
         guard let location,
               let snapshot,
-              snapshot.isEnabled
+              snapshot.isEnabled, !snapshot.needsTargets(at: location)
         else {
             return nil
         }
@@ -311,7 +336,7 @@ enum LivelineHoverResolver {
                 height: snapshot.layout.chartHeight
             )
             guard plot.contains(location) else { return nil }
-            return snapshot.targets
+            return snapshot.targets.lazy
                 .filter { if case .x = $0.region { return true }; return false }
                 .min { abs($0.selection.anchor.x - location.x) < abs($1.selection.anchor.x - location.x) }?
                 .selection
@@ -331,7 +356,7 @@ enum LivelineHoverResolver {
         _ location: CGPoint,
         in snapshot: LivelineInteractionSnapshot
     ) -> LivelineTooltipSelection? {
-        snapshot.targets
+        snapshot.targets.lazy
             .filter { contains(location, region: $0.region) }
             .min { distanceSquared(location, $0.selection.anchor) < distanceSquared(location, $1.selection.anchor) }?
             .selection
@@ -381,6 +406,8 @@ enum LivelineHoverResolver {
                 .contains(location)
         case let .circle(center, radius):
             return distanceSquared(location, center) <= radius * radius
+        case let .path(path):
+            return path.contains(location, eoFill: false)
         case let .sector(center, innerRadius, outerRadius, startAngle, endAngle):
             let dx = location.x - center.x
             let dy = location.y - center.y

@@ -1,0 +1,68 @@
+name: Legacy Compatibility
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-17-ui:
+    name: iOS Demo UI (iOS 17.5)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      IOS_VERSION: "17.5"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Select Xcode 16.4
+        uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: "16.4"
+
+      - name: Show toolchain
+        run: xcodebuild -version
+
+      - name: Install the pinned iOS simulator runtime
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS_VERSION//./-}"
+          if ! xcrun simctl list runtimes available -j | jq -e --arg id "$runtime" 'any(.runtimes[]; .identifier == $id)' >/dev/null; then
+            xcodebuild -downloadPlatform iOS -buildVersion "$IOS_VERSION"
+          fi
+          # Newly installed runtimes may not have any devices yet.
+          xcrun simctl create "iPhone 15 Pro (Liveline)" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro "$runtime"
+
+      - name: Install pinned XcodeGen
+        run: |
+          scripts/install-xcodegen.sh "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate demo project
+        run: xcodegen generate
+        working-directory: Examples/LivelineDemo
+
+      - name: Run demo UI tests
+        run: >-
+          scripts/run-demo-ui-tests.sh
+          "$IOS_VERSION"
+          "$RUNNER_TEMP/liveline-demo-ui-tests"
+          ios-17
+
+      - name: Upload UI-test failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: liveline-demo-ui-tests-ios-17
+          path: ${{ runner.temp }}/liveline-demo-ui-tests
+          if-no-files-found: warn
+          retention-days: 7

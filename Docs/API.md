@@ -26,9 +26,30 @@ LivelineChart(data: points, value: latest)
     .frame(height: 280)
 ```
 
-Initializers:
+### Lines from points or app records
 
 ```swift
+struct Reading {
+    let date: Date
+    let latency: Double
+}
+
+let readings = [Reading(date: .now, latency: 42)]
+LivelineChart(readings, date: \.date, value: \.latency)
+LivelineChart(data: [LivelinePoint(time: 1, value: 42)])
+```
+
+Both forms derive the current value from the newest valid timestamp. Times are
+Unix seconds. Nonfinite samples are discarded and the last valid observation
+at each timestamp wins. Pass `data:value:` to display a separate quote.
+For live ingestion, `LivelineDataStream.replace(_:)` and batch append publish
+one bounded update after ordering, duplicate resolution and retention.
+
+### Public initializer index
+
+```swift
+LivelineChart(data:color:configuration:)
+LivelineChart(_:date:value:color:configuration:)
 LivelineChart(data:value:color:configuration:)
 LivelineChart(series:configuration:)
 LivelineChart(data:value:candles:candleWidth:liveCandle:lineData:lineValue:color:configuration:)
@@ -55,7 +76,32 @@ LivelineChart(bullet:color:configuration:)
 LivelineChart(treemap:color:style:configuration:)
 LivelineChart(sunburst:color:style:configuration:)
 LivelineChart(sankey:color:style:configuration:)
+LivelineChart(ecdf:color:style:configuration:)
+LivelineChart(stripPlot:color:style:configuration:)
+LivelineChart(violin:color:style:configuration:)
+LivelineChart(ridgeline:color:style:configuration:)
+LivelineChart(calendarHeatmap:color:style:configuration:)
+LivelineChart(gantt:color:style:configuration:)
+LivelineChart(chord:color:style:configuration:)
+LivelineChart(parallelCoordinates:color:style:configuration:)
+LivelineChart(hexbin:color:style:configuration:)
+LivelineChart(bump:color:style:configuration:)
+LivelineChart(horizon:color:style:configuration:)
+LivelineChart(marimekko:color:style:configuration:)
+LivelineChart(polarArea:color:style:configuration:)
+LivelineChart(networkNodes:edges:color:style:configuration:)
+LivelineChart(contour:color:style:configuration:)
+LivelineChart(ternary:color:style:configuration:)
+LivelineChart(waffle:color:style:configuration:)
+LivelineChart(volumeProfile:color:style:configuration:)
+LivelineChart(renko:color:style:configuration:)
+LivelineChart(heikinAshi:color:style:configuration:)
+LivelineChart(marketDepth:color:style:configuration:)
+LivelineChart(ohlcVolume:color:style:configuration:)
+LivelineChart(pointAndFigure:color:style:configuration:)
 ```
+
+The [advanced chart catalog](AdvancedCharts.md) documents chart selection, data and style types, semantics, and examples for the 23 advanced families.
 
 ## Data Types
 
@@ -121,6 +167,13 @@ LivelineCategoryValue(id: "pro", label: "Pro", value: 42)
 LivelineTreemapNode(label: "Storage", children: [LivelineTreemapNode(label: "Hot", value: 180)])
 LivelineSunburstNode(label: "Search", children: [LivelineSunburstNode(label: "Paid", value: 90)])
 LivelineSankeyLink(source: "Visits", target: "Signups", value: 420)
+LivelineDistributionSeries(id: "web", label: "Web", values: latencySamples)
+LivelineGanttTask(id: "build", label: "Build", start: start, end: end, lane: 0)
+LivelineXYPoint(id: "request", x: latency, y: payloadSize, weight: count)
+LivelineTernaryPoint(id: "plan", label: "Plan", a: 40, b: 35, c: 25)
+LivelinePriceVolume(price: 101.5, volume: 18_400)
+LivelineOrderBookLevel(price: 101.5, bidSize: 9_200, askSize: 0)
+LivelineCandleVolume(time: openTime, open: 100, high: 104, low: 98, close: 102, volume: 42_000)
 ```
 
 Error bounds, reversed timeline intervals, negative lanes, non-finite stacked values, heatmap rows, and negative categorical values are normalized at initialization.
@@ -340,7 +393,7 @@ Important options:
 | Option | Default | Notes |
 | --- | --- | --- |
 | `theme` | `.dark` | Controls grid, label, tooltip, and badge colors. Use `.automatic` to follow the system `colorScheme`. |
-| `style` | `.standard` | Applies `.dither(LivelineDitherStyle)` universally to line, cartesian, radial, categorical, and financial chart marks. |
+| `style` | `.standard` | Applies `.dither(LivelineDitherStyle)` universally to filled regions in line, cartesian, radial, categorical, and financial charts while preserving continuous strokes and outlines. |
 | `window` | `30` | Visible time span in seconds. |
 | `windows` | `[]` | Adds built-in time horizon buttons. |
 | `grid` | `true` | Draws horizontal grid lines and value labels. |
@@ -376,7 +429,9 @@ Important options:
 The frame-rate limit accepts values from 1 through 120 and defaults to 30.
 Values are normalized at the rendering boundary. Bloom and sparkles opt static
 charts into frame scheduling only while animation is enabled; pausing or Reduce
-Motion keeps the pattern stable.
+Motion keeps the pattern stable. Ordered texture and sparkles are clipped to
+broad fill interiors; line-only series, outlines, wicks, and connectors remain
+solid so the chart's defining geometry stays legible.
 
 `snapshotElapsedTime` remains only as a deprecated source-compatibility
 property. Screenshot infrastructure uses the testing SPI environment modifier
@@ -474,6 +529,11 @@ names, common values, control states, empty state, tooltip rows, VoiceOver
 phrasing, and Audio Graph axes. Caller-provided titles, series labels, dates,
 and values remain the host app's responsibility; use `formatValue` and
 `formatTime` when those need domain-specific localization.
+
+Time-axis ticks align to UTC by default. To align them with local clock
+boundaries, set `configuration.formatting.timeAxisTimeZone = .current` and
+use the same time zone in your formatter. This changes tick placement only.
+Data timestamps and the visible time range stay unchanged.
 
 ## Right-to-left layouts
 

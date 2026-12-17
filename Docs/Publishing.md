@@ -32,11 +32,14 @@ Confirm local build evidence:
 ```bash
 swift test
 swift build -c release
+swift package dump-symbol-graph --minimum-access-level public
+python3 scripts/check_chart_api.py
 BASELINE_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*')
 swift package diagnose-api-breaking-changes "$BASELINE_TAG" --products Liveline
 xcodebuild docbuild -scheme Liveline -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO OTHER_DOCC_FLAGS='--warnings-as-errors'
 scripts/install-xcodegen.sh .build/tools/xcodegen
 .build/tools/xcodegen/bin/xcodegen generate --spec Examples/LivelineDemo/project.yml
+export PATH="$PWD/.build/tools/xcodegen/bin:$PATH"
 xcodebuild -scheme Liveline -destination 'generic/platform=macOS' build
 xcodebuild -project Examples/LivelineDemo/LivelineDemo.xcodeproj -scheme LivelineDemo -destination 'generic/platform=iOS Simulator' build
 scripts/capture-storybook.sh --chart-only
@@ -56,6 +59,14 @@ xcodebuild -scheme Liveline -destination 'generic/platform=watchOS' build
 xcodebuild -scheme Liveline -destination 'generic/platform=visionOS' build
 ```
 
+## Documentation Review
+
+Before tagging, review the README installation version, CHANGELOG, release notes,
+public API additions in `Docs/API.md` and `Docs/AdvancedCharts.md`, and curated
+DocC topics in `Sources/Liveline/Liveline.docc/Liveline.md`. Run
+`python3 scripts/storybook_manifest.py validate` for generated metadata and
+marked current catalog counts; this does not prove API documentation coverage.
+
 ## Tagging A Release
 
 SwiftPM can consume a branch, but app teams usually prefer version tags.
@@ -64,7 +75,7 @@ Run `scripts/verify-release-ready.sh` immediately before tagging. Do not tag or
 publish from a commit that fails the check.
 
 ```bash
-VERSION=0.7.0
+VERSION=0.8.0
 git tag "$VERSION"
 git push origin "$VERSION"
 ```
@@ -78,7 +89,7 @@ git show --stat --oneline "$VERSION"
 Then depend on:
 
 ```swift
-.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.7.0")
+.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.8.0")
 ```
 
 ## GitHub Release
