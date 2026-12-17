@@ -19,6 +19,14 @@ final class LivelineMathTests: XCTestCase {
                        [3600, 7200])
     }
 
+    func testRepeatedHourKeepsEveryTenMinuteTick() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-01T05:00:00Z"))
+        let start = date.timeIntervalSince1970
+        let ticks = LivelineRenderer.timeTicks(from: start, through: start + 7200, interval: 600, timeZone: zone)
+        XCTAssertEqual(ticks, (0...12).map { start + Double($0 * 600) })
+    }
+
     func testLocalMidnightCrossesBothDaylightSavingBoundaries() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
         let parser = ISO8601DateFormatter()

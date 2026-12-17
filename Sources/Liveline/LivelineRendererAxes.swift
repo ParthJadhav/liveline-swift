@@ -344,17 +344,30 @@ extension LivelineRenderer {
             guard let zone = timeZone else { return 0 }
             return TimeInterval(zone.secondsFromGMT(for: Date(timeIntervalSince1970: time)))
         }
-        // Step in wall time. Resolve the offset at each tick so a clock change
-        // cannot shift subsequent boundaries. Skip nonexistent spring hours.
+        // Advance in elapsed seconds, preserving both copies of a repeated hour.
         var shift = offset(start)
-        let first = ceil((start + shift) / interval) * interval
+        var previous = start
+        var time = ceil((start + shift) / interval) * interval - shift
         var ticks: [TimeInterval] = []
-        for index in 0..<30 {
-            let wall = first + Double(index) * interval
-            shift = offset(wall - shift)
-            let time = wall - shift
-            if time > end { break }
-            if time >= start, offset(time) == shift { ticks.append(time) }
+        for _ in 0..<30 {
+            let nextShift = offset(time)
+            if (nextShift - shift).truncatingRemainder(dividingBy: interval) != 0 {
+                // Re-align from the first second on the new clock. This also
+                // handles fractional-hour transitions and missing spring hours.
+                var low = floor(previous)
+                var high = ceil(time)
+                while high - low > 1 {
+                    let mid = low + floor((high - low) / 2)
+                    guard low < mid, mid < high else { break }
+                    if offset(mid) == nextShift { high = mid } else { low = mid }
+                }
+                shift = nextShift
+                time = ceil((high + shift) / interval) * interval - shift
+            }
+            guard time.isFinite, time <= end else { break }
+            ticks.append(time)
+            previous = time
+            time += interval
         }
         return ticks
     }
