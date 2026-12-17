@@ -119,15 +119,15 @@ public final class LivelineDataStream: ObservableObject {
     /// ```
     public func consume<Source: AsyncSequence>(_ sequence: Source) async throws
     where Source.Element == LivelinePoint {
-        for try await point in sequence {
+        var iterator = sequence.makeAsyncIterator()
+        while let point = try await iterator.next() {
+            guard !Task.isCancelled else { return }
             append(point)
         }
     }
 
     // MARK: - Internals
 
-    /// Inserts one sample and reports whether the buffer changed. The common
-    /// case — a sample newer than everything buffered — is a plain append.
     @discardableResult
     private func insert(_ point: LivelinePoint) -> Bool {
         guard point.time.isFinite, point.value.isFinite else { return false }

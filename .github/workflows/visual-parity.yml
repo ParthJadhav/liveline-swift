@@ -10,6 +10,8 @@ on:
       - "scripts/diff-storybook.sh"
       - "scripts/verify-visual-parity.sh"
       - "scripts/chart_visual_quality.py"
+      - "scripts/storybook_manifest.py"
+      - "scripts/web-reference/**"
       - ".github/workflows/visual-parity.yml"
   workflow_dispatch:
     inputs:

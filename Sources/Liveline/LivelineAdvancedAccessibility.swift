@@ -411,9 +411,8 @@ extension LivelineAdvancedChartContent {
         let count: Int
         switch self {
         case .ecdf(let series, _), .stripPlot(let series, _), .violin(let series, _), .ridgeline(let series, _):
-            identifiers = series.flatMap { [$0.id, $0.label] }
-            variants = series.flatMap(\.values)
-            count = variants.count
+            return .init(shapes: series.map { LivelineDataShape($0.values) },
+                         identifiers: series.flatMap { [$0.id, $0.label] }, variants: [])
         case .calendarHeatmap(let values, let style):
             identifiers = [
                 String(describing: style.calendar.identifier),
@@ -444,9 +443,8 @@ extension LivelineAdvancedChartContent {
                 + points.flatMap { [$0.x, $0.y, $0.weight] }
             count = points.count
         case .bump(let series, _):
-            identifiers = series.flatMap { [$0.id, $0.label] }
-            variants = series.flatMap { $0.points.flatMap { [$0.time, $0.rank] } }
-            count = variants.count / 2
+            return .init(shapes: series.map { LivelineDataShape($0.points) },
+                         identifiers: series.flatMap { [$0.id, $0.label] }, variants: [])
         case .horizon(let points, _):
             identifiers = []
             variants = points.flatMap { [$0.time, $0.value] }
@@ -508,13 +506,9 @@ extension LivelineAdvancedChartContent {
             count = series.points.count
         }
         return LivelineAdvancedAccessibilityCacheDescriptor(
-            shapes: [
-                LivelineDataShape(
-                    storage: 0, count: count, firstTime: variants.first ?? 0, lastTime: variants.last ?? 0,
-                    lastValue: variants.last ?? 0)
-            ],
+            shapes: [],
             identifiers: identifiers,
-            variants: variants
+            variants: [Double(count)] + variants
         )
     }
 

@@ -215,7 +215,6 @@ extension LivelineAdvancedChartContent {
             currentValue: descriptor.currentValue,
             momentum: LivelineMath.detectMomentum(points: descriptor.momentumPoints),
             latestTime: descriptor.latestTime,
-            seriesIDs: descriptor.seriesIDs,
             earliestTime: descriptor.earliestTime,
             sampleCount: descriptor.sampleCount
         )

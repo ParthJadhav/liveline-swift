@@ -89,7 +89,7 @@ extension Array where Element == LivelineCandle {
     func livelineVisible(in range: ClosedRange<TimeInterval>, candleWidth: TimeInterval)
         -> [LivelineCandle]
     {
-        let width = LivelineInputNormalizer.positive(candleWidth, fallback: 1)
+        let width = LivelineScalar.positiveDuration(candleWidth, fallback: 1)
         return livelineVisible(in: (range.lowerBound - width)...range.upperBound)
             .filter { $0.time + width >= range.lowerBound }
     }
