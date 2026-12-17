@@ -43,6 +43,10 @@ struct LivelineContentFingerprint: Equatable {
 extension LivelineChartContent {
     var fingerprint: LivelineContentFingerprint {
         switch self {
+        case let .advanced(chart):
+            let descriptor = chart.accessibilityCacheDescriptor
+            return .init(kind: chart.kind, shapes: descriptor.shapes, identifiers: descriptor.identifiers, variants: descriptor.variants)
+
         case let .line(data, value):
             return .init(kind: .line, shapes: [data.livelineShape(lastValue: data.last?.value ?? 0)], variants: [value])
 

@@ -23,6 +23,7 @@ struct LivelineRenderInput {
     /// it once per body evaluation so the render pipeline can mirror the time
     /// axis, the gutters, and every hover coordinate.
     var isRTL: Bool = false
+    var exportElapsedTime: TimeInterval? = nil
 }
 
 enum LivelineRenderer {
@@ -44,6 +45,15 @@ enum LivelineRenderer {
     static let candleCloseLineLerpSpeed = 0.25
     static let candleLineLerpBase = 0.08
     static let candleLineAdaptiveBoost = 0.20
+
+    /// Candle charts draw their own Cartesian grid, but their value layout can
+    /// still position the original single reference-line annotation.
+    static func supportsPrimaryReferenceLine(
+        kind: LivelineChartKind,
+        capabilities: LivelineChartCapabilities
+    ) -> Bool {
+        capabilities.usesCartesianGrid || kind == .candle
+    }
 
     static func draw(context: inout GraphicsContext, state: LivelineRenderState, input: LivelineRenderInput) {
         guard input.size.width > 8, input.size.height > 8 else {
@@ -115,7 +125,7 @@ enum LivelineRenderer {
         )
         let frame = state.frame(for: input.timestamp, isPaused: input.motion.isPaused)
         let dt = frame.deltaMilliseconds
-        let animationTimestamp = frame.elapsed
+        let animationTimestamp = input.exportElapsedTime ?? frame.elapsed
         let hasRenderableData = renderData.hasData
         let targetReveal = hasRenderableData && !config.loading ? 1.0 : 0.0
         if config.fadeEffects && !input.motion.settlesImmediately && !input.motion.isPaused {
@@ -132,7 +142,8 @@ enum LivelineRenderer {
         let previousSmooth = state.smoothValue ?? currentValue
         let rangeForSpeed = max(0.001, (state.displayMax ?? currentValue + 0.2) - (state.displayMin ?? currentValue - 0.2))
         let valueGap = abs(currentValue - previousSmooth)
-        let adaptiveSpeed = config.lerpSpeed + (1 - min(valueGap / rangeForSpeed, 1)) * 0.20
+        let valueGapRatio = valueGap.isFinite ? min(valueGap / rangeForSpeed, 1) : 1
+        let adaptiveSpeed = config.lerpSpeed + (1 - valueGapRatio) * 0.20
         if input.motion.isPaused {
             state.smoothValue = previousSmooth
         } else if input.motion.settlesImmediately {
@@ -163,7 +174,8 @@ enum LivelineRenderer {
             case .closesGap:
                 let gapMin = abs(currentMin - range.lowerBound)
                 let gapMax = abs(currentMax - range.upperBound)
-                let gapRatio = min((gapMin + gapMax) / currentRange, 1)
+                let gap = gapMin + gapMax
+                let gapRatio = gap.isFinite ? min(gap / currentRange, 1) : 1
                 rangeSpeed = 0.15 + (1 - gapRatio) * 0.20
             case .followsValue:
                 rangeSpeed = adaptiveSpeed
@@ -224,7 +236,10 @@ enum LivelineRenderer {
             if state.shakeAmplitude < 0.2 { state.shakeAmplitude = 0 }
         }
 
-        if let referenceLine = config.referenceLine, state.chartReveal > 0.01 {
+        if let referenceLine = config.referenceLine,
+            supportsPrimaryReferenceLine(kind: input.semantics.identity.kind, capabilities: capabilities),
+            state.chartReveal > 0.01
+        {
             drawReferenceLine(context: &layer, layout: layout, palette: palette, referenceLine: referenceLine, textScale: textScale, alpha: state.chartReveal)
         }
 
@@ -258,7 +273,10 @@ enum LivelineRenderer {
             // datum. Keep the idle snapshot lightweight and only pay that cost
             // while a pointer or touch is actively inspecting the chart.
             includeTargets: input.hoverLocation != nil,
-            targetLocation: input.hoverLocation
+            targetLocation: input.hoverLocation,
+            textScale: textScale,
+            displayScale: context.environment.displayScale,
+            state: state
         )
         state.interactionSnapshot = interactionSnapshot
         let tooltipSelection = LivelineHoverResolver.resolveSelection(
@@ -308,6 +326,16 @@ enum LivelineRenderer {
                     input: compositorInput,
                     drawText: false
                 )
+
+                var maskInput = compositorInput
+                // The mask redraw is purely geometric. It must not advance
+                // transitions, spawn decorations, or include the candle grid.
+                maskInput.deltaTime = 0
+                maskInput.configuration.grid = false
+                maskInput.configuration.badge = false
+                maskInput.configuration.pulse = false
+                maskInput.configuration.endpointDecorations = false
+                maskInput.configuration.degen = nil
                 drawDitherTexture(
                     context: &styledLayer,
                     state: state,
@@ -315,7 +343,15 @@ enum LivelineRenderer {
                     color: input.accent,
                     style: style,
                     timestamp: animationTimestamp
-                )
+                ) { mask in
+                    _ = drawContent(
+                        context: &mask,
+                        state: state,
+                        input: maskInput,
+                        drawText: false,
+                        drawDecorations: false
+                    )
+                }
             }
             contentOverlay.deferredText?(&layer)
         }
@@ -354,7 +390,9 @@ enum LivelineRenderer {
             animationTimestamp: animationTimestamp
         )
 
-        if config.fadeEffects {
+        // Only time series have a past edge. Fading a numeric or categorical
+        // plot would erase its first mark and labels.
+        if config.fadeEffects && capabilities.usesTimeAxis {
             drawLeftFade(context: &context, layout: layout)
         }
 
@@ -530,7 +568,8 @@ extension LivelineRenderer {
         }
 
         let range = LivelineMath.computeRange(
-            points: renderData.rangePoints,
+            pointsMinimum: renderData.rangePointsMinimum,
+            pointsMaximum: renderData.rangePointsMaximum,
             currentValue: smoothValue,
             referenceValue: config.referenceLine?.value,
             exaggerate: config.exaggerate

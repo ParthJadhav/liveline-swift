@@ -42,7 +42,7 @@ struct LivelineContentOverlay {
         return true
     }
 
-    static let standard = LivelineContentOverlay()
+    static var standard: Self { Self() }
 }
 
 struct LivelineCandleOverlay {
@@ -59,7 +59,8 @@ extension LivelineRenderer {
         context: inout GraphicsContext,
         state: LivelineRenderState,
         input: LivelineCompositorInput,
-        drawText: Bool = true
+        drawText: Bool = true,
+        drawDecorations: Bool = true
     ) -> LivelineContentOverlay {
         let config = input.configuration
         let layout = input.layout
@@ -85,26 +86,28 @@ extension LivelineRenderer {
             )
             var decorationConfig = config
             if !drawText { decorationConfig.badge = false }
-            drawLineDecorations(
-                context: &context,
-                state: state,
-                layout: layout,
-                palette: palette,
-                points: points,
-                momentum: momentum,
-                config: decorationConfig,
-                scrubAmount: input.scrubAmount,
-                smoothValue: input.smoothValue,
-                swingMagnitude: input.swingMagnitude,
-                textScale: input.textScale,
-                timestamp: input.animationTimestamp,
-                deltaTime: input.deltaTime
-            )
+            if drawDecorations {
+                drawLineDecorations(
+                    context: &context,
+                    state: state,
+                    layout: layout,
+                    palette: palette,
+                    points: points,
+                    momentum: momentum,
+                    config: decorationConfig,
+                    scrubAmount: input.scrubAmount,
+                    smoothValue: input.smoothValue,
+                    swingMagnitude: input.swingMagnitude,
+                    textScale: input.textScale,
+                    timestamp: input.animationTimestamp,
+                    deltaTime: input.deltaTime
+                )
+            }
             let livePoint = points.last
             return LivelineContentOverlay(crosshair: .line(livePoint: livePoint)) { context in
                 guard config.badge, let livePoint else { return }
                 drawBadge(
-                    context: &context,
+                    context: &context, state: state,
                     layout: layout,
                     palette: palette,
                     value: input.smoothValue,
@@ -484,6 +487,19 @@ extension LivelineRenderer {
                 )
             }
 
+        case let .advanced(content):
+            drawAdvancedContent(
+                context: &context, state: state, content: content, layout: layout,
+                palette: palette, configuration: config, reveal: reveal,
+                textScale: input.textScale, drawLabels: drawText
+            )
+            return LivelineContentOverlay(crosshair: .none) { context in
+                drawAdvancedLabels(
+                    context: &context, state: state, content: content, layout: layout,
+                    palette: palette, configuration: config, reveal: reveal, textScale: input.textScale
+                )
+            }
+
         case let .candle(_, _, candles, candleWidth, liveCandle, lineData, lineValue):
             let candle = drawCandleMode(
                     context: &context,
@@ -505,7 +521,8 @@ extension LivelineRenderer {
                     timestamp: input.animationTimestamp,
                     deltaTime: input.deltaTime,
                     smoothValue: input.smoothValue,
-                    textScale: input.textScale
+                    textScale: input.textScale,
+                    drawDecorations: drawDecorations
                 )
             return LivelineContentOverlay(crosshair: .candle(candle))
 
@@ -523,19 +540,21 @@ extension LivelineRenderer {
                 deltaTime: input.deltaTime,
                 alpha: reveal
             )
-            drawSeriesEndpoints(
-                context: &context,
-                endpoints: endpoints,
-                alpha: reveal,
-                showPulse: config.pulse && reveal > 0.6 && !state.isPaused,
-                timestamp: input.animationTimestamp,
-                legendSide: config.seriesLegendSide.resolved(isRTL: layout.isRTL),
-                textScale: input.textScale,
-                drawsLabel: drawText
-            )
+            if drawDecorations {
+                drawSeriesEndpoints(
+                    context: &context, layout: layout,
+                    endpoints: endpoints,
+                    alpha: reveal,
+                    showPulse: config.pulse && reveal > 0.6 && !state.isPaused,
+                    timestamp: input.animationTimestamp,
+                    legendSide: config.seriesLegendSide.resolved(isRTL: layout.isRTL),
+                    textScale: input.textScale,
+                    drawsLabel: drawText
+                )
+            }
             return LivelineContentOverlay(crosshair: .series) { context in
                 drawSeriesEndpoints(
-                    context: &context,
+                    context: &context, layout: layout,
                     endpoints: endpoints,
                     alpha: reveal,
                     showPulse: false,

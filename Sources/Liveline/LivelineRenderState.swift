@@ -60,17 +60,44 @@ final class LivelineRenderState: ObservableObject {
     var paletteBuildCount = 0
     var legendGutterMeasureCount = 0
     var accessibilityModelBuildCount = 0
+    var contourGeometryBuildCount = 0
+    var distributionProfileBuildCount = 0
     /// Every cached text measurement was taken at this scale; a Dynamic Type
     /// change invalidates them all.
     private(set) var textScale: LivelineTextScale = .standard
-    private var preparedChartMemo = LivelineMemo<LivelinePreparedChartKey, LivelinePreparedChart>()
-    private var waterfallMemo = LivelineMemo<LivelineWaterfallKey, [LivelineWaterfallSegment]>()
-    private var histogramMemo = LivelineMemo<LivelineHistogramKey, [LivelineHistogramBin]>()
-    private var treemapMemo = LivelineMemo<LivelineTreemapKey, LivelineTreemapLayout>()
-    private var sankeyMemo = LivelineMemo<LivelineDataShape, LivelineSankeyGraph>()
+    private var preparedChartKey: LivelinePreparedChartKey?
+    private var preparedChartCache: LivelinePreparedChart?
+    /// Retaining the source keeps its array buffers shared while the pointer-
+    /// based key is live. A caller's next mutation must then use Swift copy-on-
+    /// write and receive a new storage identity instead of silently reusing a
+    /// stale prepared chart after an in-place interior edit.
+    private var preparedChartSource: LivelineChartContent?
+    private var waterfallKey: LivelineWaterfallKey?
+    private var waterfallCache: [LivelineWaterfallSegment] = []
+    private var waterfallSource: [LivelinePoint]?
+    private var histogramKey: LivelineHistogramKey?
+    private var histogramCache: [LivelineHistogramBin] = []
+    private var histogramSource: [Double]?
+    private var treemapKey: LivelineTreemapKey?
+    private var treemapCache: LivelineTreemapLayout = .empty
+    private var treemapSource: [LivelineTreemapNode]?
+    private var sankeyKey: LivelineSankeyKey?
+    private var sankeyCache: LivelineSankeyGraph?
+    private var sankeySource: [LivelineSankeyLink]?
+    private var rankSource: [LivelineRankSeries]?
+    private var rankDomain: ClosedRange<Double>?
+    private var contourKey: LivelineContourKey?
+    private var contourCache: LivelineContourGeometry?
+    private var ecdfSource: [LivelineDistributionSeries]?
+    private var ecdfCache: [LivelineECDFSeries] = []
+    private var distributionProfileKey: LivelineDistributionProfileKey?
+    private var distributionProfileCache: [LivelineDistributionProfile] = []
     private var paletteCache: [LivelinePaletteKey: LivelinePalette] = [:]
     private var legendGutterCache: [LivelineLegendGutterKey: CGFloat] = [:]
-    private var accessibilityModelMemo = LivelineMemo<LivelineAccessibilityModelKey, LivelineChartAccessibilityModel>()
+    private var badgeTemplateSizeCache: [String: CGSize] = [:]
+    private var accessibilityModelKey: LivelineAccessibilityModelKey?
+    private var accessibilityModelCache: LivelineChartAccessibilityModel?
+    private var accessibilityModelSource: LivelineChartContent?
 
     /// Resolving a palette bridges the accent through `UIColor`/`NSColor` and
     /// rebuilds every derived shade. That happens for the chart and for each
@@ -93,9 +120,23 @@ final class LivelineRenderState: ObservableObject {
         guard scale != textScale else { return }
         textScale = scale
         legendGutterCache.removeAll(keepingCapacity: true)
+        badgeTemplateSizeCache.removeAll(keepingCapacity: true)
         for key in timeAxisLabels.keys {
             timeAxisLabels[key]?.measuredWidth = nil
         }
+    }
+
+    /// The badge measures a digit-stable template through the graphics
+    /// context — Core Text layout — which is invariant until the template or
+    /// the type scale changes, so it must not be repeated per frame.
+    func badgeTemplateSize(_ template: String, measure: () -> CGSize) -> CGSize {
+        if let cached = badgeTemplateSizeCache[template] { return cached }
+        if badgeTemplateSizeCache.count >= 8 {
+            badgeTemplateSizeCache.removeAll(keepingCapacity: true)
+        }
+        let size = measure()
+        badgeTemplateSizeCache[template] = size
+        return size
     }
 
     /// Legend labels are measured through the graphics context, which is far
@@ -120,31 +161,46 @@ final class LivelineRenderState: ObservableObject {
     /// whole dataset would be reformatted on each move while VoiceOver runs.
     func accessibilityModel(
         for key: LivelineAccessibilityModelKey,
+        retaining source: LivelineChartContent,
         make: () -> LivelineChartAccessibilityModel
     ) -> LivelineChartAccessibilityModel {
-        accessibilityModelMemo.value(for: key) {
-            accessibilityModelBuildCount += 1
-            return make()
+        if key == accessibilityModelKey, let cached = accessibilityModelCache {
+            return cached
         }
+        let model = make()
+        accessibilityModelBuildCount += 1
+        accessibilityModelKey = key
+        accessibilityModelCache = model
+        accessibilityModelSource = source
+        return model
     }
 
     /// Frames repeat far more often than data changes. Reuse the derived
     /// arrays whenever the identity behind them is untouched.
-    func preparedChart(
+    func preparedChart(for key: LivelinePreparedChartKey) -> LivelinePreparedChart? {
+        preparedChartKey == key ? preparedChartCache : nil
+    }
+
+    func storePreparedChart(
+        _ chart: LivelinePreparedChart,
         for key: LivelinePreparedChartKey,
-        make: () -> LivelinePreparedChart
-    ) -> LivelinePreparedChart {
-        preparedChartMemo.value(for: key, make: make)
+        retaining source: LivelineChartContent
+    ) {
+        preparedChartKey = key
+        preparedChartCache = chart
+        preparedChartSource = source
     }
 
     /// Waterfall segments are a running total over the *entire* dataset, so
     /// recomputing them per frame dominates the chart. Memoize on data identity.
     func waterfallSegments(points: [LivelinePoint], initialValue: Double) -> [LivelineWaterfallSegment] {
-        waterfallMemo.value(
-            for: LivelineWaterfallKey(shape: points.livelineShape(lastValue: points.last?.value ?? 0), initialValue: initialValue)
-        ) {
-            LivelineMath.waterfallSegments(points: points, initialValue: initialValue)
-        }
+        let key = LivelineWaterfallKey(shape: points.livelineShape(lastValue: points.last?.value ?? 0), initialValue: initialValue)
+        if waterfallKey == key { return waterfallCache }
+        let segments = LivelineMath.waterfallSegments(points: points, initialValue: initialValue)
+        waterfallKey = key
+        waterfallCache = segments
+        waterfallSource = points
+        return segments
     }
 
     /// Binning sorts and walks the whole sample set, which is far too much to
@@ -154,14 +210,19 @@ final class LivelineRenderState: ObservableObject {
         values: [Double],
         binning: LivelineHistogramBinning
     ) -> [LivelineHistogramBin] {
-        histogramMemo.value(
-            for: LivelineHistogramKey(
-                shape: LivelineDataShape(values, first: values.first ?? 0, last: values.last ?? 0),
-                binning: binning
-            )
-        ) {
-            LivelineMath.histogramBins(values: values, binning: binning)
-        }
+        let key = LivelineHistogramKey(
+            storage: values.livelineStorageIdentity,
+            count: values.count,
+            first: values.first ?? 0,
+            last: values.last ?? 0,
+            binning: binning
+        )
+        if histogramKey == key { return histogramCache }
+        let bins = LivelineMath.histogramBins(values: values, binning: binning)
+        histogramKey = key
+        histogramCache = bins
+        histogramSource = values
+        return bins
     }
 
     /// Squarifying walks and sorts the whole node set, so it is memoized on the
@@ -174,35 +235,123 @@ final class LivelineRenderState: ObservableObject {
         in rect: CGRect
     ) -> LivelineTreemapLayout {
         let key = LivelineTreemapKey(
-            shape: LivelineDataShape(
-                nodes,
-                first: nodes.first?.resolvedValue ?? 0,
-                lastValue: nodes.last?.resolvedValue ?? 0
-            ),
+            storage: nodes.livelineStorageIdentity,
+            count: nodes.count,
+            firstValue: nodes.first?.resolvedValue ?? 0,
+            lastValue: nodes.last?.resolvedValue ?? 0,
             rect: rect,
             padding: style.resolvedPadding,
             groupPadding: style.resolvedGroupPadding,
             groupHeaderHeight: style.resolvedGroupHeaderHeight
         )
-        return treemapMemo.value(for: key) {
-            LivelineMath.treemapLayout(
-                nodes: nodes,
-                in: rect,
-                padding: style.resolvedPadding,
-                groupPadding: style.resolvedGroupPadding,
-                groupHeaderHeight: style.resolvedGroupHeaderHeight
-            )
-        }
+        if treemapKey == key { return treemapCache }
+        let tiling = LivelineMath.treemapLayout(
+            nodes: nodes,
+            in: rect,
+            padding: style.resolvedPadding,
+            groupPadding: style.resolvedGroupPadding,
+            groupHeaderHeight: style.resolvedGroupHeaderHeight
+        )
+        treemapKey = key
+        treemapCache = tiling
+        treemapSource = nodes
+        return tiling
     }
 
     /// Cycle breaking and layering walk every edge; the result depends only on
     /// the links, never on the plot size, so it survives a resize.
     func sankeyGraph(links: [LivelineSankeyLink]) -> LivelineSankeyGraph {
-        sankeyMemo.value(
-            for: LivelineDataShape(links, first: links.first?.value ?? 0, lastValue: links.last?.value ?? 0)
-        ) {
-            LivelineMath.sankeyGraph(links: links)
+        let key = LivelineSankeyKey(
+            storage: links.livelineStorageIdentity,
+            count: links.count,
+            firstValue: links.first?.value ?? 0,
+            lastValue: links.last?.value ?? 0
+        )
+        if sankeyKey == key, let cached = sankeyCache { return cached }
+        let graph = LivelineMath.sankeyGraph(links: links)
+        sankeyKey = key
+        sankeyCache = graph
+        sankeySource = links
+        return graph
+    }
+
+    func bumpDomain(_ series: [LivelineRankSeries]) -> ClosedRange<Double>? {
+        if let rankSource, rankSource.count == series.count,
+           zip(rankSource, series).allSatisfy({ $0.points.livelineSharesStorage(with: $1.points) }) {
+            return rankDomain
         }
+        rankSource = series
+        rankDomain = LivelineAdvancedLayout.bumpDomain(series)
+        return rankDomain
+    }
+
+    /// Bicubic sampling and isoline stitching are substantially more expensive
+    /// than painting the resulting paths. Cache the settled geometry across
+    /// reveal frames and Dither's separate mark/text passes.
+    func contourGeometry(
+        samples: [LivelineContourSample],
+        levelCount: Int,
+        plot: CGRect,
+        subdivisions: Int,
+        isRTL: Bool = false
+    ) -> LivelineContourGeometry {
+        var fingerprint: UInt64 = 0xcbf2_9ce4_8422_2325
+        for sample in samples {
+            fingerprint ^= sample.x.bitPattern
+            fingerprint &*= 0x0000_0100_0000_01b3
+            fingerprint ^= sample.y.bitPattern
+            fingerprint &*= 0x0000_0100_0000_01b3
+            fingerprint ^= sample.value.bitPattern
+            fingerprint &*= 0x0000_0100_0000_01b3
+        }
+        let key = LivelineContourKey(
+            fingerprint: fingerprint,
+            count: samples.count,
+            levelCount: levelCount,
+            plot: plot,
+            subdivisions: subdivisions,
+            isRTL: isRTL
+        )
+        if contourKey == key, let cached = contourCache { return cached }
+        let geometry = LivelineVisualGeometry.contour(
+            samples: samples,
+            levelCount: levelCount,
+            plot: plot,
+            subdivisions: subdivisions,
+            isRTL: isRTL
+        )
+        contourGeometryBuildCount += 1
+        contourKey = key
+        contourCache = geometry
+        return geometry
+    }
+
+    func ecdfSeries(_ series: [LivelineDistributionSeries]) -> [LivelineECDFSeries] {
+        if ecdfSource == series { return ecdfCache }
+        ecdfSource = series
+        ecdfCache = series.filter { !$0.values.isEmpty }.map {
+            LivelineECDFSeries(series: $0, steps: LivelineSampleChartGeometry.cumulative($0.values))
+        }
+        return ecdfCache
+    }
+
+    /// KDE sorts observations and scans them for every sample in the profile.
+    /// The mark, text, and active-interaction passes all read the same result,
+    /// so retain it until either the observations or bandwidth changes.
+    func distributionProfiles(
+        series: [LivelineDistributionSeries],
+        bandwidth: Double?
+    ) -> [LivelineDistributionProfile] {
+        let cacheBandwidth = bandwidth.flatMap { value in
+            value.isFinite && value > 0 ? value : nil
+        }
+        let key = LivelineDistributionProfileKey(series: series, bandwidth: cacheBandwidth)
+        if key == distributionProfileKey { return distributionProfileCache }
+        let profiles = LivelineAdvancedLayout.distributionProfiles(series, bandwidth: cacheBandwidth)
+        distributionProfileBuildCount += 1
+        distributionProfileKey = key
+        distributionProfileCache = profiles
+        return profiles
     }
 
     func frame(for timestamp: TimeInterval, isPaused: Bool) -> LivelineAnimationFrame {
@@ -253,12 +402,21 @@ final class LivelineRenderState: ObservableObject {
         if snapshotStartTimestamp == nil {
             snapshotStartTimestamp = timestamp
             snapshotElapsedCursor = 0
-            return timestamp
+            return 0
         }
 
-        let frameInterval = 1.0 / 60.0
-        snapshotElapsedCursor = min(snapshotElapsedTime, snapshotElapsedCursor + frameInterval)
-        return (snapshotStartTimestamp ?? timestamp) + snapshotElapsedCursor
+        let frameRate = 60.0
+        let elapsed = max(timestamp - (snapshotStartTimestamp ?? timestamp), 0)
+        let quantizedFrames = (elapsed * frameRate).rounded()
+        let targetCursor = min(snapshotElapsedTime, quantizedFrames / frameRate)
+        snapshotElapsedCursor = max(snapshotElapsedCursor, targetCursor)
+        // Snapshot animation time must not inherit the run's wall-clock phase:
+        // effects based on a modulo or sine would otherwise differ between two
+        // captures at the same requested elapsed time. Quantizing elapsed time
+        // to a 60 Hz testing timeline also lets rate-limited or dropped render
+        // calls catch up instead of making a 30 FPS Dither capture run at half
+        // speed.
+        return snapshotElapsedCursor
     }
 
     func resetIfNeeded(anchorValue: Double, window: TimeInterval) {
@@ -315,14 +473,30 @@ final class LivelineRenderState: ObservableObject {
         candleLineDensityProgress = 0
         candleLineDensityTransition = nil
         ditherGeometryCache = nil
-        preparedChartMemo.reset()
-        waterfallMemo.reset()
-        histogramMemo.reset()
-        treemapMemo.reset()
-        sankeyMemo.reset()
+        preparedChartKey = nil
+        preparedChartCache = nil
+        preparedChartSource = nil
+        waterfallKey = nil
+        waterfallCache.removeAll(keepingCapacity: true)
+        waterfallSource = nil
+        histogramKey = nil
+        histogramCache.removeAll(keepingCapacity: true)
+        histogramSource = nil
+        treemapKey = nil
+        treemapCache = .empty
+        treemapSource = nil
+        sankeyKey = nil
+        sankeyCache = nil
+        sankeySource = nil
+        rankSource = nil
+        rankDomain = nil
+        contourKey = nil
+        contourCache = nil
         paletteCache.removeAll(keepingCapacity: true)
         legendGutterCache.removeAll(keepingCapacity: true)
-        accessibilityModelMemo.reset()
+        accessibilityModelKey = nil
+        accessibilityModelCache = nil
+        accessibilityModelSource = nil
     }
 
     func nextRandom(seed: UInt32) -> Double {
@@ -398,40 +572,44 @@ struct LivelinePaletteKey: Hashable {
     var lineWidth: CGFloat
 }
 
-struct LivelineWaterfallKey: Equatable {
-    var shape: LivelineDataShape
-    var initialValue: Double
-}
-
 struct LivelineHistogramKey: Equatable {
-    var shape: LivelineDataShape
+    var storage: UInt
+    var count: Int
+    var first: Double
+    var last: Double
     var binning: LivelineHistogramBinning
 }
 
 struct LivelineTreemapKey: Equatable {
-    var shape: LivelineDataShape
+    var storage: UInt
+    var count: Int
+    var firstValue: Double
+    var lastValue: Double
     var rect: CGRect
     var padding: CGFloat
     var groupPadding: CGFloat
     var groupHeaderHeight: CGFloat
 }
 
-struct LivelineMemo<Key: Equatable, Value> {
-    private var key: Key?
-    private var value: Value?
+struct LivelineSankeyKey: Equatable {
+    var storage: UInt
+    var count: Int
+    var firstValue: Double
+    var lastValue: Double
+}
 
-    mutating func value(for key: Key, make: () -> Value) -> Value {
-        if key == self.key, let value { return value }
-        let value = make()
-        self.key = key
-        self.value = value
-        return value
-    }
+struct LivelineContourKey: Equatable {
+    var fingerprint: UInt64
+    var count: Int
+    var levelCount: Int
+    var plot: CGRect
+    var subdivisions: Int
+    var isRTL: Bool
+}
 
-    mutating func reset() {
-        key = nil
-        value = nil
-    }
+struct LivelineDistributionProfileKey: Hashable {
+    var series: [LivelineDistributionSeries]
+    var bandwidth: Double?
 }
 
 struct LivelineLegendGutterKey: Hashable {
@@ -478,4 +656,9 @@ struct TimedTransition {
         self.startTimestamp = startTimestamp
         self.lastValue = from
     }
+}
+
+struct LivelineWaterfallKey: Equatable {
+    var shape: LivelineDataShape
+    var initialValue: Double
 }

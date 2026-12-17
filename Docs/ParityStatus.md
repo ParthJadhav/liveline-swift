@@ -4,15 +4,17 @@ This document tracks the native renderer against the upstream React/canvas Livel
 
 ## Current Coverage
 
-- `Docs/ScenarioMatrix.md` defines 71 deterministic Storybook scenarios covering all 27 chart forms plus loading, empty, control, and customization variants.
+- `Docs/ScenarioMatrix.md` defines <!-- catalog:scenarios -->94<!-- /catalog --> deterministic Storybook scenarios covering all <!-- catalog:families -->49<!-- /catalog --> chart kinds, the streamgraph style variant, and loading, empty, control, and customization variants.
 - `scripts/capture-storybook.sh` captures full Storybook screenshots into `Media/storybook`.
-- `scripts/capture-storybook.sh --chart-only` captures the same 71 scenario IDs into `Media/storybook-chart-only`.
+- `scripts/capture-storybook.sh --chart-only` captures the same <!-- catalog:scenarios -->94<!-- /catalog --> scenario IDs into `Media/storybook-chart-only`.
 - `scripts/capture-web-references.sh` renders the 27 scenarios supported by the upstream React/canvas package into `Media/web-reference`.
-- `scripts/diff-storybook.sh` strictly compares 19 structurally equivalent upstream/native scenarios and reports eight intentional control-layout exclusions. The remaining 44 native-only scenarios are reviewed through their deterministic captures.
-- Diff panels are written to `Media/storybook-diff` as reference/native/heatmap triptychs, with numeric results in `Media/storybook-diff/summary.csv`.
+- `scripts/diff-storybook.sh` strictly compares 19 structurally equivalent upstream/native scenarios and reports eight intentional control-layout exclusions. The native-only scenarios are reviewed through their deterministic captures.
+- The accepted parity wrapper writes disposable reference/native/heatmap triptychs and `summary.csv` to `.build/storybook-diff`. Set `VISUAL_DIFF_OUT_DIR` to intentionally refresh the historical `Media/storybook-diff` artifacts.
 - The renderer now ports upstream primitives for loading waveform shape, loading breath alpha, elapsed animation timing, reveal/pause snap thresholds, reveal-time line color blending, empty-state center gap, curved badge tail geometry, badge sizing constants, badge text weight/baseline, semantic momentum badge colors, live dot outer/core structure, icon mode controls, multi-series endpoint pulse behavior, multi-series label reserve/right-padding split, labeled series-chip baseline nudging, live value letter spacing, outlined orderbook labels without per-frame platform bitmaps, orderbook phase calibration, centered reference-line labels, baseline-adjusted and x-aligned axis text, window control baseline nudging, segmented candle wicks, live candle glow, candle close-price opacity, candle line-mode morph/density transitions, OHLC collapse/expand reveal behavior, adaptive range settling, deterministic snapshot timing, time-axis interval thresholds, overlap suppression, grid/time-axis label state, and coarse/fine grid interval selection.
 
-## Last Verified
+## Recorded Comparison (2026-08-09)
+
+The commands below reproduce the recorded procedure with the current wrapper. The measurements are historical evidence, not acceptance of a newer revision.
 
 ```bash
 swift test
@@ -51,7 +53,7 @@ The intentionally excluded upstream scenarios are `line-show-value-windows`, `li
 
 ## Accepted Parity Gate
 
-- The release gate is `scripts/verify-visual-parity.sh`, which excludes the eight scenarios listed above and fails any other comparison over 5% changed pixels or 12 RMS. Only the orderbook scenario receives the narrow 5.1% / 13 RMS allowance needed for the intentionally stronger native secondary labels; the other 18 strict comparisons retain the 5% / 12 RMS gate.
+- The release gate is `scripts/verify-visual-parity.sh`. It owns the eight exclusions and accepted thresholds for local checks and CI. Directory overrides are `WEB_REFERENCE_OUT_DIR`, `STORYBOOK_OUT_DIR`, and `VISUAL_DIFF_OUT_DIR`; `WEB_REFERENCE_SCENARIOS` selects a space-separated smoke subset. Only the orderbook scenario receives the narrow 5.1% / 13 RMS allowance needed for the intentionally stronger native secondary labels; the other 18 strict comparisons retain the 5% / 12 RMS gate.
 - `line-orderbook` is the largest remaining outlier and passes its explicit 5.1% / 13 RMS allowance. Weighted label picks, seed, and stream phase align with the upstream reference without allocating platform bitmaps in the render loop; the remaining delta is stronger native secondary-label contrast plus cross-platform text antialiasing.
 - The excluded control-layout scenarios and all native-only chart forms remain covered by deterministic screenshot review even though they are not thresholded against structurally different upstream output.
 - Remaining strict-comparison deltas are text/grid halo differences, mostly from SwiftUI text rasterization versus canvas text drawing, plus the intentional native contrast increase.

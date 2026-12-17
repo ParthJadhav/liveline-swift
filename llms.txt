@@ -1,0 +1,22 @@
+# Liveline Swift
+
+> Dependency-free SwiftUI charts for live data on iOS 15+, macOS 12+, watchOS 8+, tvOS 16+ and visionOS 1+. Swift 5.9+. Swift Package Manager product and import name are both Liveline.
+
+## Integrate
+
+Add `.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.8.0")` and `.product(name: "Liveline", package: "liveline-swift")` in the target. Import SwiftUI and Liveline.
+
+- For [LivelinePoint], use `LivelineChart(data: points).frame(height: 220)`. Time is Unix seconds. Use `data:value:` for a separate live quote.
+- For records with Date and Double properties, use `LivelineChart(readings, date: \.date, value: \.latency)`.
+- For continuous feeds, keep a LivelineDataStream in @StateObject. Append on MainActor. Newer observations replace earlier observations at the same timestamp.
+- For numeric samples, use `LivelineChart(histogram: values)` or group samples with LivelineDistributionSeries for ecdf:, stripPlot:, violin: or ridgeline:.
+- For candlesticks, use data:value:candles:candleWidth: or ohlcVolume: for synchronized volume. Supply seconds for candleWidth.
+- For schedules, use gantt: or timeline:. For relationships, use networkNodes:edges:, chord: or sankey:.
+
+## References
+
+- [Swift initializer labels and OS availability](https://github.com/ParthJadhav/liveline-swift/blob/main/Docs/API.md)
+- [Recipes for streams, legends, inspection and export](https://github.com/ParthJadhav/liveline-swift/blob/main/Docs/Examples.md)
+- [Choose chart, input model, style and domain](https://github.com/ParthJadhav/liveline-swift/blob/main/Docs/AdvancedCharts.md)
+- [Native demo scenarios](https://github.com/ParthJadhav/liveline-swift/blob/main/Docs/ScenarioMatrix.md)
+- [Swift package releases](https://github.com/ParthJadhav/liveline-swift/releases)
