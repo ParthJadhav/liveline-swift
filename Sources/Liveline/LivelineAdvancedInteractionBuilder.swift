@@ -445,8 +445,10 @@ enum LivelineAdvancedInteractionBuilder {
             guard !valid.isEmpty else { return [] }
             let geometry = LivelineAdvancedLayout.ternary(
                 style: style, layout: layout, textScale: textScale)
+            let magnitudes = LivelineTernaryMagnitudeScale(valid)
             return valid.enumerated().map { index, value in
                 let center = geometry.point(value)
+                let radius = max(10, magnitudes.diameter(value, style: style) / 2)
                 let proportions = value.proportions
                 let color = LivelineRenderer.advancedColor(
                     index: index, colors: style.colors, palette: palette)
@@ -457,7 +459,7 @@ enum LivelineAdvancedInteractionBuilder {
                         row(geometry.labels[1], percent(proportions.b), color),
                         row(geometry.labels[2], percent(proportions.c), color),
                         row(LivelineStrings.labelMagnitude, configuration.formatValue(value.magnitude), color),
-                    ], region: .circle(center: center, radius: 10))
+                    ], region: .circle(center: center, radius: radius))
             }
 
         case .waffle(let values, let style):

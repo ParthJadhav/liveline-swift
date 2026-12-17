@@ -87,6 +87,7 @@ enum LivelineStrings {
     static let labelStart = localized("label.start", "Start", "Label for the starting value or moment of a datum")
     static let labelEnd = localized("label.end", "End", "Label for the ending value or moment of a datum")
     static let labelChange = localized("label.change", "Change", "Label for a waterfall step's delta")
+    static let labelRelativeMagnitude = localized("label.relativeMagnitude", "Fraction of maximum magnitude", "Ternary magnitude relative to the largest plotted magnitude")
     static let labelRelativeDuration = localized("label.relativeDuration", "Fraction of longest task", "Gantt duration relative to the longest visible task")
     static let labelDuration = localized("label.duration", "Duration", "Label for the length of a timeline item")
     static let labelTotal = localized("label.total", "Total", "Label for the sum of the stacked values at one moment")

@@ -1167,6 +1167,65 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(parallelTargets[0].selection.anchor.x, parallel.x(axis: 1), accuracy: 0.001)
     }
 
+    func testTernaryAudioSharesTheCompositionScaleWithRelativeMagnitude() {
+        let audio = LivelineAdvancedAudioGraph.make(content: .ternary([
+            .init(id: "a", label: "A", a: 2, b: 8, c: 0, magnitude: 250_000),
+            .init(id: "b", label: "B", a: 8, b: 2, c: 0, magnitude: 1_000_000),
+            .init(id: "invalid", label: "Empty", a: 0, b: 0, c: 0, magnitude: 9_000_000),
+        ], .init()), visibleRange: nil)
+        XCTAssertEqual(audio.valueRange, 0...1)
+        XCTAssertEqual(audio.series.first?.points.map(\.value), [0.2, 0.8])
+        XCTAssertEqual(audio.series.last?.points.map(\.value), [0.25, 1])
+
+        let zero = LivelineAdvancedAudioGraph.make(content: .ternary([
+            .init(id: "a", label: "A", a: 1, b: 0, c: 0, magnitude: 0)
+        ], .init()), visibleRange: nil)
+        XCTAssertEqual(zero.series.last?.points.first?.value, 0)
+    }
+
+    func testTernarySelectionCoversLargeMarkersAndRetainsMinimumHitRadius() throws {
+        let layout = LivelineLayout(
+            size: CGSize(width: 480, height: 320),
+            padding: .init(top: 0, right: 0, bottom: 0, left: 0),
+            minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1)
+        let targets = LivelineAdvancedInteractionBuilder.targets(
+            content: .ternary([
+                .init(id: "big", label: "Big", a: 1, b: 3, c: 1, magnitude: 100),
+                .init(id: "small", label: "Small", a: 1, b: 1, c: 3, magnitude: 0),
+            ], .init(pointSizeRange: 4...40)),
+            layout: layout, palette: .resolve(accent: .blue, mode: .dark, lineWidth: 2),
+            configuration: .init(), targetLocation: nil, textScale: .standard)
+        let snapshot = LivelineInteractionSnapshot(
+            layout: layout, points: [], behavior: .none, isEnabled: true, targets: targets)
+        func selection(_ target: LivelineInteractionTarget, offset: CGFloat) -> String? {
+            let center = target.selection.anchor
+            return LivelineHoverResolver.resolveSelection(
+                location: CGPoint(x: center.x + offset, y: center.y), snapshot: snapshot)?.heading
+        }
+        let large = try XCTUnwrap(targets.first)
+        let small = try XCTUnwrap(targets.last)
+        XCTAssertEqual(selection(large, offset: 15), "Big")
+        XCTAssertNil(selection(large, offset: 21))
+        XCTAssertEqual(selection(small, offset: 9), "Small")
+        XCTAssertNil(selection(small, offset: 11))
+    }
+
+    func testFinancialAudioPreservesPricesThatRoundToTheSameLabel() {
+        let profile = LivelineAdvancedChartContent.volumeProfile([
+            .init(price: 100.001, volume: 5), .init(price: 100.002, volume: 7),
+        ], .init())
+        let depth = LivelineAdvancedChartContent.marketDepth([
+            .init(price: 100.001, bidSize: 5), .init(price: 100.002, askSize: 7),
+        ], .init())
+        for content in [profile, depth] {
+            let audio = LivelineAdvancedAudioGraph.make(
+                content: content, visibleRange: nil, formatValue: { String(format: "$%.2f", $0) })
+            XCTAssertEqual(audio.categoryOrder, ["$100.00 (100.001)", "$100.00 (100.002)"])
+            XCTAssertEqual(audio.series.flatMap { $0.points.compactMap(\.category) }, audio.categoryOrder)
+            XCTAssertEqual(audio.series.flatMap { $0.points.map(\.value) }, [5, 7])
+        }
+    }
+
     func testAdvancedAudioGraphMatchesRenderedDimensionsAndViewport() {
         let distributions = [
             LivelineDistributionSeries(id: "empty", label: "Empty", values: []),
@@ -1316,7 +1375,8 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertTrue(ternaryEntry.value.contains("42"))
         let ternaryAudio = LivelineAdvancedAudioGraph.make(
             content: ternaryContent, visibleRange: nil)
-        XCTAssertTrue(ternaryAudio.series.contains { $0.name == LivelineStrings.labelMagnitude })
+        XCTAssertEqual(ternaryAudio.series.last?.name, LivelineStrings.labelRelativeMagnitude)
+        XCTAssertEqual(ternaryAudio.series.last?.points.first?.value, 1)
 
         let depthContent = LivelineAdvancedChartContent.marketDepth([
             .init(price: 100, bidSize: 10),

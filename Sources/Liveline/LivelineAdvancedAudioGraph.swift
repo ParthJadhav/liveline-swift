@@ -37,6 +37,13 @@ enum LivelineAdvancedAudioGraph {
                 }
             )
         }
+        // Audio Graph uses each category label as its identity. Preserve the
+        // host's units and append a round-trippable price if rounding collides.
+        func priceLabels(_ prices: [Double]) -> [String] {
+            let labels = prices.map(formatValue)
+            guard Set(labels).count != prices.count else { return labels }
+            return zip(labels, prices).map { "\($0) (\($1))" }
+        }
         func categories(
             _ series: [LivelineAudioGraphSeries], order: [String], range: ClosedRange<Double>? = nil
         ) -> LivelineAdvancedAudioGraphDescriptor {
@@ -248,16 +255,19 @@ enum LivelineAdvancedAudioGraph {
             let valid = points.filter { $0.total > 0 }
             let order = valid.map(\.label)
             let axes = LivelineAdvancedLayout.ternaryAxisLabels(style.axisLabels)
+            let magnitudes = LivelineTernaryMagnitudeScale(valid)
             return categories(
                 [
                     categorical(axes[0], valid.map { ($0.label, $0.proportions.a) }),
                     categorical(axes[1], valid.map { ($0.label, $0.proportions.b) }),
                     categorical(axes[2], valid.map { ($0.label, $0.proportions.c) }),
-                    categorical(LivelineStrings.labelMagnitude, valid.map { ($0.label, $0.magnitude) }),
-                ], order: order)
+                    categorical(
+                        LivelineStrings.labelRelativeMagnitude,
+                        valid.map { ($0.label, magnitudes.fraction($0)) }),
+                ], order: order, range: 0...1)
         case .volumeProfile(let levels, _):
             let levels = LivelineAdvancedLayout.volumeProfileLevels(levels)
-            let order = levels.map { formatValue($0.price) }
+            let order = priceLabels(levels.map(\.price))
             return categories(
                 [categorical(LivelineStrings.labelVolume, zip(order, levels).map { ($0, $1.volume) })],
                 order: order)
@@ -287,14 +297,15 @@ enum LivelineAdvancedAudioGraph {
         case .marketDepth(let levels, _):
             let curve = LivelineAdvancedMath.marketDepthCurve(levels)
             let prices = Array(Set((curve.bids + curve.asks).map(\.time))).sorted()
-            let order = prices.map(formatValue)
+            let order = priceLabels(prices)
+            let labels = Dictionary(uniqueKeysWithValues: zip(prices, order))
             return categories([
                 categorical(
                     LivelineStrings.labelBid,
-                    curve.bids.map { (formatValue($0.time), $0.value) }),
+                    curve.bids.map { (labels[$0.time] ?? String($0.time), $0.value) }),
                 categorical(
                     LivelineStrings.labelAsk,
-                    curve.asks.map { (formatValue($0.time), $0.value) }),
+                    curve.asks.map { (labels[$0.time] ?? String($0.time), $0.value) }),
             ], order: order)
         case .ohlcVolume(let values, _):
             let visible = values.filter { visibleRange?.contains($0.time) ?? true }

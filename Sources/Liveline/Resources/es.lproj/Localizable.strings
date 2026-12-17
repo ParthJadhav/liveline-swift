@@ -62,6 +62,7 @@
 "label.start" = "Inicio";
 "label.end" = "Fin";
 "label.change" = "Cambio";
+"label.relativeMagnitude" = "Fracción de la magnitud máxima";
 "label.relativeDuration" = "Fracción de la tarea más larga";
 "label.duration" = "Duración";
 "label.total" = "Total";

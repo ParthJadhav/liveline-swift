@@ -191,6 +191,8 @@ Every advanced chart participates in the same Liveline interaction surface:
 - Drag or hover resolves the nearest meaningful mark, cell, segment, node, task, brick, or column.
 - VoiceOver exposes the chart kind, summary, and adjustable per-datum inspection.
 - Audio Graph exposes continuous time series where time is meaningful and categorical series for ordinal, radial, or multivariate charts.
+- Ternary Audio Graph uses a shared 0–1 scale for component shares and the fraction of the largest plotted magnitude. VoiceOver inspection and tooltips retain the original magnitude.
+- Market depth and volume profile preserve each price level in Audio Graph. When price labels collide, Liveline adds the exact price in parentheses.
 - Host-provided `formatValue` and `formatTime` closures are used by visible labels, tooltips, VoiceOver, and derived financial descriptions.
 - Liveline-provided chart names, tooltip labels, VoiceOver phrases, and Audio Graph series names are localized in English and Spanish.
 

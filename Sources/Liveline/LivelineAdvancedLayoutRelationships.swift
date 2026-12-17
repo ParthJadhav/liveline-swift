@@ -758,6 +758,23 @@ extension LivelineAdvancedLayout {
 
 // MARK: - Ternary
 
+struct LivelineTernaryMagnitudeScale {
+    private let maximum: Double
+
+    init(_ points: [LivelineTernaryPoint]) {
+        maximum = points.reduce(0) { max($0, $1.magnitude) }
+    }
+
+    func fraction(_ point: LivelineTernaryPoint) -> Double {
+        maximum > 0 ? point.magnitude / maximum : 0
+    }
+
+    func diameter(_ point: LivelineTernaryPoint, style: LivelineTernaryStyle) -> CGFloat {
+        let range = style.resolvedPointSizeRange
+        return range.lowerBound + (range.upperBound - range.lowerBound) * CGFloat(sqrt(fraction(point)))
+    }
+}
+
 struct LivelineTernaryLayout {
     var a: CGPoint
     var b: CGPoint

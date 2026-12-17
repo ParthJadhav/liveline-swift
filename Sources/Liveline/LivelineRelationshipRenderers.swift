@@ -444,13 +444,10 @@ extension LivelineRenderer {
                 }
             }
         }
-        let maxMagnitude = max(values.map(\.magnitude).max() ?? 0, 0.000_001)
+        let magnitudes = LivelineTernaryMagnitudeScale(values)
         for (index, point) in values.enumerated() {
             let center = geometry.point(point)
-            let range = style.resolvedPointSizeRange
-            let size =
-                range.lowerBound + (range.upperBound - range.lowerBound)
-                * CGFloat(sqrt(point.magnitude / maxMagnitude))
+            let size = magnitudes.diameter(point, style: style)
             let color = advancedColor(index: index, colors: style.colors, palette: palette)
             if drawMarks {
                 context.fill(
