@@ -96,22 +96,33 @@ enum LivelineAdvancedMath {
         guard let minimum = originalValues.first, let maximum = originalValues.last else { return nil }
         let maximumMagnitude = max(abs(minimum), abs(maximum))
         let doubledMagnitude = maximumMagnitude * 2
-        let scale = doubledMagnitude.isFinite && doubledMagnitude > 0
+        let dataScale = doubledMagnitude.isFinite && doubledMagnitude > 0
             ? doubledMagnitude
             : max(maximumMagnitude, 1)
+        // A bandwidth many orders larger than tiny observations still owns
+        // the density domain. Change coordinates when its ratio overflows,
+        // rather than replacing that requested width with an unrelated one.
+        let scale: Double
+        if let requestedBandwidth, requestedBandwidth.isFinite, requestedBandwidth > 0,
+           !(requestedBandwidth / dataScale).isFinite {
+            scale = requestedBandwidth
+        } else {
+            scale = dataScale
+        }
         let values = originalValues.map { $0 / scale }
         let normalizedMinimum = values[0]
         let normalizedMaximum = values[values.count - 1]
         // `values` is already finite and sorted (dividing by a positive scale
         // preserves order), so the quantiles skip re-filtering and re-sorting.
         let normalizedLowerQuartile = quantile(sortedFinite: values, probability: 0.25)
-        let normalizedMedian = quantile(sortedFinite: values, probability: 0.5)
         let normalizedUpperQuartile = quantile(sortedFinite: values, probability: 0.75)
         let spread = max(normalizedMaximum - normalizedMinimum, 0.000_001)
         let bandwidth: Double
         if let requestedBandwidth, requestedBandwidth.isFinite, requestedBandwidth > 0 {
             let normalized = requestedBandwidth / scale
-            bandwidth = max(normalized.isFinite ? normalized : 1, 0.000_000_000_001)
+            bandwidth = max(
+                normalized.isFinite ? normalized : Double.greatestFiniteMagnitude,
+                0.000_000_000_001)
         } else if values.count > 1 {
             let mean = values.reduce(0, +) / Double(values.count)
             let variance = values.reduce(0) {
@@ -129,11 +140,14 @@ enum LivelineAdvancedMath {
         }
 
         let padding = max(bandwidth * 2.5, spread * 0.04)
-        let normalizedLimit = Double.greatestFiniteMagnitude / scale
+        let normalizedLimit = min(
+            Double.greatestFiniteMagnitude / scale, Double.greatestFiniteMagnitude)
         let domainMin = max(normalizedMinimum - padding, -normalizedLimit)
         let domainMax = min(normalizedMaximum + padding, normalizedLimit)
         let count = min(max(sampleCount, 24), 160)
-        let gaussianScale = 1 / (Double(values.count) * bandwidth * sqrt(2 * Double.pi))
+        // Divide in stages so a large finite bandwidth does not overflow the
+        // denominator and erase a representable (subnormal) density.
+        let gaussianScale = (1 / bandwidth) / Double(values.count) / sqrt(2 * Double.pi)
         // Observations beyond six bandwidths contribute less than 2e-8 of a
         // kernel's mass, so each sample sums only the sorted window around it,
         // found by binary search instead of walking every observation.
@@ -144,7 +158,9 @@ enum LivelineAdvancedMath {
         samples.reserveCapacity(count)
         for index in 0..<count {
             let t = Double(index) / Double(max(count - 1, 1))
-            let normalizedValue = domainMin + (domainMax - domainMin) * t
+            let normalizedValue = domainMin.sign == domainMax.sign
+                ? domainMin + (domainMax - domainMin) * t
+                : domainMin * (1 - t) + domainMax * t
             let window = sortedRange(
                 of: values,
                 from: normalizedValue - kernelReach,
@@ -162,11 +178,11 @@ enum LivelineAdvancedMath {
         return LivelineDensityProfile(
             samples: samples,
             minimum: minimum,
-            lowerQuartile: normalizedLowerQuartile * scale,
-            median: normalizedMedian * scale,
-            upperQuartile: normalizedUpperQuartile * scale,
+            lowerQuartile: quantile(sortedFinite: originalValues, probability: 0.25),
+            median: quantile(sortedFinite: originalValues, probability: 0.5),
+            upperQuartile: quantile(sortedFinite: originalValues, probability: 0.75),
             maximum: maximum,
-            peakDensity: max(peakDensity, 0.000_001)
+            peakDensity: max(peakDensity, Double.leastNonzeroMagnitude)
         )
     }
 
@@ -338,6 +354,11 @@ enum LivelineAdvancedMath {
                     .init(index: columns.count, isRising: true, low: low, high: high, boxSize: size))
                 anchor = high
             }
+            // Several valid moves can accumulate a column whose complete box
+            // range cannot fit an Int. Reject the derived series as we do an
+            // unrepresentable individual move, instead of silently truncating
+            // its final visible box to the saturated boxCount.
+            if columns.last?.boxCount == Int.max { return [] }
         }
         return columns
     }

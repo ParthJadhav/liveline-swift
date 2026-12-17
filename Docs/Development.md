@@ -42,9 +42,9 @@ toolchain in `scripts/web-reference`; see the Visual Parity workflow for its ver
 | Deployment floors / platforms | Commands below and [Publishing](Publishing.md) | Corresponding Xcode SDKs | Root; type-checks and build artifacts |
 | Full release acceptance | [Publishing](Publishing.md), `scripts/verify-release-ready.sh` | Remote main tip, successful exact-commit CI, full release evidence | Root; readiness check is read-only |
 
-Catalog totals are <!-- catalog:scenarios -->92<!-- /catalog --> scenarios,
-<!-- catalog:families -->47<!-- /catalog --> chart kinds, and
-<!-- catalog:advanced -->21<!-- /catalog --> advanced families. Streamgraph is an
+Catalog totals are <!-- catalog:scenarios -->94<!-- /catalog --> scenarios,
+<!-- catalog:families -->49<!-- /catalog --> chart kinds, and
+<!-- catalog:advanced -->23<!-- /catalog --> advanced families. Streamgraph is an
 additional stacked-area style variant in the presentation catalog. The manifest tool
 validates designated `catalog:` markers against the manifest and Swift enums;
 it does not validate historical counts or completeness of API prose.

@@ -46,7 +46,7 @@ enum LivelineSelectionReconciler {
             return (hidden, true)
         }
 
-        let visibleCount = availableIDs.reduce(into: 0) { count, availableID in
+        let visibleCount = Set(availableIDs).reduce(into: 0) { count, availableID in
             if !hidden.contains(availableID) { count += 1 }
         }
         guard visibleCount > 1 else { return nil }
@@ -62,7 +62,7 @@ enum LivelineSelectionReconciler {
         guard availableIDs.contains(id) else { return false }
         let hidden = hiddenSeries(current: current, availableIDs: availableIDs)
         if hidden.contains(id) { return true }
-        return availableIDs.reduce(into: 0) { count, availableID in
+        return Set(availableIDs).reduce(into: 0) { count, availableID in
             if !hidden.contains(availableID) { count += 1 }
         } > 1
     }

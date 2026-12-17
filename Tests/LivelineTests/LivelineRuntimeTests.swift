@@ -3,6 +3,20 @@ import XCTest
 @testable import Liveline
 
 final class LivelineRuntimeTests: XCTestCase {
+    func testDuplicateSeriesIDsCannotHideTheLastVisibleSeries() {
+        let ids = ["a", "a", "b"]
+        XCTAssertFalse(LivelineSelectionReconciler.canToggleSeries(
+            "a", hidden: ["b"], availableIDs: ids))
+        XCTAssertNil(LivelineSelectionReconciler.toggledSeries(
+            "a", hidden: ["b"], availableIDs: ids))
+        XCTAssertFalse(LivelineSelectionReconciler.canToggleSeries(
+            "a", hidden: [], availableIDs: ["a", "a"]))
+        XCTAssertNil(LivelineSelectionReconciler.toggledSeries(
+            "a", hidden: [], availableIDs: ["a", "a"]))
+        XCTAssertTrue(LivelineSelectionReconciler.canToggleSeries(
+            "b", hidden: ["b"], availableIDs: ids))
+    }
+
     func testScrubPanAcceptsHorizontalVelocityInEitherDirection() {
         XCTAssertTrue(
             LivelineScrubPanPolicy.shouldBegin(
@@ -570,6 +584,8 @@ final class LivelineRuntimeTests: XCTestCase {
                     style: LivelineSankeyStyle()
                 )
             ),
+            (.ecdf, .advanced(.ecdf([LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 3])], LivelineECDFStyle()))),
+            (.stripPlot, .advanced(.stripPlot([LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 3])], LivelineStripPlotStyle()))),
             (.violin, .advanced(.violin([LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 3])], LivelineViolinStyle()))),
             (.ridgeline, .advanced(.ridgeline([LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 3])], LivelineRidgelineStyle()))),
             (.calendarHeatmap, .advanced(.calendarHeatmap([LivelineCalendarValue(date: Date(timeIntervalSince1970: 1), value: 2)], LivelineCalendarHeatmapStyle()))),

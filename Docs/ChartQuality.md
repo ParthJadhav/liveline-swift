@@ -76,7 +76,7 @@ Use the same loop for a one-pixel correction and a new chart family:
    and Dither cases. Do not infer these from one theme.
 6. Correct the shared renderer or geometry. Never patch the screenshot or tune
    only the Storybook fixture.
-7. Repeat the focused capture, then inspect the complete 92-scenario catalog
+7. Repeat the focused capture, then inspect the complete manifest scenario catalog
    for collateral regressions.
 8. Run package, release, strict-concurrency, demo, and performance gates.
 
@@ -113,7 +113,7 @@ STORYBOOK_OUT_DIR=.build/chart-review \
 scripts/capture-storybook.sh --chart-only
 ```
 
-The 21 advanced chart families also have an end-to-end release gate:
+The advanced chart families also have an end-to-end release gate:
 
 ```bash
 scripts/verify-advanced-charts.sh --capture

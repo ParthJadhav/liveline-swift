@@ -53,7 +53,7 @@ extension LivelineAdvancedLayout {
     private static func normalizedChordWeights(
         _ links: [LivelineChordLink]
     ) -> (weights: [Double], labels: [String], totals: [String: Double]) {
-        let scale = max(links.map(\.value).max() ?? 0, 0.000_001)
+        let scale = max(links.map(\.value).max() ?? 0, Double.leastNonzeroMagnitude)
         let weights = links.map { $0.value / scale }
         var labels: [String] = []
         var seenLabels: Set<String> = []
@@ -88,7 +88,7 @@ extension LivelineAdvancedLayout {
         guard overflowed else {
             return normalized.labels.map { ($0, totals[$0, default: 0]) }
         }
-        let maximumNormalizedTotal = max(normalized.totals.values.max() ?? 0, 0.000_001)
+        let maximumNormalizedTotal = max(normalized.totals.values.max() ?? 0, Double.leastNonzeroMagnitude)
         let valueScale = positive.map(\.value).max() ?? 1
         return normalized.labels.map { label in
             let ratio = normalized.totals[label, default: 0] / maximumNormalizedTotal
@@ -106,8 +106,8 @@ extension LivelineAdvancedLayout {
         let normalized = normalizedChordWeights(positive)
         let labels = normalized.labels
         let totals = normalized.totals
-        let maximumNodeTotal = max(totals.values.max() ?? 0, 0.000_001)
-        let scaledTotal = max(totals.values.reduce(0) { $0 + $1 / maximumNodeTotal }, 0.000_001)
+        let maximumNodeTotal = max(totals.values.max() ?? 0, Double.leastNonzeroMagnitude)
+        let scaledTotal = max(totals.values.reduce(0) { $0 + $1 / maximumNodeTotal }, Double.leastNonzeroMagnitude)
         let basePlot = LivelineRenderer.advancedPlotRect(layout)
         let inset = min(
             textScale.scaled(18),
@@ -138,7 +138,7 @@ extension LivelineAdvancedLayout {
             let weight = normalized.weights[index]
             if link.source == link.target {
                 let start = source.start + offsets[link.source, default: 0]
-                let sweep = source.sweep * min(2 * weight / max(source.value, 0.000_001), 1)
+                let sweep = source.sweep * min(2 * weight / max(source.value, Double.leastNonzeroMagnitude), 1)
                 let midpoint = start + sweep / 2
                 offsets[link.source, default: 0] += sweep
                 return LivelineChordRibbon(
@@ -147,10 +147,10 @@ extension LivelineAdvancedLayout {
                     targetStart: midpoint, targetEnd: start + sweep)
             }
             let sourceStart = source.start + offsets[link.source, default: 0]
-            let sourceSweep = source.sweep * weight / max(source.value, 0.000_001)
+            let sourceSweep = source.sweep * (weight / max(source.value, Double.leastNonzeroMagnitude))
             offsets[link.source, default: 0] += sourceSweep
             let targetStart = target.start + offsets[link.target, default: 0]
-            let targetSweep = target.sweep * weight / max(target.value, 0.000_001)
+            let targetSweep = target.sweep * (weight / max(target.value, Double.leastNonzeroMagnitude))
             offsets[link.target, default: 0] += targetSweep
             return LivelineChordRibbon(
                 index: index, link: link,
@@ -308,7 +308,7 @@ extension LivelineAdvancedLayout {
             var normalizedWeight: Double
             var label: String?
         }
-        let weightScale = max(points.map(\.weight).max() ?? 0, 0.000_001)
+        let weightScale = max(points.map(\.weight).max() ?? 0, Double.leastNonzeroMagnitude)
         var bins: [LivelineHexbinCellKey: Aggregate] = [:]
         var weightOverflowed = false
         for point in points {
@@ -334,7 +334,7 @@ extension LivelineAdvancedLayout {
         }
         let maximumNormalizedWeight = max(
             bins.values.map(\.normalizedWeight).max() ?? 0,
-            0.000_001)
+            Double.leastNonzeroMagnitude)
 
         let cells = bins
             .map {
@@ -360,7 +360,7 @@ extension LivelineAdvancedLayout {
             plot: plot,
             radius: radius,
             cells: cells,
-            maximumWeight: max(cells.map(\.weight).max() ?? 0, 0.000_001)
+            maximumWeight: max(cells.map(\.weight).max() ?? 0, Double.leastNonzeroMagnitude)
         )
     }
 
@@ -504,7 +504,7 @@ extension LivelineAdvancedLayout {
         let plot = basePlot.insetBy(dx: inset, dy: inset)
         let outer = max(min(plot.width, plot.height) / 2, 0)
         let inner = outer * style.resolvedInnerRadiusRatio
-        let maximum = max(valid.map(\.value).max() ?? 0, 0.000_001)
+        let maximum = max(valid.map(\.value).max() ?? 0, Double.leastNonzeroMagnitude)
         let slice = valid.isEmpty ? 0 : 2 * Double.pi / Double(valid.count)
         let requestedGap = style.resolvedGapDegrees * Double.pi / 180
         let gap = slice > 0 ? min(requestedGap, slice * 0.9) : 0
@@ -517,7 +517,7 @@ extension LivelineAdvancedLayout {
                 radius: CGFloat(
                     sqrt(
                         Double(inner * inner)
-                            + Double(outer * outer - inner * inner) * value.value / maximum
+                            + Double(outer * outer - inner * inner) * (value.value / maximum)
                     )
                 )
             )
@@ -567,7 +567,7 @@ extension LivelineAdvancedLayout {
         let radius = min(plot.width, plot.height) * 0.42
         let columns = max(Int(ceil(sqrt(Double(nodes.count)))), 1)
         let rows = max(Int(ceil(Double(nodes.count) / Double(columns))), 1)
-        let maxWeight = max(nodes.map(\.weight).max() ?? 0, 0.000_001)
+        let maxWeight = max(nodes.map(\.weight).max() ?? 0, Double.leastNonzeroMagnitude)
 
         var connectionCounts: [String: Int] = [:]
         for edge in edges {
@@ -652,8 +652,15 @@ struct LivelineContourLayout {
         let screenProgress = Double((location.x - plot.minX) / plot.width)
         let xProgress = isRTL ? 1 - screenProgress : screenProgress
         let yProgress = Double((plot.maxY - location.y) / plot.height)
-        let x = xDomain.lowerBound + xProgress * (xDomain.upperBound - xDomain.lowerBound)
-        let y = yDomain.lowerBound + yProgress * (yDomain.upperBound - yDomain.lowerBound)
+        func coordinate(_ progress: Double, in domain: ClosedRange<Double>) -> Double {
+            let lower = domain.lowerBound
+            let upper = domain.upperBound
+            return lower.sign == upper.sign
+                ? lower + progress * (upper - lower)
+                : lower * (1 - progress) + upper * progress
+        }
+        let x = coordinate(xProgress, in: xDomain)
+        let y = coordinate(yProgress, in: yDomain)
         guard let value = sampler.value(x: x, y: y) else { return nil }
         return (x, y, value)
     }

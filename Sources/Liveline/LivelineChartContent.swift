@@ -63,6 +63,8 @@ enum LivelineChartKind: Hashable, CaseIterable {
     case treemap
     case sunburst
     case sankey
+    case ecdf
+    case stripPlot
     case violin
     case ridgeline
     case calendarHeatmap

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fixes narrow numeric-domain positioning, tiny proportional chart values,
+  contour interpolation, extreme density bandwidth and financial domains,
+  Point-and-Figure integer overflow, and duplicate-ID series visibility.
+
+- Adds empirical cumulative distribution (`ecdf:`) and strip plot (`stripPlot:`)
+  families with typed styles, exact tied cumulative steps, deterministic sample
+  jitter, numeric axes, shared hover geometry, localized VoiceOver and Audio Graph.
+- Adds two deterministic Storybook scenarios, reaching 94 scenarios and 49 chart
+  kinds, with reviewed standard and light-mode Dither captures.
+
 - Adds 21 native chart families: violin, ridgeline, calendar heatmap, Gantt,
   chord, parallel coordinates, hexbin, bump, horizon, Marimekko, polar area,
   network, contour, ternary, waffle, volume profile, Renko, Heikin-Ashi,

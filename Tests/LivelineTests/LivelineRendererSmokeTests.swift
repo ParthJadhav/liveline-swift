@@ -111,6 +111,8 @@ final class LivelineRendererSmokeTests: XCTestCase {
                 LivelineSankeyLink(source: "Visits", target: "Bounced", value: 60),
                 LivelineSankeyLink(source: "Signups", target: "Paid", value: 12),
             ], configuration: config))),
+            ("ecdf", AnyView(LivelineChart(ecdf: [LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 2, 3, 5])], configuration: config))),
+            ("stripPlot", AnyView(LivelineChart(stripPlot: [LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 2, 3, 5])], configuration: config))),
             ("violin", AnyView(LivelineChart(violin: [LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 2, 3, 5])], configuration: config))),
             ("ridgeline", AnyView(LivelineChart(ridgeline: [LivelineDistributionSeries(id: "a", label: "A", values: [1, 2, 2, 3, 5])], configuration: config))),
             ("calendarHeatmap", AnyView(LivelineChart(calendarHeatmap: [LivelineCalendarValue(date: Date(timeIntervalSince1970: 1_700_000_000), value: 4)], configuration: config))),

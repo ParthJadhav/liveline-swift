@@ -37,6 +37,8 @@ CORE_SCENARIOS=(
 )
 
 ADVANCED_SCENARIOS=(
+  ecdf-basic
+  strip-plot-basic
   violin-basic
   ridgeline-basic
   calendar-heatmap-basic
@@ -74,7 +76,7 @@ stackedbar-basic=hatched stackedarea-basic=gradient timeline-basic=hatched \
 heatmap-basic=dotted radar-basic=gradient donut-basic=dotted gauge-basic=hatched \
 funnel-basic=gradient stacked-area-stream=gradient histogram-basic=hatched \
 bullet-basic=hatched treemap-basic=dotted sunburst-basic=gradient sankey-basic=gradient \
-violin-basic=gradient ridgeline-basic=gradient calendar-heatmap-basic=dotted \
+ecdf-basic=solid strip-plot-basic=dotted violin-basic=gradient ridgeline-basic=gradient calendar-heatmap-basic=dotted \
 gantt-basic=hatched chord-basic=dotted parallel-basic=gradient hexbin-basic=dotted \
 bump-basic=gradient horizon-basic=gradient marimekko-basic=hatched \
 polar-area-basic=dotted network-basic=dotted contour-basic=hatched \

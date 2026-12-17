@@ -1,6 +1,8 @@
 import Foundation
 
 enum LivelineAdvancedChartContent {
+    case ecdf([LivelineDistributionSeries], LivelineECDFStyle)
+    case stripPlot([LivelineDistributionSeries], LivelineStripPlotStyle)
     case violin([LivelineDistributionSeries], LivelineViolinStyle)
     case ridgeline([LivelineDistributionSeries], LivelineRidgelineStyle)
     case calendarHeatmap([LivelineCalendarValue], LivelineCalendarHeatmapStyle)
@@ -27,6 +29,8 @@ enum LivelineAdvancedChartContent {
 extension LivelineAdvancedChartContent {
     var kind: LivelineChartKind {
         switch self {
+        case .ecdf: return .ecdf
+        case .stripPlot: return .stripPlot
         case .violin: return .violin
         case .ridgeline: return .ridgeline
         case .calendarHeatmap: return .calendarHeatmap
@@ -53,7 +57,7 @@ extension LivelineAdvancedChartContent {
 
     var isEmpty: Bool {
         switch self {
-        case .violin(let data, _), .ridgeline(let data, _): return data.allSatisfy { $0.values.isEmpty }
+        case .ecdf(let data, _), .stripPlot(let data, _), .violin(let data, _), .ridgeline(let data, _): return data.allSatisfy { $0.values.isEmpty }
         case .calendarHeatmap(let data, _): return data.isEmpty
         case .gantt(let data, _): return data.isEmpty
         case .chord(let data, _): return !data.contains { $0.value > 0 }
@@ -83,6 +87,10 @@ extension LivelineAdvancedChartContent {
 
     func normalized() -> LivelineAdvancedChartContent {
         switch self {
+        case .ecdf(let data, let style):
+            return .ecdf(data.map(Self.distribution), style)
+        case .stripPlot(let data, let style):
+            return .stripPlot(data.map(Self.distribution), style)
         case .violin(let data, let style):
             return .violin(data.map(Self.distribution), style)
         case .ridgeline(let data, let style):
@@ -215,6 +223,11 @@ extension LivelineAdvancedChartContent {
 
     private var semanticDescriptor: LivelineAdvancedSemanticDescriptor {
         switch self {
+        case .ecdf(let series, _):
+            return .untimed(value: series.contains { !$0.values.isEmpty } ? 1 : 0, count: series.reduce(0) { $0 + $1.values.count }, seriesIDs: series.map(\.id))
+        case .stripPlot(let series, _):
+            let values = series.flatMap(\.values)
+            return .untimed(value: LivelineAdvancedMath.median(values), count: values.count, seriesIDs: series.map(\.id))
         case .violin(let series, _), .ridgeline(let series, _):
             let values = series.flatMap(\.values)
             return .untimed(value: LivelineAdvancedMath.median(values), count: values.count)
@@ -307,6 +320,7 @@ private struct LivelineAdvancedSemanticDescriptor {
     static func untimed(
         value: Double,
         count: Int,
+        seriesIDs: [String] = [],
         capabilities: LivelineChartCapabilities = .advancedRadial
     ) -> Self {
         Self(
@@ -315,7 +329,7 @@ private struct LivelineAdvancedSemanticDescriptor {
             earliestTime: nil,
             latestTime: nil,
             sampleCount: count,
-            seriesIDs: [],
+            seriesIDs: seriesIDs,
             capabilities: capabilities
         )
     }
@@ -387,6 +401,14 @@ extension LivelineAdvancedChartContent {
         }
         let visibleRange = (leftEdge - 2)...rightEdge
         switch self {
+        case .ecdf:
+            // Untimed render readiness still uses range points. Probability
+            // endpoints seed the fixed axis without treating sample values as dates.
+            let bounds = [LivelinePoint(time: 0, value: 0), LivelinePoint(time: 1, value: 1)]
+            return LivelinePreparedChart(primaryVisible: bounds, rangePoints: bounds, rangeOverride: 0...1, primaryValue: 1)
+        case .stripPlot(let series, _):
+            let values = series.flatMap(\.values)
+            return untimedPrepared(values: values, primaryValue: LivelineAdvancedMath.median(values))
         case .violin(let series, _), .ridgeline(let series, _):
             let values = series.flatMap(\.values)
             return untimedPrepared(values: values, primaryValue: LivelineAdvancedMath.median(values))

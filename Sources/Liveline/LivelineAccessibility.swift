@@ -789,6 +789,8 @@ private extension LivelineChartKind {
         case .treemap: return LivelineStrings.chartKindTreemap
         case .sunburst: return LivelineStrings.chartKindSunburst
         case .sankey: return LivelineStrings.chartKindSankey
+        case .ecdf: return LivelineStrings.chartKindECDF
+        case .stripPlot: return LivelineStrings.chartKindStripPlot
         case .violin: return LivelineStrings.chartKindViolin
         case .ridgeline: return LivelineStrings.chartKindRidgeline
         case .calendarHeatmap: return LivelineStrings.chartKindCalendarHeatmap

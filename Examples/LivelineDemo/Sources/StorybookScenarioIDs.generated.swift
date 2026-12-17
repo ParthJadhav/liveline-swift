@@ -94,4 +94,6 @@ enum StorybookScenarioID: String, CaseIterable {
     case marketDepthBasic = "market-depth-basic"
     case ohlcVolumeBasic = "ohlc-volume-basic"
     case pointFigureBasic = "point-figure-basic"
+    case ecdfBasic = "ecdf-basic"
+    case stripPlotBasic = "strip-plot-basic"
 }

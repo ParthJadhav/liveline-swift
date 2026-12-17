@@ -131,6 +131,8 @@ The machine-readable manifest at `Examples/LivelineDemo/Resources/storybook-scen
 | `market-depth-basic` | Market depth | Cumulative bid and ask liquidity with spread and midpoint. |
 | `ohlc-volume-basic` | OHLC + volume | Synchronized candle and volume panes on a shared time axis. |
 | `point-figure-basic` | Point-and-figure | Three-box reversal columns rendered with X and O symbols. |
+| `ecdf-basic` | ECDF | Exact right-continuous cumulative fractions, tied observations, numeric values and probability axis. |
+| `strip-plot-basic` | Strip plot | Actual grouped samples, deterministic perpendicular jitter, numeric axis and category labels. |
 <!-- END GENERATED SCENARIO TABLE -->
 
 ## Parity Notes

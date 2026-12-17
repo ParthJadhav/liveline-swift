@@ -26,6 +26,7 @@
 		BB882DD4DCA03EADAEC24883 /* DitherShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C521DD5BF06518FF39FCCBED /* DitherShowcaseView.swift */; };
 		C6E1FB567495E1643DA85F47 /* StorybookAdvancedScenarios.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34BBE66DC9B5E7F4117C5FB4 /* StorybookAdvancedScenarios.swift */; };
 		CDC9F401650BEF2A4D829B3A /* StorybookAdvancedLiveChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BC332020D9E937498CCE348 /* StorybookAdvancedLiveChart.swift */; };
+		DE81A42865D2FDCF2031DFB9 /* StorybookSampleScenarios.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDC47C03821ADAB7BF32B8EA /* StorybookSampleScenarios.swift */; };
 		EB0A4860FCC5B0E1D910DA93 /* LivelineDemoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96A0ED5BF8E02B2290577882 /* LivelineDemoApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -63,6 +64,7 @@
 		CB25256E69DFEBC719FAC487 /* StorybookScenarioIDs.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorybookScenarioIDs.generated.swift; sourceTree = "<group>"; };
 		CE6E7B321C063866AE32FE6E /* StorybookScenarios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorybookScenarios.swift; sourceTree = "<group>"; };
 		E3FBA6E02F6D0E95537C2066 /* StackedChartGestureTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackedChartGestureTestView.swift; sourceTree = "<group>"; };
+		EDC47C03821ADAB7BF32B8EA /* StorybookSampleScenarios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorybookSampleScenarios.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -105,6 +107,7 @@
 				51B67FE02F589DE3867E6458 /* StorybookData.swift */,
 				C4E651928AB3A68954224963 /* StorybookGalleryView.swift */,
 				14DB47BF894E4E310932A3E2 /* StorybookNextScenarios.swift */,
+				EDC47C03821ADAB7BF32B8EA /* StorybookSampleScenarios.swift */,
 				CB25256E69DFEBC719FAC487 /* StorybookScenarioIDs.generated.swift */,
 				CE6E7B321C063866AE32FE6E /* StorybookScenarios.swift */,
 			);
@@ -255,6 +258,7 @@
 				25D497588CC80BCD6CA09E4D /* StorybookData.swift in Sources */,
 				1AC5CE3F0E2C47252A685C97 /* StorybookGalleryView.swift in Sources */,
 				839877EC215F56F8A278CFEB /* StorybookNextScenarios.swift in Sources */,
+				DE81A42865D2FDCF2031DFB9 /* StorybookSampleScenarios.swift in Sources */,
 				B07782CE83159BF661FA5D07 /* StorybookScenarioIDs.generated.swift in Sources */,
 				2A6C8E2849152B698065293F /* StorybookScenarios.swift in Sources */,
 			);

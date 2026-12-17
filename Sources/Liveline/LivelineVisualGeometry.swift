@@ -50,7 +50,8 @@ struct LivelineContourSampler {
         guard xs.count >= 2, ys.count >= 2, collapsed.count == xs.count * ys.count else {
             return nil
         }
-        let valueScale = max(collapsed.lazy.map { abs($0.value) }.max() ?? 0, 1)
+        let maximumMagnitude = collapsed.lazy.map { abs($0.value) }.max() ?? 0
+        let valueScale = maximumMagnitude > 0 ? maximumMagnitude : 1
         var xIndices: [Double: Int] = [:]
         xIndices.reserveCapacity(xs.count)
         for (index, x) in xs.enumerated() { xIndices[x] = index }
@@ -85,10 +86,8 @@ struct LivelineContourSampler {
         else { return nil }
         let cellX = min(xs.lastIndex { $0 <= x } ?? 0, xs.count - 2)
         let cellY = min(ys.lastIndex { $0 <= y } ?? 0, ys.count - 2)
-        let xSpan = xs[cellX + 1] - xs[cellX]
-        let ySpan = ys[cellY + 1] - ys[cellY]
-        let localX = xSpan > 0 ? (x - xs[cellX]) / xSpan : 0
-        let localY = ySpan > 0 ? (y - ys[cellY]) / ySpan : 0
+        let localX = LivelineScalar.unitPosition(x, in: xs[cellX]...xs[cellX + 1])
+        let localY = LivelineScalar.unitPosition(y, in: ys[cellY]...ys[cellY + 1])
         return normalizedValue(cellX: cellX, cellY: cellY, localX: localX, localY: localY)
     }
 
@@ -178,8 +177,10 @@ enum LivelineVisualGeometry {
         )
         let horizontalGapBudget = horizontalGap * CGFloat(horizontalGapCount)
         let drawableWidth = max(body.width - horizontalGapBudget, 0)
-        let maximumWidth = max(valid.map { $0.1.width }.max() ?? 0, 0.000_001)
-        let totalWidth = max(valid.reduce(0) { $0 + $1.1.width / maximumWidth }, 0.000_001)
+        // The positive maximum contributes one to the normalized total, so
+        // no magnitude floor is needed even for very small positive weights.
+        let maximumWidth = valid.map { $0.1.width }.max() ?? 1
+        let totalWidth = valid.reduce(0) { $0 + $1.1.width / maximumWidth }
 
         var result: [LivelineMarimekkoColumnGeometry] = []
         result.reserveCapacity(valid.count)
@@ -200,10 +201,8 @@ enum LivelineVisualGeometry {
             )
             let verticalGapBudget = verticalGap * CGFloat(verticalGapCount)
             let drawableHeight = max(body.height - verticalGapBudget, 0)
-            let maximumValue = max(item.2.map { $0.element.value }.max() ?? 0, 0.000_001)
-            let totalValue = max(
-                item.2.reduce(0) { $0 + $1.element.value / maximumValue },
-                0.000_001)
+            let maximumValue = item.2.map { $0.element.value }.max() ?? 1
+            let totalValue = item.2.reduce(0) { $0 + $1.element.value / maximumValue }
             var y = body.maxY
             var segments: [LivelineMarimekkoSegmentGeometry] = []
             segments.reserveCapacity(item.2.count)
@@ -370,7 +369,7 @@ enum LivelineVisualGeometry {
         let subdivisions = min(max(subdivisions, 1), 16)
         let minimum = sampler.minimumNormalizedValue
         let maximum = sampler.maximumNormalizedValue
-        let span = max(maximum - minimum, 0.000_001)
+        let span = maximum > minimum ? maximum - minimum : 1
 
         let columnCount = (xs.count - 1) * subdivisions + 1
         let rowCount = (ys.count - 1) * subdivisions + 1
@@ -390,10 +389,21 @@ enum LivelineVisualGeometry {
         var cellYs = Array(repeating: 0, count: rowCount)
         var localYs = Array(repeating: Double.zero, count: rowCount)
 
+        func coordinate(lower: Double, upper: Double, fraction: Double) -> Double {
+            if fraction <= 0 { return lower }
+            if fraction >= 1 { return upper }
+            let span = upper - lower
+            // Opposite finite extremes can have an infinite difference, but
+            // their weighted endpoints still interpolate to a finite value.
+            return span.isFinite
+                ? lower + span * fraction
+                : lower * (1 - fraction) + upper * fraction
+        }
+
         for denseX in 0..<columnCount {
             let cellX = min(denseX / subdivisions, xs.count - 2)
             let localX = Double(denseX - cellX * subdivisions) / Double(subdivisions)
-            let valueX = xs[cellX] + (xs[cellX + 1] - xs[cellX]) * localX
+            let valueX = coordinate(lower: xs[cellX], upper: xs[cellX + 1], fraction: localX)
             valueXs[denseX] = valueX
             screenXs[denseX] = LivelineRenderer.mapped(
                 valueX,
@@ -405,22 +415,22 @@ enum LivelineVisualGeometry {
             // interpolation rounds up to an exact grid coordinate.
             var searchCellX = cellX
             if valueX >= xs[cellX + 1] { searchCellX = min(cellX + 1, xs.count - 2) }
-            let xSpan = xs[searchCellX + 1] - xs[searchCellX]
             cellXs[denseX] = searchCellX
-            localXs[denseX] = xSpan > 0 ? (valueX - xs[searchCellX]) / xSpan : 0
+            localXs[denseX] = LivelineScalar.unitPosition(
+                valueX, in: xs[searchCellX]...xs[searchCellX + 1])
         }
         for denseY in 0..<rowCount {
             let cellY = min(denseY / subdivisions, ys.count - 2)
             let localY = Double(denseY - cellY * subdivisions) / Double(subdivisions)
-            let valueY = ys[cellY] + (ys[cellY + 1] - ys[cellY]) * localY
+            let valueY = coordinate(lower: ys[cellY], upper: ys[cellY + 1], fraction: localY)
             valueYs[denseY] = valueY
             screenYs[denseY] = LivelineRenderer.mapped(
                 valueY, from: yDomain, to: (plot.maxY, plot.minY))
             var searchCellY = cellY
             if valueY >= ys[cellY + 1] { searchCellY = min(cellY + 1, ys.count - 2) }
-            let ySpan = ys[searchCellY + 1] - ys[searchCellY]
             cellYs[denseY] = searchCellY
-            localYs[denseY] = ySpan > 0 ? (valueY - ys[searchCellY]) / ySpan : 0
+            localYs[denseY] = LivelineScalar.unitPosition(
+                valueY, in: ys[searchCellY]...ys[searchCellY + 1])
         }
 
         for denseY in 0..<rowCount {
@@ -536,7 +546,7 @@ enum LivelineVisualGeometry {
                             endPoint = CGPoint(x: screenXs[x], y: topY)
                         }
                         let delta = endValue - startValue
-                        let amount = abs(delta) < 0.000_001
+                        let amount = delta == 0
                             ? 0.5 : (threshold - startValue) / delta
                         return interpolated(startPoint, endPoint, CGFloat(amount))
                     }

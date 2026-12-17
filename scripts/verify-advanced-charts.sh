@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SCENARIOS=(
+  ecdf-basic
+  strip-plot-basic
   violin-basic
   ridgeline-basic
   calendar-heatmap-basic

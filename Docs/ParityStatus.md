@@ -4,9 +4,9 @@ This document tracks the native renderer against the upstream React/canvas Livel
 
 ## Current Coverage
 
-- `Docs/ScenarioMatrix.md` defines <!-- catalog:scenarios -->92<!-- /catalog --> deterministic Storybook scenarios covering all <!-- catalog:families -->47<!-- /catalog --> chart kinds, the streamgraph style variant, and loading, empty, control, and customization variants.
+- `Docs/ScenarioMatrix.md` defines <!-- catalog:scenarios -->94<!-- /catalog --> deterministic Storybook scenarios covering all <!-- catalog:families -->49<!-- /catalog --> chart kinds, the streamgraph style variant, and loading, empty, control, and customization variants.
 - `scripts/capture-storybook.sh` captures full Storybook screenshots into `Media/storybook`.
-- `scripts/capture-storybook.sh --chart-only` captures the same <!-- catalog:scenarios -->92<!-- /catalog --> scenario IDs into `Media/storybook-chart-only`.
+- `scripts/capture-storybook.sh --chart-only` captures the same <!-- catalog:scenarios -->94<!-- /catalog --> scenario IDs into `Media/storybook-chart-only`.
 - `scripts/capture-web-references.sh` renders the 27 scenarios supported by the upstream React/canvas package into `Media/web-reference`.
 - `scripts/diff-storybook.sh` strictly compares 19 structurally equivalent upstream/native scenarios and reports eight intentional control-layout exclusions. The native-only scenarios are reviewed through their deterministic captures.
 - The accepted parity wrapper writes disposable reference/native/heatmap triptychs and `summary.csv` to `.build/storybook-diff`. Set `VISUAL_DIFF_OUT_DIR` to intentionally refresh the historical `Media/storybook-diff` artifacts.

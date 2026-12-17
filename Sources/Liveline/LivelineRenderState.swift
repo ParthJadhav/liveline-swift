@@ -86,6 +86,8 @@ final class LivelineRenderState: ObservableObject {
     private var sankeySource: [LivelineSankeyLink]?
     private var contourKey: LivelineContourKey?
     private var contourCache: LivelineContourGeometry?
+    private var ecdfSource: [LivelineDistributionSeries]?
+    private var ecdfCache: [LivelineECDFSeries] = []
     private var distributionProfileKey: LivelineDistributionProfileKey?
     private var distributionProfileCache: [LivelineDistributionProfile] = []
     private var paletteCache: [LivelinePaletteKey: LivelinePalette] = [:]
@@ -315,6 +317,15 @@ final class LivelineRenderState: ObservableObject {
     /// KDE sorts observations and scans them for every sample in the profile.
     /// The mark, text, and active-interaction passes all read the same result,
     /// so retain it until either the observations or bandwidth changes.
+    func ecdfSeries(_ series: [LivelineDistributionSeries]) -> [LivelineECDFSeries] {
+        if ecdfSource == series { return ecdfCache }
+        ecdfSource = series
+        ecdfCache = series.filter { !$0.values.isEmpty }.map {
+            LivelineECDFSeries(series: $0, steps: LivelineSampleChartGeometry.cumulative($0.values))
+        }
+        return ecdfCache
+    }
+
     func distributionProfiles(
         series: [LivelineDistributionSeries],
         bandwidth: Double?

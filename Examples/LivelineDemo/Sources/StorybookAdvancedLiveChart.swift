@@ -11,7 +11,7 @@ struct StorybookAdvancedLiveChart: View {
     @State private var startedAt = Date()
 
     static let scenarioIDs: Set<String> = [
-        "violin-basic", "ridgeline-basic", "calendar-heatmap-basic", "gantt-basic",
+        "ecdf-basic", "strip-plot-basic", "violin-basic", "ridgeline-basic", "calendar-heatmap-basic", "gantt-basic",
         "bump-basic", "horizon-basic", "chord-basic", "parallel-basic", "hexbin-basic",
         "network-basic", "contour-basic", "ternary-basic", "marimekko-basic",
         "polar-area-basic", "waffle-basic", "volume-profile-basic", "renko-basic",
@@ -30,6 +30,22 @@ struct StorybookAdvancedLiveChart: View {
 
     private func chart(elapsed: TimeInterval) -> AnyView {
         switch scenarioID {
+        case "ecdf-basic", "strip-plot-basic":
+            let samples = StorybookData.distributions.enumerated().map { index, series in
+                LivelineDistributionSeries(id: series.id, label: series.label,
+                    values: series.values.enumerated().map { sample, value in
+                        value + sin(elapsed + Double(index) + Double(sample) * 0.08) * 5
+                    })
+            }
+            if scenarioID == "ecdf-basic" {
+                return AnyView(LivelineChart(ecdf: samples,
+                    style: LivelineECDFStyle(colors: StorybookData.segmentColors),
+                    configuration: configuration(window: 180, suffix: " ms")))
+            }
+            return AnyView(LivelineChart(stripPlot: samples,
+                style: LivelineStripPlotStyle(colors: StorybookData.segmentColors),
+                configuration: configuration(window: 180, suffix: " ms")))
+
         case "violin-basic":
             return AnyView(LivelineChart(
                 violin: StorybookData.distributions.enumerated().map { index, series in

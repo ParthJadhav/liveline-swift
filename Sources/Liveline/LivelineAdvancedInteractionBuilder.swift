@@ -17,6 +17,41 @@ enum LivelineAdvancedInteractionBuilder {
         state: LivelineRenderState? = nil
     ) -> [LivelineInteractionTarget] {
         switch content {
+        case .ecdf(let data, let style):
+            let series = data.filter { !$0.values.isEmpty }
+            let body = LivelineSampleChartGeometry.ecdfBody(layout: layout, textScale: textScale, style: style, count: series.count)
+            let domain = LivelineSampleChartGeometry.domain(series)
+            let profiles = state?.ecdfSeries(series) ?? series.map { LivelineECDFSeries(series: $0, steps: LivelineSampleChartGeometry.cumulative($0.values)) }
+            return profiles.enumerated().flatMap { group, entry in
+                let color = LivelineRenderer.advancedColor(index: group, colors: style.colors, palette: palette)
+                return entry.steps.enumerated().map { index, step in
+                    let anchor = CGPoint(x: LivelineSampleChartGeometry.x(step.value, domain: domain, body: body, rtl: layout.isRTL), y: body.maxY - CGFloat(step.probability) * body.height)
+                    let previousProbability = index == 0 ? 0 : entry.steps[index - 1].probability
+                    let nextX = index + 1 < entry.steps.count
+                        ? LivelineSampleChartGeometry.x(entry.steps[index + 1].value, domain: domain, body: body, rtl: layout.isRTL)
+                        : (layout.isRTL ? body.minX : body.maxX)
+                    var segment = Path()
+                    segment.move(to: CGPoint(x: anchor.x, y: body.maxY - CGFloat(previousProbability) * body.height))
+                    segment.addLine(to: anchor)
+                    segment.addLine(to: CGPoint(x: nextX, y: anchor.y))
+                    let hitPath = segment.strokedPath(StrokeStyle(lineWidth: 16, lineCap: .round, lineJoin: .round))
+                    return target(time: step.value, value: step.probability, anchor: anchor, heading: entry.series.label,
+                        rows: [row(LivelineStrings.labelValue, configuration.formatValue(step.value), color),
+                               row(LivelineStrings.labelCumulativeProbability, percent(step.probability), color),
+                               row(LivelineStrings.labelSamples, "\(step.count)", color)],
+                        region: .path(hitPath))
+                }
+            }
+        case .stripPlot(let data, let style):
+            let series = data.filter { !$0.values.isEmpty }
+            let body = LivelineSampleChartGeometry.body(layout: layout, textScale: textScale, leftGutter: style.showsLabels ? textScale.scaled(82) : 0, inset: style.resolvedPointRadius)
+            return LivelineSampleChartGeometry.stripMarks(series: series, style: style, body: body, rtl: layout.isRTL).enumerated().map { offset, mark in
+                let color = LivelineRenderer.advancedColor(index: mark.group, colors: style.colors, palette: palette)
+                return target(time: Double(offset), value: mark.value, anchor: mark.center, heading: series[mark.group].label,
+                              rows: [row(LivelineStrings.labelValue, configuration.formatValue(mark.value), color)],
+                              region: .circle(center: mark.center, radius: max(mark.radius, 6)))
+            }
+
         case .violin(let series, let style):
             let profiles = state?.distributionProfiles(series: series, bandwidth: style.bandwidth)
             let geometry = LivelineAdvancedLayout.violin(

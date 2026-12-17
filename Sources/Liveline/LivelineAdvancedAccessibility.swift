@@ -9,6 +9,10 @@ struct LivelineAdvancedAccessibilityCacheDescriptor {
 extension LivelineAdvancedChartContent {
     var accessibilityEntryCount: Int {
         switch self {
+        case .ecdf(let series, _):
+            return series.reduce(0) { $0 + LivelineSampleChartGeometry.cumulative($1.values).count }
+        case .stripPlot(let series, _):
+            return series.reduce(0) { $0 + $1.values.count }
         case .violin(let series, _), .ridgeline(let series, _):
             return series.filter { !$0.values.isEmpty }.count
         case .calendarHeatmap(let values, let style):
@@ -54,6 +58,19 @@ extension LivelineAdvancedChartContent {
         formatTime: (TimeInterval) -> String
     ) -> [LivelineAccessibilityEntry] {
         switch self {
+        case .ecdf(let series, _):
+            return series.enumerated().flatMap { group, entry in
+                LivelineSampleChartGeometry.cumulative(entry.values).enumerated().map { index, step in
+                    LivelineAccessibilityEntry(id: "ecdf-\(group)-\(entry.id)-\(index)", label: entry.label,
+                        value: String(format: LivelineStrings.accessibilityECDFFormat, percent(step.probability), formatValue(step.value), step.count))
+                }
+            }
+        case .stripPlot(let series, _):
+            return series.enumerated().flatMap { group, entry in
+                entry.values.enumerated().map { index, value in
+                    LivelineAccessibilityEntry(id: "strip-\(group)-\(entry.id)-\(index)", label: entry.label, value: formatValue(value))
+                }
+            }
         case .violin(let series, _), .ridgeline(let series, _):
             return series.compactMap { series in
                 guard !series.values.isEmpty else { return nil }
@@ -393,7 +410,7 @@ extension LivelineAdvancedChartContent {
         let variants: [Double]
         let count: Int
         switch self {
-        case .violin(let series, _), .ridgeline(let series, _):
+        case .ecdf(let series, _), .stripPlot(let series, _), .violin(let series, _), .ridgeline(let series, _):
             identifiers = series.flatMap { [$0.id, $0.label] }
             variants = series.flatMap(\.values)
             count = variants.count

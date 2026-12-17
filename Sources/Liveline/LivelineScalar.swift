@@ -74,7 +74,19 @@ enum LivelineScalar {
         let lower = range.lowerBound
         let upper = range.upperBound
         guard lower.isFinite, upper.isFinite, lower < upper else { return 0.5 }
-        let scale = max(abs(lower), abs(upper), abs(value), 1)
+        // Clamp before scaling: an outlier must not make a tiny domain's
+        // normalized span underflow and turn an endpoint into its midpoint.
+        if value <= lower { return 0 }
+        if value >= upper { return 1 }
+
+        // Subtract directly whenever possible. Dividing nearby large values
+        // first can discard the very differences that define their domain.
+        let directSpan = upper - lower
+        if directSpan.isFinite {
+            return min(max((value - lower) / directSpan, 0), 1)
+        }
+
+        let scale = max(abs(lower), abs(upper))
         let normalizedLower = lower / scale
         let normalizedUpper = upper / scale
         let span = normalizedUpper - normalizedLower

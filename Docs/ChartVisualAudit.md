@@ -5,6 +5,10 @@ the deterministic iPhone 17 Pro baseline. The authoritative scenario inventory
 remains `storybook-scenarios.json`; this document records the human visual pass
 and the renderer-level conclusions.
 
+The completed baseline record below covers the original 92 scenarios. The new
+ECDF (`ecdf-basic`) and strip plot (`strip-plot-basic`) extend the manifest to 94;
+their candidate visual review is recorded in the dated follow-up below.
+
 ## Defects found and corrected
 
 | Surface | Defect | Correction | Proof |
@@ -93,3 +97,45 @@ were recaptured and reinspected separately.
 - Release acceptance still requires the commands in
   [Chart Visual Quality Standard](ChartQuality.md) and
   [Development and Verification](Development.md) to pass on the release commit.
+
+## 2026-10-03 follow-up
+
+Parallel chart audits reproduced defects before fixing them. Independent review
+also reproduced and rechecked the new families' edge cases.
+
+| Surface | Correction | Regression proof |
+| --- | --- | --- |
+| Numeric positioning | Clamp outliers before scaling and preserve differences in narrow large domains. | Core chart regressions, including parallel-coordinate midpoint placement. |
+| Proportional marks | Preserve tiny positive Marimekko, chord, polar, network, hexbin and financial proportions. | Core and advanced scale-invariance tests. |
+| Contour | Keep extreme coordinates finite and retain levels/crossings in tiny or narrow scalar fields. | Sampling, fill bounds, crossing locations and inspected midpoint tests. |
+| Density | Preserve finite huge-bandwidth samples and original quantiles. | Advanced bandwidth and tiny-observation tests. |
+| Financial charts | Bound Point-and-Figure symbol indices with integer arithmetic; reject unrepresentable accumulated columns and keep singleton domains finite. | Before-fix integer trap and extreme-domain regressions. |
+| Series controls | Count distinct visible IDs so duplicate IDs cannot hide the last visible series. | Runtime selection regression. |
+| ECDF | Exact tied cumulative steps, populated render readiness, numeric/percentage Audio Graph axes and full staircase hit regions. | Family geometry, visible-pixel export, actual AX descriptor and selection tests. |
+| Strip plot | Actual observations with deterministic perpendicular jitter and shared hit geometry. | Sample identity, row bounds and interaction tests. |
+| New-family adaptive layout | Measure/truncate labels to their gutters and bound dots/strokes on very short plots. | Compact, RTL, maximum text scale and 120-by-10 plot regressions. |
+
+Visual evidence: all 94 standard scenarios were captured at 1206x2622 into
+`.build/chart-agent-catalog` and reviewed in 11 contact sheets in
+`.build/chart-agent-review-board`. New scenarios were recaptured after independent
+review fixes. Standard and light-mode Dither new-family captures were inspected;
+Dither crops were checked at 100% and 200%. The two reviewed Dither PNGs were
+added to `Media/storybook-new-charts`; historical baselines were preserved.
+Compact/RTL/Dynamic Type correctness is covered by geometry and renderer tests;
+these checks are separate from the default simulator screenshots.
+
+Local verification logs are in `.build/chart-agent-verification`: package tests
+ran 328 library tests and nine CLI tests with zero failures and one opt-in
+benchmark skipped. The release benchmark passed separately. Release build and
+minimum-platform type-checks for iOS 15, macOS 12, watchOS 8, tvOS 16 and visionOS
+1 succeeded. Manifest validation and its four tests passed. All 12 demo UI tests passed on
+the iPhone 17 Pro iOS 26.5 simulator; results are in
+`.build/chart-agent-ui/navigation.xcresult`.
+
+Strict concurrency with warnings as errors remains blocked on Swift 6.4 by the
+pre-existing generic AsyncIterator diagnostic in `LivelineDataStream.consume`.
+Legacy deployment targets do not support the newer actor-isolation-aware iterator
+requirement; adding a Sendable constraint would restrict the public API. The
+streaming API was preserved. visionOS type-checking also reports existing
+`onChange` deprecations. This follow-up is local chart evidence; complete release
+acceptance still requires the publishing gates.

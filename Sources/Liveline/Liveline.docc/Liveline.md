@@ -14,6 +14,11 @@ LivelineChart(data: points, value: latest)
     .frame(height: 280)
 ```
 
+Use `LivelineChart(ecdf:)` for exact cumulative sample fractions and
+`LivelineChart(stripPlot:)` for individual observations grouped by category.
+ECDF preserves tied jumps; strip plots use deterministic perpendicular jitter.
+Both use numeric values rather than timestamps.
+
 ## Topics
 
 ### Chart View
@@ -41,6 +46,12 @@ LivelineChart(data: points, value: latest)
 - ``LivelineTreemapNode``
 - ``LivelineSunburstNode``
 - ``LivelineSankeyLink``
+
+### Empirical Distributions
+
+- ``LivelineDistributionSeries``
+- ``LivelineECDFStyle``
+- ``LivelineStripPlotStyle``
 
 ### Configuration
 

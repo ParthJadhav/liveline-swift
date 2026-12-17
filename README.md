@@ -326,7 +326,7 @@ LivelineChart(funnel: stages, style: LivelineFunnelStyle(showsValues: true))
 - Donut charts with configurable ring thickness, gaps, palettes, and labels
 - Radial gauges with custom sweeps, tracks, ticks, targets, and value labels
 - Funnel charts with configurable widths, spacing, palettes, labels, and values
-- Distribution charts: violin and ridgeline
+- Distribution charts: violin, ridgeline, empirical cumulative distributions (`ecdf:`), and individual samples (`stripPlot:`)
 - Planning and rank charts: calendar heatmap, Gantt, bump, and horizon
 - Relationship and multivariate charts: chord, parallel coordinates, hexbin, network, contour, and ternary
 - Proportional charts: Marimekko, polar area, and waffle
@@ -353,7 +353,7 @@ open Examples/LivelineDemo/LivelineDemo.xcodeproj
 
 The generated project uses the local package path (`../..`). Its Live dashboard
 adapts from iPhone to a two-column iPad layout and follows the system color
-scheme. Storybook includes <!-- catalog:scenarios -->92<!-- /catalog --> deterministic scenarios with search, chart-family
+scheme. Storybook includes <!-- catalog:scenarios -->94<!-- /catalog --> deterministic scenarios with search, chart-family
 filters, static gallery previews, interaction guidance, and copyable SwiftUI
 recipes. CI builds the demo target as an iOS simulator app.
 

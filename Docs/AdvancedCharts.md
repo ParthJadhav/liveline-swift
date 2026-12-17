@@ -1,11 +1,13 @@
 # Advanced chart catalog
 
-Liveline includes <!-- catalog:advanced -->21<!-- /catalog --> advanced chart families in addition to its original real-time, statistical, categorical, hierarchy, and flow charts. Each family has a dedicated `LivelineChart` initializer, typed data, a typed style, native scrubbing/tooltips, VoiceOver inspection, Audio Graph output, Dynamic Type-aware labels, and standard or Dither rendering.
+Liveline includes <!-- catalog:advanced -->23<!-- /catalog --> advanced chart families in addition to its original real-time, statistical, categorical, hierarchy, and flow charts. Each family has a dedicated `LivelineChart` initializer, typed data, a typed style, native scrubbing/tooltips, VoiceOver inspection, Audio Graph output, Dynamic Type-aware labels, and standard or Dither rendering.
 
 ## Choosing a chart
 
 | Chart | Initializer label | Data type | Use it for | Horizontal domain |
 | --- | --- | --- | --- | --- |
+| ECDF | `ecdf:` | `LivelineDistributionSeries` | Exact fractions of samples at or below a value | Numeric value |
+| Strip plot | `stripPlot:` | `LivelineDistributionSeries` | Individual observations and outliers grouped by category | Numeric value |
 | Violin | `violin:` | `LivelineDistributionSeries` | Comparing full distributions, quartiles, and medians | Categories |
 | Ridgeline | `ridgeline:` | `LivelineDistributionSeries` | Comparing shifts across several distributions | Numeric value |
 | Calendar heatmap | `calendarHeatmap:` | `LivelineCalendarValue` | Daily activity and seasonality | Civil weeks |
@@ -29,6 +31,41 @@ Liveline includes <!-- catalog:advanced -->21<!-- /catalog --> advanced chart fa
 | Point-and-figure | `pointAndFigure:` | `LivelinePoint` | Box-reversal price structure independent of time | Derived column order |
 
 Renko and point-and-figure intentionally use ordinal horizontal placement. They do not display a time axis because multiple derived marks may come from one source timestamp. Horizon charts keep their time axis but omit a Cartesian value axis because folded bands encode magnitude relative to a shared baseline rather than literal vertical position.
+
+## Empirical distributions and samples
+
+```swift
+let cohorts = [
+    LivelineDistributionSeries(id: "mobile", label: "Mobile", values: [12, 15, 15, 30]),
+    LivelineDistributionSeries(id: "desktop", label: "Desktop", values: [8, 10, 18, 22])
+]
+
+LivelineChart(ecdf: cohorts, style: LivelineECDFStyle(colors: [.blue, .purple]))
+LivelineChart(stripPlot: cohorts, style: LivelineStripPlotStyle(jitter: 0.65, colors: [.blue, .purple]))
+```
+
+ECDF draws the right-continuous empirical function `F(x) = count(samples <= x) / sampleCount`.
+Tied observations create one larger vertical jump. Every series has its own denominator;
+there is no smoothing, interpolation, or bandwidth. Numeric X labels use `formatValue`;
+the Y axis and probability tooltip row use percentages even when values have a unit or
+currency formatter. A constant distribution jumps at the center of its numeric domain.
+
+Strip plots draw one dot per finite observation. Each category owns a row; jitter moves
+dots only perpendicular to the numeric value axis, stays within the row, and is deterministic
+for the sample's index. Repeated values remain distinct observations. The chart does not
+estimate or imply a continuous density. `jitter: 0` aligns each row on its centerline.
+
+Both families are untimed, have no time viewport/zoom, and share settled geometry with
+scrubbing and RTL placement. Empty groups have no marks. ECDF caches sorted cumulative
+statistics until observations change. VoiceOver inspects cumulative jumps or individual
+samples; Audio Graph uses a numeric ECDF X axis with probability Y, and categorical strip
+samples. Very dense group labels are thinned to maintain spacing; long labels are fitted to their
+reserved gutter and tooltips retain full labels. Axis labels are omitted when a compact
+chart cannot provide enough height for them.
+
+`ecdf-basic` and `strip-plot-basic` have reviewed standard and light-mode Dither
+captures. The dated follow-up in [Chart Visual Audit](ChartVisualAudit.md) records
+local verification and the inherited strict-concurrency build limitation.
 
 ## Distribution and planning
 
@@ -161,7 +198,7 @@ Use concise labels, avoid encoding meaning by color alone, and keep `formatValue
 
 ## Screenshots
 
-Deterministic light-mode Dither captures for all <!-- catalog:advanced -->21<!-- /catalog --> families live in [`Media/storybook-new-charts`](../Media/storybook-new-charts). The authoritative scenario IDs and coverage descriptions are in the [scenario matrix](ScenarioMatrix.md).
+Deterministic light-mode Dither captures for all <!-- catalog:advanced -->23<!-- /catalog --> families live in [`Media/storybook-new-charts`](../Media/storybook-new-charts). The authoritative scenario IDs and coverage descriptions are in the [scenario matrix](ScenarioMatrix.md).
 
 | Distribution and planning | Relationships and density | Financial and proportional |
 | --- | --- | --- |
@@ -181,4 +218,4 @@ Run the complete advanced-chart gate:
 scripts/verify-advanced-charts.sh
 ```
 
-Add `--capture` to refresh the <!-- catalog:advanced -->21<!-- /catalog --> deterministic screenshots before checking their PNG dimensions and presence. See [Chart quality](ChartQuality.md) for the review standard and manual visual loop.
+Add `--capture` to refresh the <!-- catalog:advanced -->23<!-- /catalog --> deterministic screenshots before checking their PNG dimensions and presence. See [Chart quality](ChartQuality.md) for the review standard and manual visual loop.

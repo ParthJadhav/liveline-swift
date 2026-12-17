@@ -5,6 +5,8 @@ struct LivelineAdvancedAudioGraphDescriptor {
     var isCategorical: Bool
     var categoryOrder: [String]
     var valueRange: ClosedRange<Double>?
+    var numericDomain: ClosedRange<Double>? = nil
+    var usesProbabilityAxis: Bool = false
 }
 
 enum LivelineAdvancedAudioGraph {
@@ -49,6 +51,19 @@ enum LivelineAdvancedAudioGraph {
         }
 
         switch content {
+        case .ecdf(let series, _):
+            return LivelineAdvancedAudioGraphDescriptor(
+                series: series.map { entry in
+                    LivelineAudioGraphSeries(name: entry.label, isContinuous: false,
+                        points: LivelineSampleChartGeometry.cumulative(entry.values).map {
+                            LivelineAudioGraphPoint(time: $0.value, category: nil, value: $0.probability)
+                        })
+                }, isCategorical: false, categoryOrder: [], valueRange: 0...1,
+                numericDomain: LivelineSampleChartGeometry.domain(series), usesProbabilityAxis: true)
+        case .stripPlot(let series, _):
+            return categories(series.map { entry in
+                categorical(entry.label, entry.values.map { (entry.label, $0) })
+            }, order: series.filter { !$0.values.isEmpty }.map(\.label))
         case .violin(let series, _), .ridgeline(let series, _):
             let series = series.filter { !$0.values.isEmpty }
             let order = series.map(\.label)

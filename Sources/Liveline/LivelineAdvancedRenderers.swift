@@ -63,6 +63,8 @@ extension LivelineRenderer {
         drawLabels: Bool
     ) {
         switch content {
+        case .ecdf, .stripPlot:
+            drawSampleChart(context: &context, state: state, content: content, layout: layout, palette: palette, configuration: configuration, reveal: reveal, textScale: textScale, drawMarks: drawMarks, drawLabels: drawLabels)
         case .violin(let data, let style):
             drawViolins(
                 context: &context, series: data, style: style, layout: layout, palette: palette,

@@ -27,7 +27,7 @@ struct LivelineVolumeProfileLayout {
 extension LivelineAdvancedLayout {
     static func volumeProfileLevels(_ levels: [LivelinePriceVolume]) -> [LivelinePriceVolume] {
         let positive = levels.filter { $0.volume > 0 }
-        let scale = max(positive.map(\.volume).max() ?? 0, 0.000_001)
+        let scale = max(positive.map(\.volume).max() ?? 0, Double.leastNonzeroMagnitude)
         var volumeByPrice: [Double: Double] = [:]
         var normalizedVolumeByPrice: [Double: Double] = [:]
         var overflowed = false
@@ -41,7 +41,7 @@ extension LivelineAdvancedLayout {
             normalizedVolumeByPrice[level.price, default: 0] += level.volume / scale
         }
         if overflowed {
-            let maximumNormalized = max(normalizedVolumeByPrice.values.max() ?? 0, 0.000_001)
+            let maximumNormalized = max(normalizedVolumeByPrice.values.max() ?? 0, Double.leastNonzeroMagnitude)
             volumeByPrice = normalizedVolumeByPrice.mapValues { normalized in
                 normalized / maximumNormalized * scale
             }
@@ -73,7 +73,7 @@ extension LivelineAdvancedLayout {
             plot: plot,
             body: body,
             slot: body.height / CGFloat(max(valid.count, 1)),
-            maximumVolume: max(valid.map(\.volume).max() ?? 0, 0.000_001),
+            maximumVolume: max(valid.map(\.volume).max() ?? 0, Double.leastNonzeroMagnitude),
             widthRatio: style.resolvedWidthRatio,
             barSpacing: min(
                 style.resolvedBarSpacing,
@@ -155,11 +155,16 @@ struct LivelinePointFigureLayout {
     func symbolIndices(for column: LivelinePointFigureColumn) -> [Int] {
         let capacity = max(min(Int(body.height / max(box, 1)), 2_048), 1)
         guard column.boxCount > capacity else { return Array(0..<column.boxCount) }
+        guard capacity > 1 else { return [0] }
+        // Double(Int.max - 1) rounds up past Int.max. Divide the integer
+        // interval first so all samples, including the final one, stay exact
+        // and intermediate multiplication cannot overflow.
+        let last = column.boxCount - 1
+        let intervals = capacity - 1
+        let stride = last / intervals
+        let remainder = last % intervals
         return (0..<capacity).map { sample in
-            Int(
-                (Double(sample) * Double(column.boxCount - 1) / Double(max(capacity - 1, 1)))
-                    .rounded()
-            )
+            sample * stride + (sample * remainder + intervals / 2) / intervals
         }
     }
 }
@@ -237,7 +242,9 @@ extension LivelineAdvancedLayout {
         let priceDomain: ClosedRange<Double>
         if minimum == maximum {
             let padding = max(abs(minimum) * 0.01, 1)
-            priceDomain = (minimum - padding)...(maximum + padding)
+            let lower = max(minimum - padding, -Double.greatestFiniteMagnitude)
+            let upper = min(maximum + padding, Double.greatestFiniteMagnitude)
+            priceDomain = lower...upper
         } else {
             priceDomain = minimum...maximum
         }
@@ -245,7 +252,7 @@ extension LivelineAdvancedLayout {
             curve: curve,
             plot: plot,
             priceDomain: priceDomain,
-            maximumSize: max(all.map(\.value).max() ?? 0, 0.000_001),
+            maximumSize: max(all.map(\.value).max() ?? 0, Double.leastNonzeroMagnitude),
             isRTL: layout.isRTL
         )
     }
@@ -282,7 +289,9 @@ extension LivelineAdvancedLayout {
         let priceDomain: ClosedRange<Double>
         if low == high {
             let padding = max(abs(low) * 0.05, 0.5)
-            priceDomain = (low - padding)...(high + padding)
+            let lower = max(low - padding, -Double.greatestFiniteMagnitude)
+            let upper = min(high + padding, Double.greatestFiniteMagnitude)
+            priceDomain = lower...upper
         } else {
             priceDomain = low...high
         }
@@ -302,7 +311,7 @@ extension LivelineAdvancedLayout {
                 height: volumeHeight
             ),
             priceDomain: priceDomain,
-            maximumVolume: max(visible.map(\.volume).max() ?? 0, 0.000_001),
+            maximumVolume: max(visible.map(\.volume).max() ?? 0, Double.leastNonzeroMagnitude),
             candleWidth: LivelineRenderer.bucketWidth(
                 sortedTimes: visible.lazy.map(\.time),
                 layout: layout,

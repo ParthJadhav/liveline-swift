@@ -55,6 +55,8 @@ LivelineChart(bullet:color:configuration:)
 LivelineChart(treemap:color:style:configuration:)
 LivelineChart(sunburst:color:style:configuration:)
 LivelineChart(sankey:color:style:configuration:)
+LivelineChart(ecdf:color:style:configuration:)
+LivelineChart(stripPlot:color:style:configuration:)
 LivelineChart(violin:color:style:configuration:)
 LivelineChart(ridgeline:color:style:configuration:)
 LivelineChart(calendarHeatmap:color:style:configuration:)
@@ -78,7 +80,7 @@ LivelineChart(ohlcVolume:color:style:configuration:)
 LivelineChart(pointAndFigure:color:style:configuration:)
 ```
 
-The [advanced chart catalog](AdvancedCharts.md) documents chart selection, data and style types, semantics, and examples for the 21 advanced families.
+The [advanced chart catalog](AdvancedCharts.md) documents chart selection, data and style types, semantics, and examples for the 23 advanced families.
 
 ## Data Types
 

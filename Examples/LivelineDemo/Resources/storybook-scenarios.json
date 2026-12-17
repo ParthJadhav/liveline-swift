@@ -458,5 +458,15 @@
     "id": "point-figure-basic",
     "area": "Point-and-figure",
     "coverage": "Three-box reversal columns rendered with X and O symbols."
+  },
+  {
+    "id": "ecdf-basic",
+    "area": "ECDF",
+    "coverage": "Exact right-continuous cumulative fractions, tied observations, numeric values and probability axis."
+  },
+  {
+    "id": "strip-plot-basic",
+    "area": "Strip plot",
+    "coverage": "Actual grouped samples, deterministic perpendicular jitter, numeric axis and category labels."
   }
 ]

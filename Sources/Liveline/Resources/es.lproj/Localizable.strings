@@ -169,3 +169,8 @@
 "control.live.hint" = "Vuelve a los datos más recientes";
 "accessibility.viewport.frozen" = "Vista en pausa, sin seguimiento en vivo";
 "configuration.emptyText.default" = "No hay datos para mostrar";
+
+"chart.kind.ecdf" = "Distribución acumulada empírica";
+"chart.kind.stripPlot" = "Gráfico de puntos por grupo";
+"label.cumulativeProbability" = "Probabilidad acumulada";
+"accessibility.ecdf.format" = "%@ igual o inferior a %@; %ld muestras empatadas";

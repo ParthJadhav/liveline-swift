@@ -251,6 +251,8 @@ private enum StorybookCodeSamples {
         case "Treemap": initializer = "treemap: hierarchy"
         case "Sunburst": initializer = "sunburst: hierarchy"
         case "Sankey": initializer = "sankey: flows"
+        case "ECDF": initializer = "ecdf: distributions"
+        case "Strip plot": initializer = "stripPlot: distributions"
         case "Violin": initializer = "violin: distributions"
         case "Ridgeline": initializer = "ridgeline: distributions"
         case "Calendar heatmap": initializer = "calendarHeatmap: dailyValues"
@@ -371,6 +373,8 @@ enum StorybookCatalog {
         treemapBasic,
         sunburstBasic,
         sankeyBasic,
+        ecdfBasic,
+        stripPlotBasic,
         violinBasic,
         ridgelineBasic,
         calendarHeatmapBasic,

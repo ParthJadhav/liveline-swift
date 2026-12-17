@@ -23,6 +23,7 @@ struct LivelineAudioGraphSeries: Equatable {
 
 enum LivelineAudioGraphXAxis: Equatable {
     case time(ClosedRange<TimeInterval>)
+    case numeric(ClosedRange<Double>)
     case categories([String])
 }
 
@@ -35,6 +36,11 @@ struct LivelineAudioGraphModel: Equatable {
     var xAxis: LivelineAudioGraphXAxis
     var valueRange: ClosedRange<Double>
     var series: [LivelineAudioGraphSeries]
+    var usesProbabilityAxis: Bool = false
+
+    func valueDescription(_ value: Double, formatValue: (Double) -> String) -> String {
+        usesProbabilityAxis ? value.formatted(.percent.precision(.fractionLength(1))) : formatValue(value)
+    }
 
     var isEmpty: Bool {
         series.allSatisfy(\.points.isEmpty)
@@ -90,6 +96,8 @@ struct LivelineAudioGraphModel: Equatable {
         var isCategorical = false
         var categoryOrder: [String] = []
         var explicitValueRange: ClosedRange<Double>?
+        var numericDomain: ClosedRange<Double>?
+        var usesProbabilityAxis = false
 
         switch content {
         case let .line(data, _):
@@ -274,6 +282,8 @@ struct LivelineAudioGraphModel: Equatable {
             isCategorical = descriptor.isCategorical
             categoryOrder = descriptor.categoryOrder
             explicitValueRange = descriptor.valueRange
+            numericDomain = descriptor.numericDomain
+            usesProbabilityAxis = descriptor.usesProbabilityAxis
 
         case let .candle(data, _, candles, _, liveCandle, lineData, _):
             if configuration.lineMode, !lineData.isEmpty {
@@ -313,7 +323,9 @@ struct LivelineAudioGraphModel: Equatable {
         series.removeAll { $0.points.isEmpty }
 
         let xAxis: LivelineAudioGraphXAxis
-        if isCategorical {
+        if let numericDomain {
+            xAxis = .numeric(numericDomain)
+        } else if isCategorical {
             xAxis = .categories(categoryOrder)
         } else if let visibleRange {
             xAxis = .time(visibleRange)
@@ -327,7 +339,7 @@ struct LivelineAudioGraphModel: Equatable {
             summary: summary,
             xAxis: xAxis,
             valueRange: explicitValueRange ?? valueRange(of: series),
-            series: series
+            series: series, usesProbabilityAxis: usesProbabilityAxis
         )
     }
 
@@ -383,12 +395,12 @@ extension LivelineAudioGraphModel {
         AXChartDescriptor(
             title: title,
             summary: summary,
-            xAxis: makeXAxisDescriptor(formatTime: formatTime),
+            xAxis: makeXAxisDescriptor(formatTime: formatTime, formatValue: formatValue),
             yAxis: AXNumericDataAxisDescriptor(
-                title: LivelineStrings.labelValue,
+                title: usesProbabilityAxis ? LivelineStrings.labelCumulativeProbability : LivelineStrings.labelValue,
                 range: valueRange,
                 gridlinePositions: [],
-                valueDescriptionProvider: formatValue
+                valueDescriptionProvider: { valueDescription($0, formatValue: formatValue) }
             ),
             series: series.map { entry in
                 AXDataSeriesDescriptor(
@@ -396,7 +408,13 @@ extension LivelineAudioGraphModel {
                     isContinuous: entry.isContinuous,
                     dataPoints: entry.points.map { point in
                         if let time = point.time {
-                            return AXDataPoint(x: time, y: point.value, label: formatTime(time))
+                            let label: String
+                            if case .numeric = xAxis {
+                                label = formatValue(time)
+                            } else {
+                                label = formatTime(time)
+                            }
+                            return AXDataPoint(x: time, y: point.value, label: label)
                         }
                         return AXDataPoint(x: point.category ?? "", y: point.value)
                     }
@@ -406,7 +424,8 @@ extension LivelineAudioGraphModel {
     }
 
     private func makeXAxisDescriptor(
-        formatTime: @escaping (TimeInterval) -> String
+        formatTime: @escaping (TimeInterval) -> String,
+        formatValue: @escaping (Double) -> String
     ) -> AXDataAxisDescriptor {
         switch xAxis {
         case let .time(range):
@@ -416,6 +435,11 @@ extension LivelineAudioGraphModel {
                 gridlinePositions: [],
                 valueDescriptionProvider: formatTime
             )
+        case let .numeric(range):
+            return AXNumericDataAxisDescriptor(
+                title: LivelineStrings.labelValue,
+                range: LivelineSampleChartGeometry.audioDomain(range),
+                gridlinePositions: [], valueDescriptionProvider: formatValue)
         case let .categories(categories):
             return AXCategoricalDataAxisDescriptor(title: LivelineStrings.labelCategory, categoryOrder: categories)
         }
