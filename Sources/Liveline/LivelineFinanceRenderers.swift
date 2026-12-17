@@ -174,14 +174,15 @@ extension LivelineRenderer {
         else { return }
         let curve = geometry.curve
         let plot = geometry.plot
-        let point: (LivelinePoint) -> CGPoint = { geometry.point($0) }
         if drawMarks {
-            drawDepthCurve(
-                context: &context, points: curve.bids, color: style.bidColor, plot: plot, point: point,
-                style: style, reveal: reveal, singletonBoundaryX: geometry.bidBoundaryX)
-            drawDepthCurve(
-                context: &context, points: curve.asks, color: style.askColor, plot: plot, point: point,
-                style: style, reveal: reveal, singletonBoundaryX: geometry.askBoundaryX)
+            for side in LivelineMarketDepthLayout.Side.allCases {
+                guard let paths = geometry.paths(for: side) else { continue }
+                let color = side == .bid ? style.bidColor : style.askColor
+                context.fill(paths.area, with: .color(color.opacity(style.resolvedFillOpacity * reveal)))
+                context.stroke(
+                    paths.line, with: .color(color.opacity(reveal)),
+                    style: StrokeStyle(lineWidth: style.resolvedLineWidth, lineJoin: .round))
+            }
             if style.showsSpread, let bid = curve.bestBid, let ask = curve.bestAsk {
                 let left = geometry.x(price: bid)
                 let right = geometry.x(price: ask)
@@ -217,52 +218,6 @@ extension LivelineRenderer {
                      at: CGPoint(x: trailing ? plot.maxX : plot.minX, y: labelY),
                      anchor: trailing ? .topTrailing : .topLeading, color: color, font: font)
         }
-    }
-
-    static func drawDepthCurve(
-        context: inout GraphicsContext,
-        points: [LivelinePoint],
-        color: Color,
-        plot: CGRect,
-        point: (LivelinePoint) -> CGPoint,
-        style: LivelineMarketDepthStyle,
-        reveal: Double,
-        singletonBoundaryX: CGFloat
-    ) {
-        guard
-            let paths = depthCurvePaths(
-                points: points, plot: plot, point: point,
-                singletonBoundaryX: singletonBoundaryX)
-        else { return }
-        context.fill(paths.area, with: .color(color.opacity(style.resolvedFillOpacity * reveal)))
-        context.stroke(
-            paths.line, with: .color(color.opacity(reveal)),
-            style: StrokeStyle(lineWidth: style.resolvedLineWidth, lineJoin: .round))
-    }
-
-    static func depthCurvePaths(
-        points: [LivelinePoint],
-        plot: CGRect,
-        point: (LivelinePoint) -> CGPoint,
-        singletonBoundaryX: CGFloat
-    ) -> (line: Path, area: Path)? {
-        guard let first = points.first, let last = points.last else { return nil }
-        var line = Path()
-        let firstPoint = point(first)
-        line.move(to: firstPoint)
-        if points.count == 1 {
-            line.addLine(to: CGPoint(x: singletonBoundaryX, y: firstPoint.y))
-        }
-        for value in points.dropFirst() {
-            let next = point(value)
-            line.addLine(to: CGPoint(x: next.x, y: line.currentPoint?.y ?? next.y))
-            line.addLine(to: next)
-        }
-        var area = line
-        area.addLine(to: CGPoint(x: line.currentPoint?.x ?? point(last).x, y: plot.maxY))
-        area.addLine(to: CGPoint(x: firstPoint.x, y: plot.maxY))
-        area.closeSubpath()
-        return (line, area)
     }
 
     static func drawOHLCVolume(

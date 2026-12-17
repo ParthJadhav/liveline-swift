@@ -1655,13 +1655,11 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(networkTargets.count, 3)
         XCTAssertEqual(networkTargets[0].selection.heading, "Alpha to Beta")
 
-        let depthPaths = try XCTUnwrap(
-            LivelineRenderer.depthCurvePaths(
-                points: [.init(time: 80, value: 5)],
-                plot: CGRect(x: 0, y: 0, width: 100, height: 100),
-                point: { _ in CGPoint(x: 80, y: 50) },
-                singletonBoundaryX: 0))
-        XCTAssertTrue(depthPaths.area.contains(CGPoint(x: 10, y: 90)))
+        let singleBid = try XCTUnwrap(LivelineAdvancedLayout.marketDepth(
+            levels: [.init(price: 80, bidSize: 5)], layout: layout, textScale: .standard))
+        let depthPaths = try XCTUnwrap(singleBid.paths(for: .bid))
+        XCTAssertTrue(depthPaths.area.contains(CGPoint(
+            x: singleBid.plot.minX + 1, y: singleBid.plot.maxY - 1)))
 
         let residualBricks = LivelineAdvancedMath.renkoBricks(
             points: [.init(time: 0, value: 100), .init(time: 1, value: 103.5)],
@@ -1837,14 +1835,14 @@ final class LivelineAdvancedChartTests: XCTestCase {
         let depthTargets = LivelineAdvancedInteractionBuilder.targets(
             content: .marketDepth(depthLevels, .init()), layout: layout, palette: palette,
             configuration: .init(), targetLocation: nil, textScale: .standard)
-        guard case .path(let depthPath) = try XCTUnwrap(depthTargets.first).region else {
+        guard case .path(let depthPath) = try XCTUnwrap(depthTargets.last).region else {
             return XCTFail("Expected the rendered market-depth step to be the hit region")
         }
         let firstDepthPoint = depthGeometry.point(depthGeometry.curve.bids[0])
         let secondDepthPoint = depthGeometry.point(depthGeometry.curve.bids[1])
-        XCTAssertTrue(depthPath.contains(CGPoint(
-            x: (firstDepthPoint.x + secondDepthPoint.x) / 2,
-            y: firstDepthPoint.y)))
+        let midX = (firstDepthPoint.x + secondDepthPoint.x) / 2
+        XCTAssertTrue(depthPath.contains(CGPoint(x: midX, y: secondDepthPoint.y)))
+        XCTAssertFalse(depthPath.contains(CGPoint(x: midX, y: firstDepthPoint.y)))
 
         let extremeHexbins = try XCTUnwrap(
             LivelineAdvancedLayout.hexbin(

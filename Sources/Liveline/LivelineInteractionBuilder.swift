@@ -32,7 +32,8 @@ enum LivelineInteractionBuilder {
                 textScale: textScale,
                 displayScale: displayScale,
                 state: state
-            ) : []
+            ) : [],
+            targetX: targetLocation?.x
         )
     }
 

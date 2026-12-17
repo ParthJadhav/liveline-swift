@@ -88,6 +88,82 @@ final class LivelineReleaseRegressionTests: XCTestCase {
         }
     }
 
+    func testAdvancedHoverCallbacksUseTooltipAnchorsAfterPointerMoves() throws {
+        let candles = [
+            LivelineCandle(time: 4.5, open: 2, high: 4, low: 1, close: 3),
+            LivelineCandle(time: 5.5, open: 3, high: 8, low: 2, close: 7),
+        ]
+        let families: [LivelineAdvancedChartContent] = [
+            .horizon([.init(time: 4.5, value: -3), .init(time: 5.5, value: 7)], .init()),
+            .heikinAshi(.init(source: candles), .init()),
+            .ohlcVolume(candles.map {
+                .init(time: $0.time, open: $0.open, high: $0.high, low: $0.low, close: $0.close, volume: 5)
+            }, .init()),
+        ]
+        let config = LivelineChartConfiguration(scrub: true)
+        for family in families {
+            let content = LivelineChartContent.advanced(family)
+            let prepared = family.prepared(leftEdge: 4, rightEdge: 6, configuration: config)
+            func snapshot(at location: CGPoint?, includeTargets: Bool = true) -> LivelineInteractionSnapshot {
+                LivelineInteractionBuilder.snapshot(
+                    content: content, prepared: prepared, layout: layout,
+                    palette: .resolve(accent: .blue, mode: .dark, lineWidth: 2),
+                    configuration: config, hiddenSeries: [],
+                    behavior: content.semantics().capabilities.hoverBehavior,
+                    includeTargets: includeTargets, targetLocation: location)
+            }
+            let first = CGPoint(x: layout.x(for: 4.6), y: 110)
+            let last = CGPoint(x: layout.x(for: 5.4), y: 110)
+            let idle = snapshot(at: nil, includeTargets: false)
+            XCTAssertTrue(idle.needsTargets(at: first))
+            let initial = snapshot(at: first)
+            XCTAssertEqual(LivelineHoverResolver.resolve(location: first, snapshot: initial)?.time, 4.5)
+            XCTAssertTrue(initial.needsTargets(at: last))
+            XCTAssertNil(LivelineHoverResolver.resolve(location: last, snapshot: initial))
+            for updated in [snapshot(at: last), snapshot(at: nil)] {
+                let hover = try XCTUnwrap(LivelineHoverResolver.resolve(location: last, snapshot: updated))
+                let tooltip = try XCTUnwrap(LivelineHoverResolver.resolveSelection(location: last, snapshot: updated))
+                XCTAssertEqual(hover, tooltip.hover)
+                XCTAssertEqual(hover.time, 5.5)
+                XCTAssertEqual(CGPoint(x: hover.x, y: hover.y), tooltip.anchor)
+                XCTAssertNil(LivelineHoverResolver.resolve(location: CGPoint(x: last.x, y: 0), snapshot: updated))
+            }
+        }
+    }
+
+    func testMarketDepthUsesThresholdPricesOnBothSidesAndInBothDirections() throws {
+        let levels = [
+            LivelineOrderBookLevel(price: 99, bidSize: 2), .init(price: 100, bidSize: 3),
+            .init(price: 101, askSize: 3), .init(price: 102, askSize: 2),
+        ]
+        for rtl in [false, true] {
+            var layout = layout
+            layout.isRTL = rtl
+            let depth = try XCTUnwrap(LivelineAdvancedLayout.marketDepth(
+                levels: levels, layout: layout, textScale: .standard))
+            let targets = LivelineAdvancedInteractionBuilder.targets(
+                content: .marketDepth(levels, .init()), layout: layout,
+                palette: .resolve(accent: .blue, mode: .dark, lineWidth: 2),
+                configuration: .init(), targetLocation: nil, textScale: .standard)
+            let snapshot = LivelineInteractionSnapshot(
+                layout: layout, points: [], behavior: .none, isEnabled: true, targets: targets)
+            for side in LivelineMarketDepthLayout.Side.allCases {
+                let price = side == .bid ? 99.5 : 101.5
+                let paths = try XCTUnwrap(depth.paths(for: side))
+                XCTAssertTrue(paths.area.contains(depth.point(.init(time: price, value: 2))))
+                XCTAssertFalse(paths.area.contains(depth.point(.init(time: price, value: 4))))
+                for offset in [-0.4, 0, 0.4] {
+                    let step = depth.point(.init(time: price + offset, value: 3))
+                    let hover = try XCTUnwrap(LivelineHoverResolver.resolve(location: step, snapshot: snapshot))
+                    XCTAssertEqual(hover.time, side == .bid ? 100 : 101)
+                    XCTAssertEqual(hover.value, 3)
+                }
+                XCTAssertNil(LivelineHoverResolver.resolve(
+                    location: depth.point(.init(time: price, value: 5)), snapshot: snapshot))
+            }
+        }
+    }
+
     func testMarketDepthKeepsTheHighestStepBelowPriceLabels() throws {
         let scale = LivelineTextScale(factor: 1.8)
         let depth = try XCTUnwrap(LivelineAdvancedLayout.marketDepth(

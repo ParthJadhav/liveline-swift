@@ -783,12 +783,10 @@ extension LivelineChart {
             return hover
         }
 
-        // Idle snapshots deliberately omit formatted targets. Cartesian charts
-        // can resolve directly from their points, but radial and region-based
-        // charts need a targeted snapshot before the very first callback.
+        // Idle snapshots omit formatted targets. A targeted snapshot can also
+        // be stale when the pointer moved since the last rendered frame.
         guard let currentSnapshot = renderState.interactionSnapshot,
-              currentSnapshot.targets.isEmpty,
-              currentSnapshot.behavior == LivelineHoverBehavior.none,
+              currentSnapshot.needsTargets(at: location),
               let snapshot = targetedInteractionSnapshot(
                 configuration: configuration,
                 targetLocation: location

@@ -534,25 +534,23 @@ enum LivelineAdvancedInteractionBuilder {
                 let geometry = LivelineAdvancedLayout.marketDepth(
                     levels: levels, layout: layout, textScale: textScale)
             else { return [] }
-            return [
-                (LivelineStrings.labelBid, geometry.curve.bids, style.bidColor, geometry.bidBoundaryX),
-                (LivelineStrings.labelAsk, geometry.curve.asks, style.askColor, geometry.askBoundaryX),
-            ].flatMap { label, points, color, boundaryX in
-                let lineRegion = LivelineRenderer.depthCurvePaths(
-                    points: points, plot: geometry.plot, point: geometry.point,
-                    singletonBoundaryX: boundaryX
-                ).map {
-                    LivelineInteractionRegion.path(
-                        $0.line.strokedPath(
-                            StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round)))
-                }
-                return points.map { point in
-                    let center = geometry.point(point)
+            return LivelineMarketDepthLayout.Side.allCases.flatMap { side in
+                let label = side == .bid ? LivelineStrings.labelBid : LivelineStrings.labelAsk
+                let color = side == .bid ? style.bidColor : style.askColor
+                let points = geometry.levels(for: side)
+                return points.enumerated().map { index, point in
+                    let step = geometry.step(at: index, for: side)
+                    var line = Path()
+                    line.move(to: step.start)
+                    line.addLine(to: step.center)
+                    line.addLine(to: step.end)
+                    let hit = line.strokedPath(StrokeStyle(
+                        lineWidth: max(12, style.resolvedLineWidth), lineCap: .round, lineJoin: .round))
                     return target(
-                        time: point.time, value: point.value, anchor: center,
+                        time: point.time, value: point.value, anchor: step.center,
                         heading: configuration.formatValue(point.time),
                         rows: [row(label, configuration.formatValue(point.value), color)],
-                        region: lineRegion ?? .circle(center: center, radius: 8))
+                        region: .path(hit))
                 }
             }
 

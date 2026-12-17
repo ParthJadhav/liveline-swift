@@ -208,6 +208,52 @@ struct LivelineMarketDepthLayout {
     var maximumSize: Double
     var isRTL: Bool
 
+    enum Side: CaseIterable { case bid, ask }
+
+    func levels(for side: Side) -> [LivelinePoint] {
+        side == .bid ? curve.bids : curve.asks
+    }
+
+    // Walk outwards from the spread. Each level owns the rise at its price
+    // and the plateau out to the next price, independent of screen direction.
+    func step(at index: Int, for side: Side) -> (start: CGPoint, center: CGPoint, end: CGPoint) {
+        let levels = levels(for: side)
+        let direction = side == .bid ? -1 : 1
+        let inner = index - direction
+        let outer = index + direction
+        let center = point(levels[index])
+        var start = center
+        var end = center
+        if levels.indices.contains(inner) { start.y = point(levels[inner]).y }
+        if levels.indices.contains(outer) {
+            end.x = x(price: levels[outer].time)
+        } else if levels.count == 1 {
+            end.x = side == .bid ? bidBoundaryX : askBoundaryX
+        }
+        return (start, center, end)
+    }
+
+    func paths(for side: Side) -> (line: Path, area: Path)? {
+        let levels = levels(for: side)
+        let count = levels.count
+        guard count > 0 else { return nil }
+        let first = side == .bid ? count - 1 : 0
+        let last = side == .bid ? 0 : count - 1
+        var line = Path()
+        for index in stride(from: first, through: last, by: side == .bid ? -1 : 1) {
+            let step = step(at: index, for: side)
+            if index == first { line.move(to: step.center) }
+            else { line.addLine(to: step.center) }
+            if step.end != step.center { line.addLine(to: step.end) }
+        }
+        var area = line
+        guard let end = line.currentPoint else { return nil }
+        area.addLine(to: CGPoint(x: end.x, y: plot.maxY))
+        area.addLine(to: CGPoint(x: x(price: levels[first].time), y: plot.maxY))
+        area.closeSubpath()
+        return (line, area)
+    }
+
     var bidBoundaryX: CGFloat { isRTL ? plot.maxX : plot.minX }
     var askBoundaryX: CGFloat { isRTL ? plot.minX : plot.maxX }
 
