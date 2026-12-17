@@ -4,8 +4,11 @@ import re
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-graph = root / ".build/out/symbolgraph/Liveline.symbols.json"
-if not graph.is_file():
+# Swift Build uses "out" and native SwiftPM uses the target triple. When
+# switching build systems, check the graph from the most recent dump.
+graphs = (root / ".build").glob("*/symbolgraph/Liveline.symbols.json")
+graph = max(graphs, key=lambda path: path.stat().st_mtime_ns, default=None)
+if graph is None:
     raise SystemExit("Run swift package dump-symbol-graph --minimum-access-level public first")
 public = {
     "LivelineChart" + symbol["pathComponents"][1].removeprefix("init")
