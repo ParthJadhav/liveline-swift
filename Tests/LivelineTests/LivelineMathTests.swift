@@ -30,6 +30,13 @@ final class LivelineMathTests: XCTestCase {
         }
     }
 
+    func testGridSharesAnchorKeysAcrossZoomLevels() {
+        for step in [0.02, 0.05] {
+            let ticks = LivelineRenderer.gridValues(minimum: 0.4, maximum: 0.7, step: step)
+            XCTAssertTrue(ticks.contains(0.6))
+        }
+    }
+
     func testGridKeepsSmallAndNegativeTickValuesDistinct() {
         for minimum in [0.000118, -0.000142, 1.085] {
             let range = 0.000024

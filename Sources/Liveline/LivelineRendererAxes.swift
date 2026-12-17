@@ -297,8 +297,14 @@ extension LivelineRenderer {
     // Stable tick identities without accumulated addition or fixed decimal rounding.
     static func gridValues(minimum: Double, maximum: Double, step: Double) -> some Sequence<Double> {
         let first = ceil(minimum / step)
-        return (0..<32).lazy.map { (first + Double($0)) * step }
-            .prefix { $0.isFinite && $0 <= maximum + step * 0.5 }
+        // The interval cycles use at most three significant digits (e.g. 1.25).
+        // Decimal units give a shared tick the same animation key after a zoom.
+        let scale = pow(10.0, max(0, 2 - floor(log10(step))))
+        let units = (step * scale).rounded()
+        return (0..<32).lazy.map { index -> Double in
+            let tick = (first + Double(index)) * units
+            return abs(tick) < 0x1p53 ? tick / scale : (first + Double(index)) * step
+        }.prefix { $0.isFinite && $0 <= maximum + step * 0.5 }
     }
 
     static func pickGridInterval(valueRange: Double, pxPerUnit: Double, minGap: Double, previous: Double = 0) -> Double {
