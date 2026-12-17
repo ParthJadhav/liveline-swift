@@ -340,8 +340,6 @@ extension LivelineRenderer {
                 samples: samples, layout: layout, textScale: textScale)
         else { return }
         let plot = layoutGeometry.plot
-        let minimum = layoutGeometry.valueRange.lowerBound
-        let span = max(layoutGeometry.valueRange.upperBound - minimum, 0.000_001)
         if drawMarks {
             let geometry = state.contourGeometry(
                 samples: samples,
@@ -376,13 +374,15 @@ extension LivelineRenderer {
             }
         }
         if drawLabels, style.showsLevelLabels {
-            for level in 0..<style.resolvedLevelCount {
-                let value = minimum + span * (Double(level) + 0.5) / Double(style.resolvedLevelCount)
+            let range = layoutGeometry.valueRange
+            let count = range.lowerBound == range.upperBound ? 1 : style.resolvedLevelCount
+            for level in 0..<count {
+                let value = layoutGeometry.levelMidpoint(level, count: count)
                 drawText(
                     configuration.formatValue(value), context: &context,
                     at: CGPoint(
                         x: plot.maxX,
-                        y: plot.minY + CGFloat(level + 1) / CGFloat(style.resolvedLevelCount + 1) * plot.height),
+                        y: plot.minY + CGFloat(level + 1) / CGFloat(count + 1) * plot.height),
                     anchor: .trailing, color: contourColor(level: level, style: style, palette: palette),
                     font: textScale.font(8, weight: .medium, design: .monospaced))
             }

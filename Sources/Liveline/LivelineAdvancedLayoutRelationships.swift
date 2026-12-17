@@ -678,6 +678,18 @@ struct LivelineContourLayout {
         )
     }
 
+    func levelMidpoint(_ level: Int, count: Int) -> Double {
+        coordinate((Double(level) + 0.5) / Double(count), in: valueRange)
+    }
+
+    private func coordinate(_ progress: Double, in domain: ClosedRange<Double>) -> Double {
+        let lower = domain.lowerBound
+        let upper = domain.upperBound
+        return lower.sign == upper.sign
+            ? lower + progress * (upper - lower)
+            : lower * (1 - progress) + upper * progress
+    }
+
     func interpolatedSample(
         at location: CGPoint,
         samples: [LivelineContourSample]
@@ -687,13 +699,6 @@ struct LivelineContourLayout {
         let screenProgress = Double((location.x - plot.minX) / plot.width)
         let xProgress = isRTL ? 1 - screenProgress : screenProgress
         let yProgress = Double((plot.maxY - location.y) / plot.height)
-        func coordinate(_ progress: Double, in domain: ClosedRange<Double>) -> Double {
-            let lower = domain.lowerBound
-            let upper = domain.upperBound
-            return lower.sign == upper.sign
-                ? lower + progress * (upper - lower)
-                : lower * (1 - progress) + upper * progress
-        }
         let x = coordinate(xProgress, in: xDomain)
         let y = coordinate(yProgress, in: yDomain)
         guard let value = sampler.value(x: x, y: y) else { return nil }

@@ -88,6 +88,58 @@ final class LivelineReleaseRegressionTests: XCTestCase {
         }
     }
 
+    func testContourHoverRebuildsForEitherCoordinateBetweenFrames() throws {
+        let samples = [
+            LivelineContourSample(id: "a", x: 0, y: 0, value: 0),
+            .init(id: "b", x: 1, y: 0, value: 1),
+            .init(id: "c", x: 0, y: 1, value: 2),
+            .init(id: "d", x: 1, y: 1, value: 3),
+        ]
+        let field = LivelineAdvancedChartContent.contour(samples, .init())
+        let config = LivelineChartConfiguration(scrub: true)
+        let prepared = field.prepared(leftEdge: 4, rightEdge: 6, configuration: config)
+        let geometry = try XCTUnwrap(LivelineAdvancedLayout.contour(
+            samples: samples, layout: layout, textScale: .standard))
+        func snapshot(at location: CGPoint) -> LivelineInteractionSnapshot {
+            LivelineInteractionBuilder.snapshot(
+                content: .advanced(field), prepared: prepared, layout: layout,
+                palette: .resolve(accent: .blue, mode: .dark, lineWidth: 2),
+                configuration: config, hiddenSeries: [], behavior: .none, targetLocation: location)
+        }
+        let center = geometry.point(x: 0.5, y: 0.5)
+        let initial = snapshot(at: center)
+        XCTAssertFalse(initial.needsTargets(at: center))
+        let original = try XCTUnwrap(LivelineHoverResolver.resolve(location: center, snapshot: initial))
+        for moved in [geometry.point(x: 0.5, y: 0.8), geometry.point(x: 0.8, y: 0.5)] {
+            XCTAssertTrue(initial.needsTargets(at: moved))
+            XCTAssertNil(LivelineHoverResolver.resolve(location: moved, snapshot: initial))
+            XCTAssertNil(LivelineHoverResolver.resolveSelection(location: moved, snapshot: initial))
+            let updated = snapshot(at: moved)
+            let hover = try XCTUnwrap(LivelineHoverResolver.resolve(location: moved, snapshot: updated))
+            XCTAssertEqual(CGPoint(x: hover.x, y: hover.y), moved)
+            XCTAssertGreaterThan(hover.value, original.value)
+            XCTAssertEqual(hover, LivelineHoverResolver.resolveSelection(location: moved, snapshot: updated)?.hover)
+        }
+    }
+
+    func testContourLevelMidpointsRespectTheFieldRange() throws {
+        func field(_ low: Double, _ high: Double) throws -> LivelineContourLayout {
+            try XCTUnwrap(LivelineAdvancedLayout.contour(samples: [
+                .init(id: "a", x: 0, y: 0, value: low), .init(id: "b", x: 1, y: 0, value: low),
+                .init(id: "c", x: 0, y: 1, value: high), .init(id: "d", x: 1, y: 1, value: high),
+            ], layout: layout, textScale: .standard))
+        }
+        let narrow = try field(0, 1e-9)
+        for level in 0..<7 {
+            XCTAssertEqual(narrow.levelMidpoint(level, count: 7),
+                           (Double(level) + 0.5) * 1e-9 / 7, accuracy: 1e-24)
+        }
+        XCTAssertEqual(try field(7, 7).levelMidpoint(0, count: 1), 7)
+        let full = try field(-Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude)
+        XCTAssertEqual(full.levelMidpoint(3, count: 7), 0)
+        XCTAssertTrue((0..<7).allSatisfy { full.levelMidpoint($0, count: 7).isFinite })
+    }
+
     func testAdvancedHoverCallbacksUseTooltipAnchorsAfterPointerMoves() throws {
         let candles = [
             LivelineCandle(time: 4.5, open: 2, high: 4, low: 1, close: 3),

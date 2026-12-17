@@ -33,8 +33,22 @@ enum LivelineInteractionBuilder {
                 displayScale: displayScale,
                 state: state
             ) : [],
-            targetX: targetLocation?.x
+            targetScope: targetScope(for: content, at: targetLocation)
         )
+    }
+
+    private static func targetScope(
+        for content: LivelineChartContent, at location: CGPoint?
+    ) -> LivelineInteractionSnapshot.TargetScope {
+        guard let location else { return .all }
+        switch content {
+        case .advanced(.contour), .timeline, .heatmap, .histogram, .treemap:
+            return .location(location)
+        case .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
+            return .x(location.x)
+        default:
+            return .all
+        }
     }
 
     private static func targets(

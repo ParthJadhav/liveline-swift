@@ -246,15 +246,24 @@ struct LivelineInteractionSnapshot {
     var behavior: LivelineHoverBehavior
     var isEnabled: Bool
     var targets: [LivelineInteractionTarget] = []
-    var targetX: CGFloat?
+    var targetScope: TargetScope = .all
 
-    // A targeted X-only snapshot holds just the nearest sample. Pointer
-    // events can arrive faster than frames, so don't reuse it at another X.
+    // Only reuse a narrowed snapshot for the coordinates it was built for.
+    // Input can move between frames, including within a single hit region.
+    enum TargetScope {
+        case all
+        case x(CGFloat)
+        case location(CGPoint)
+    }
+
     func needsTargets(at location: CGPoint) -> Bool {
         guard isEnabled, behavior == .none else { return false }
-        guard let first = targets.first else { return true }
-        if case .x = first.region, let targetX { return targetX != location.x }
-        return false
+        guard !targets.isEmpty else { return true }
+        switch targetScope {
+        case .all: return false
+        case .x(let x): return x != location.x
+        case .location(let point): return point != location
+        }
     }
 }
 
@@ -300,7 +309,6 @@ enum LivelineHoverResolver {
         // Advanced charts carry their own folded or pane-specific anchors.
         // Cartesian callbacks must still interpolate at the current pointer.
         if snapshot.behavior == .none {
-            guard !snapshot.needsTargets(at: location) else { return nil }
             return resolveSelection(location: location, snapshot: snapshot)?.hover
         }
         if let direct = directHit(location, in: snapshot) { return direct.hover }
@@ -313,7 +321,7 @@ enum LivelineHoverResolver {
     ) -> LivelineTooltipSelection? {
         guard let location,
               let snapshot,
-              snapshot.isEnabled
+              snapshot.isEnabled, !snapshot.needsTargets(at: location)
         else {
             return nil
         }
