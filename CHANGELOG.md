@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Charts now follow the system appearance by default: every configuration
+  initializer defaults to `theme: .automatic`. Pass `.light` or `.dark` to pin
+  a theme. Image export still renders `.automatic` dark unless given a
+  `colorScheme`.
+- `ecdf:` and `stripPlot:` default to the same fixed blue as other chart
+  families, so pinned themes no longer shift with the system appearance.
+
 ## 0.8.0 - 2026-12-17
 
 - Adds `LivelineChart(data:)` and Date/Double key paths for app records.

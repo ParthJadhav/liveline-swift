@@ -729,8 +729,16 @@ final class LivelineCoreRegressionTests: XCTestCase {
         XCTAssertEqual(LivelineThemeMode.light.resolved(colorScheme: .dark), .light)
         XCTAssertEqual(LivelineThemeMode.dark.resolved(colorScheme: .light), .dark)
 
-        // `.dark` stays the default so existing callers render unchanged.
-        XCTAssertEqual(LivelineChartConfiguration().theme, .dark)
+        // Every public entry point follows the system unless a theme is pinned.
+        XCTAssertEqual(LivelineChartConfiguration().theme, .automatic)
+        XCTAssertEqual(LivelineChartConfiguration(style: .standard).theme, .automatic)
+        XCTAssertEqual(LivelineChartConfiguration(window: 60, endpointDecorations: false).theme, .automatic)
+        XCTAssertEqual(LivelineChartConfiguration(style: .standard, endpointDecorations: false).theme, .automatic)
+        XCTAssertEqual(LivelineChartAppearance().theme, .automatic)
+        XCTAssertEqual(LivelineChartAppearance(style: .standard).theme, .automatic)
+        XCTAssertEqual(LivelineChartConfiguration(appearance: LivelineChartAppearance()).theme, .automatic)
+        XCTAssertEqual(LivelineChartConfiguration(theme: .light).theme, .light)
+        XCTAssertEqual(LivelineChartConfiguration(appearance: LivelineChartAppearance(theme: .dark)).theme, .dark)
     }
 
     func testAutomaticThemeProducesTheSamePaletteAsTheMatchingExplicitMode() {

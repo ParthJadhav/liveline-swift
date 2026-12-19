@@ -43,7 +43,7 @@ public struct LivelineStripPlotStyle {
 extension LivelineChart {
     /// Creates right-continuous empirical cumulative probabilities, aggregating tied observations.
     public init(
-        ecdf series: [LivelineDistributionSeries], color: Color = .blue,
+        ecdf series: [LivelineDistributionSeries], color: Color = Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255),
         style: LivelineECDFStyle = .init(), configuration: LivelineChartConfiguration = .init()
     ) {
         self.init(content: .advanced(.ecdf(series, style)), accent: color, configuration: configuration)
@@ -51,7 +51,7 @@ extension LivelineChart {
 
     /// Creates categorical rows of actual samples with stable perpendicular jitter.
     public init(
-        stripPlot series: [LivelineDistributionSeries], color: Color = .blue,
+        stripPlot series: [LivelineDistributionSeries], color: Color = Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255),
         style: LivelineStripPlotStyle = .init(), configuration: LivelineChartConfiguration = .init()
     ) {
         self.init(content: .advanced(.stripPlot(series, style)), accent: color, configuration: configuration)

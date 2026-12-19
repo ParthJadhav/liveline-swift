@@ -391,8 +391,8 @@ public enum LivelineThemeMode: String, CaseIterable, Sendable {
     /// ever sees `.automatic`. The chart re-renders when the system flips
     /// because the environment change re-evaluates `body`.
     ///
-    /// Configurations still default to `.dark`; opt in explicitly with
-    /// `LivelineChartConfiguration(theme: .automatic)`.
+    /// Every configuration initializer defaults to this case. Pass `.light` or
+    /// `.dark` to keep a chart's colors fixed whatever the system appearance.
     case automatic
 }
 
@@ -409,8 +409,8 @@ extension LivelineThemeMode {
     }
 
     /// Whether the mode paints dark surfaces. There is no environment to consult
-    /// here, so an unresolved `.automatic` falls back to the library default,
-    /// `.dark`; `LivelineChart` resolves it before the palette is built.
+    /// here, so an unresolved `.automatic` falls back to `.dark`;
+    /// `LivelineChart` resolves it before the palette is built.
     var prefersDarkAppearance: Bool { self != .light }
 }
 
