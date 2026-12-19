@@ -326,7 +326,10 @@ extension LivelineRenderer {
             }
 
         case let .gauge(value, range, style):
-            let geometry = gaugeRenderGeometry(value: value, range: range, style: style, layout: layout, reveal: reveal)
+            // Drive the arc and number from the same frame. A continuously
+            // drawing dither style alone should not opt a static gauge into easing.
+            let reading = config.fadeEffects ? input.smoothValue : value
+            let geometry = gaugeRenderGeometry(value: reading, range: range, style: style, layout: layout, reveal: reveal)
             drawGauge(context: &context, palette: palette, geometry: geometry, style: style, formatValue: config.formatValue, textScale: input.textScale, drawLabels: drawText)
             return LivelineContentOverlay(crosshair: .none) { context in
                 drawGaugeLabel(context: &context, palette: palette, geometry: geometry, style: style, formatValue: config.formatValue, textScale: input.textScale)
