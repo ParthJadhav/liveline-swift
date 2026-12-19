@@ -392,7 +392,7 @@ Important options:
 
 | Option | Default | Notes |
 | --- | --- | --- |
-| `theme` | `.dark` | Controls grid, label, tooltip, and badge colors. Use `.automatic` to follow the system `colorScheme`. |
+| `theme` | `.automatic` | Controls grid, label, tooltip, and badge colors. `.automatic` follows the environment `colorScheme`; pass `.light` or `.dark` to pin one. `LivelineImageExport` renders `.automatic` dark unless you give it a `colorScheme`. |
 | `style` | `.standard` | Applies `.dither(LivelineDitherStyle)` universally to filled regions in line, cartesian, radial, categorical, and financial charts while preserving continuous strokes and outlines. |
 | `window` | `30` | Visible time span in seconds. |
 | `windows` | `[]` | Adds built-in time horizon buttons. |

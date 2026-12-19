@@ -13,7 +13,7 @@ public struct LivelineChartAppearance {
     public var padding: LivelinePadding
 
     public init(
-        theme: LivelineThemeMode = .dark,
+        theme: LivelineThemeMode = .automatic,
         grid: Bool = true,
         fill: Bool = true,
         lineWidth: CGFloat = 2,
@@ -34,7 +34,7 @@ public struct LivelineChartAppearance {
     }
 
     public init(
-        theme: LivelineThemeMode = .dark,
+        theme: LivelineThemeMode = .automatic,
         style: LivelineChartStyle,
         grid: Bool = true,
         fill: Bool = true,
@@ -307,7 +307,7 @@ public struct LivelineChartConfiguration {
     }
 
     public init(
-        theme: LivelineThemeMode = .dark,
+        theme: LivelineThemeMode = .automatic,
         style: LivelineChartStyle,
         window: TimeInterval = 30,
         windows: [LivelineWindowOption] = [],
@@ -393,7 +393,7 @@ public struct LivelineChartConfiguration {
     }
 
     public init(
-        theme: LivelineThemeMode = .dark,
+        theme: LivelineThemeMode = .automatic,
         style: LivelineChartStyle,
         window: TimeInterval = 30,
         windows: [LivelineWindowOption] = [],

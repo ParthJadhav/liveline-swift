@@ -33,7 +33,7 @@ extension LivelineChartInteraction {
 
 extension LivelineChartConfiguration {
     public init(
-        theme: LivelineThemeMode = .dark,
+        theme: LivelineThemeMode = .automatic,
         window: TimeInterval = 30,
         windows: [LivelineWindowOption] = [],
         grid: Bool = true,
@@ -114,7 +114,7 @@ extension LivelineChartConfiguration {
     }
 
     public init(
-        theme: LivelineThemeMode = .dark,
+        theme: LivelineThemeMode = .automatic,
         window: TimeInterval = 30,
         windows: [LivelineWindowOption] = [],
         grid: Bool = true,

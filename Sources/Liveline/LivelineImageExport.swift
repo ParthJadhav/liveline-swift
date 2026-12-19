@@ -92,9 +92,9 @@ public struct LivelineChartImageExporter {
     /// An explicit color scheme for the rendered view.
     ///
     /// Only matters for configurations using `LivelineThemeMode.automatic`,
-    /// which resolves against the environment. `nil` renders in `.dark`, which
-    /// matches the library's default theme and keeps an export reproducible
-    /// regardless of where it runs.
+    /// the default theme, which resolves against the environment. `nil`
+    /// renders in `.dark`, which keeps an export reproducible regardless of
+    /// where it runs. Explicit `.light` and `.dark` themes ignore it.
     public var colorScheme: ColorScheme?
 
     /// Creates an exporter.

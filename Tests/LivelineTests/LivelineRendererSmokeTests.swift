@@ -7,7 +7,7 @@ import XCTest
 
 final class LivelineRendererSmokeTests: XCTestCase {
     @MainActor
-    func testEveryChartKindDrawsAFrame() throws {
+    func testEveryChartKindRendersAtPhoneWidthsInBothAppearances() throws {
         let points = [
             LivelinePoint(time: 1, value: 4),
             LivelinePoint(time: 2, value: 7),
@@ -22,11 +22,21 @@ final class LivelineRendererSmokeTests: XCTestCase {
             LivelineCategoryValue(id: "a", label: "Alpha", value: 6),
             LivelineCategoryValue(id: "b", label: "Beta", value: 4),
         ]
-        var ditherConfiguration = configuration
-        ditherConfiguration.style = .dither(
-            LivelineDitherStyle(bloom: .low, sparkleDensity: 0.02, animated: false)
-        )
-        for config in [configuration, ditherConfiguration] {
+        let styles: [LivelineChartStyle] = [
+            .standard,
+            .dither(LivelineDitherStyle(bloom: .low, sparkleDensity: 0.02, animated: false)),
+        ]
+        let themes: [LivelineThemeMode] = [.automatic, .light, .dark]
+        // Compact, standard and large phone widths.
+        let widths: [CGFloat] = [320, 375, 430]
+        // These draw only data-colored marks and fixed white labels.
+        let themeIndependentKinds: Set = ["funnel", "hexbin", "treemap", "volumeProfile"]
+        var defaults: [String: (light: [UInt8], dark: [UInt8])] = [:]
+        for (style, theme) in styles.flatMap({ style in themes.map { (style, $0) } }) {
+            var config = configuration
+            config.style = style
+            // `.automatic` stands for the untouched default, so pin only the others.
+            if theme != .automatic { config.theme = theme }
             let views: [(String, AnyView)] = [
             ("line", AnyView(LivelineChart(data: points, value: 5, configuration: config))),
             ("bars", AnyView(LivelineChart(bars: points, configuration: config))),
@@ -159,20 +169,98 @@ final class LivelineRendererSmokeTests: XCTestCase {
         ]
 
             XCTAssertEqual(views.count, LivelineChartKind.allCases.count)
+            let styleName: String
+            if case .standard = style { styleName = "standard" } else { styleName = "dither" }
             for (name, view) in views {
-                let renderer = ImageRenderer(
-                    content: ZStack {
-                        Color.black
-                        view
+                // The default theme at every width; pinned themes at one.
+                for width in theme == .automatic ? widths : [375] {
+                    let size = CGSize(width: width, height: 220)
+                    let tag = "\(name) \(styleName) \(theme) \(Int(width))pt"
+                    let light = try renderedPixels(view, size: size, colorScheme: .light)
+                    let dark = try renderedPixels(view, size: size, colorScheme: .dark)
+                    for (scheme, pixels) in [("light", light), ("dark", dark)] {
+                        let drawn = drawnBounds(pixels, width: Int(width))
+                        XCTAssertGreaterThan(drawn.count, 50, "Nothing was drawn: \(tag) in \(scheme)")
+                        XCTAssertTrue(
+                            drawn.width > Int(width * 0.35) || drawn.height > 110,
+                            "Content collapsed: \(tag) in \(scheme)"
+                        )
                     }
-                    .frame(width: 320, height: 220)
-                )
-                renderer.proposedSize = ProposedViewSize(width: 320, height: 220)
-                renderer.scale = 1
-                let image: NSImage = try XCTUnwrap(renderer.nsImage, "Failed to render \(name)")
-                XCTAssertDrawsContent(image, name)
+                    let key = "\(name) \(styleName) \(Int(width))"
+                    switch theme {
+                    case .automatic:
+                        defaults[key] = (light, dark)
+                        if !themeIndependentKinds.contains(name) {
+                            // Even one recolored label clears this; anti-aliasing noise stays under 5.
+                            XCTAssertGreaterThan(perceptiblyDifferentPixels(light, dark), 20,
+                                                 "Default theme ignored the system appearance: \(tag)")
+                        }
+                    case .light, .dark:
+                        XCTAssertLessThanOrEqual(perceptiblyDifferentPixels(light, dark), 4,
+                                                 "Pinned theme followed the system appearance: \(tag)")
+                        let reference = try XCTUnwrap(defaults[key])
+                        let matching = theme == .light ? (light, reference.light) : (dark, reference.dark)
+                        XCTAssertLessThanOrEqual(perceptiblyDifferentPixels(matching.0, matching.1), 4,
+                                                 "Pinned theme differs from the default in that appearance: \(tag)")
+                    }
+                }
             }
         }
+    }
+
+    /// Renders one settled frame at a pinned clock, as image export does, on a
+    /// transparent canvas and returns premultiplied RGBA bytes.
+    @MainActor
+    private func renderedPixels(_ view: AnyView, size: CGSize, colorScheme: ColorScheme) throws -> [UInt8] {
+        let renderer = ImageRenderer(
+            content: view.frame(width: size.width, height: size.height)
+                .environment(\.livelineSnapshotElapsedTime, 0)
+                .environment(\.livelineRendersSettledFrame, true)
+                .environment(\.colorScheme, colorScheme)
+        )
+        renderer.proposedSize = ProposedViewSize(size)
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.cgImage)
+        let width = Int(size.width), height = Int(size.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        XCTAssertTrue(drawn, "Could not read the rendered pixels")
+        return pixels
+    }
+
+    /// Pixels whose summed RGBA difference exceeds anti-aliasing noise.
+    private func perceptiblyDifferentPixels(_ a: [UInt8], _ b: [UInt8]) -> Int {
+        guard a.count == b.count else { return max(a.count, b.count) / 4 }
+        var count = 0
+        for index in stride(from: 0, to: a.count, by: 4) where pixelDistance(a, index, b, index) > 24 {
+            count += 1
+        }
+        return count
+    }
+
+    /// Counts pixels that differ from the top-left pixel and measures the
+    /// bounding box they cover.
+    private func drawnBounds(_ pixels: [UInt8], width: Int) -> (count: Int, width: Int, height: Int) {
+        var count = 0, minX = Int.max, maxX = Int.min, minY = Int.max, maxY = Int.min
+        for index in stride(from: 0, to: pixels.count, by: 4) where pixelDistance(pixels, index, pixels, 0) > 12 {
+            let x = (index / 4) % width, y = (index / 4) / width
+            count += 1
+            minX = min(minX, x); maxX = max(maxX, x)
+            minY = min(minY, y); maxY = max(maxY, y)
+        }
+        return count == 0 ? (0, 0, 0) : (count, maxX - minX, maxY - minY)
+    }
+
+    private func pixelDistance(_ a: [UInt8], _ i: Int, _ b: [UInt8], _ j: Int) -> Int {
+        abs(Int(a[i]) - Int(b[j])) + abs(Int(a[i + 1]) - Int(b[j + 1]))
+            + abs(Int(a[i + 2]) - Int(b[j + 2])) + abs(Int(a[i + 3]) - Int(b[j + 3]))
     }
 
     /// The streamgraph baseline is opt-in: a default stacked-area chart must
