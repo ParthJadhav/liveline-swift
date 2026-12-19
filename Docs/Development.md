@@ -29,7 +29,7 @@ toolchain in `scripts/web-reference`; see the Visual Parity workflow for its ver
 | Docs / scenario metadata | `python3 scripts/storybook_manifest.py validate` | Python 3 | Root; read-only, including marked current catalog counts |
 | Validator logic | `python3 scripts/test_storybook_manifest.py` | Python 3 | Root; temporary fixtures |
 | Package correctness | `swift test` | Xcode / Swift | Root; `.build`; host-platform proof only |
-| Release build / concurrency | `swift build -c release`; `swift build -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` | Xcode / Swift | Root; `.build` |
+| Release build / concurrency | `swift build -c release`; `swift build --build-tests -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` | Xcode / Swift | Root; `.build`; `--build-tests` enforces the public `Sendable` guard in `LivelineSendableStyleTests` |
 | Public API / DocC | API comparison and DocC commands in [Publishing](Publishing.md) | Baseline tag, Xcode | Root; build artifacts |
 | Demo build | XcodeGen setup above, then `xcodebuild -project Examples/LivelineDemo/LivelineDemo.xcodeproj -scheme LivelineDemo -destination 'generic/platform=iOS Simulator' build` | Xcode, simulator SDK | Root; Xcode build artifacts |
 | Committed visual contract | `scripts/verify-chart-visuals.sh` | Python 3 | Root; validates existing baselines, no capture |

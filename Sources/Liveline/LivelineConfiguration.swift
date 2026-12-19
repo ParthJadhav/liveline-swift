@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-public struct LivelineChartAppearance {
+public struct LivelineChartAppearance: Sendable {
     public var theme: LivelineThemeMode
     public var style: LivelineChartStyle
     public var grid: Bool

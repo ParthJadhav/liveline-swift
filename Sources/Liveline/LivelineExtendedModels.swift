@@ -21,7 +21,7 @@ public struct LivelineErrorBarPoint: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for an error-bar chart.
-public struct LivelineErrorBarStyle {
+public struct LivelineErrorBarStyle: Sendable {
     public var capWidth: CGFloat
     public var lineWidth: CGFloat
     public var pointSize: CGFloat
@@ -64,7 +64,7 @@ public struct LivelineDumbbellPoint: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a dumbbell chart.
-public struct LivelineDumbbellStyle {
+public struct LivelineDumbbellStyle: Sendable {
     public var lineWidth: CGFloat
     public var pointSize: CGFloat
     public var pointSymbol: LivelineScatterSymbol
@@ -113,7 +113,7 @@ public enum LivelineStackMode: String, CaseIterable, Sendable {
 }
 
 /// Visual options for a stacked-bar chart.
-public struct LivelineStackedBarStyle {
+public struct LivelineStackedBarStyle: Sendable {
     public var mode: LivelineStackMode
     public var widthRatio: CGFloat
     public var cornerRadius: CGFloat
@@ -154,7 +154,7 @@ public enum LivelineStackBaseline: String, CaseIterable, Sendable {
 }
 
 /// Visual options for a stacked-area chart.
-public struct LivelineStackedAreaStyle {
+public struct LivelineStackedAreaStyle: Sendable {
     public var mode: LivelineStackMode
     /// Anchoring of the stack on the value axis. Defaults to `.zero`; use
     /// `.centered` for a streamgraph.
@@ -202,7 +202,7 @@ public struct LivelineTimelineItem: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a timeline chart.
-public struct LivelineTimelineStyle {
+public struct LivelineTimelineStyle: Sendable {
     public var barHeightRatio: CGFloat
     public var cornerRadius: CGFloat
     public var colors: [Color]
@@ -243,7 +243,7 @@ public struct LivelineHeatmapCell: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a time-row heatmap.
-public struct LivelineHeatmapStyle {
+public struct LivelineHeatmapStyle: Sendable {
     public var rowLabels: [String]
     public var color: Color?
     public var minimumOpacity: Double
@@ -294,7 +294,7 @@ public struct LivelineRadarPoint: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a radar chart.
-public struct LivelineRadarStyle {
+public struct LivelineRadarStyle: Sendable {
     public var range: ClosedRange<Double>
     public var gridLevels: Int
     public var fillOpacity: Double
@@ -347,7 +347,7 @@ public struct LivelineCategoryValue: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a donut chart.
-public struct LivelineDonutStyle {
+public struct LivelineDonutStyle: Sendable {
     public var innerRadiusRatio: CGFloat
     public var gapDegrees: Double
     public var colors: [Color]
@@ -373,7 +373,7 @@ public struct LivelineDonutStyle {
 }
 
 /// Visual options for a radial gauge.
-public struct LivelineGaugeStyle {
+public struct LivelineGaugeStyle: Sendable {
     public var startAngleDegrees: Double
     public var sweepDegrees: Double
     public var lineWidth: CGFloat
@@ -421,7 +421,7 @@ public struct LivelineGaugeStyle {
 }
 
 /// Visual options for a funnel chart.
-public struct LivelineFunnelStyle {
+public struct LivelineFunnelStyle: Sendable {
     public var maximumWidthRatio: CGFloat
     public var minimumWidthRatio: CGFloat
     public var spacing: CGFloat
@@ -499,7 +499,7 @@ public struct LivelineHistogramBin: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a histogram.
-public struct LivelineHistogramStyle {
+public struct LivelineHistogramStyle: Sendable {
     public var binning: LivelineHistogramBinning
     /// Bar fill. Defaults to the chart accent.
     public var color: Color?
@@ -541,7 +541,7 @@ public struct LivelineHistogramStyle {
 
 /// One qualitative band of a bullet chart, running from the previous band's
 /// upper bound — or the axis minimum for the first band — up to `value`.
-public struct LivelineBulletRange: Identifiable, Equatable {
+public struct LivelineBulletRange: Identifiable, Equatable, Sendable {
     /// The band's upper bound on the measure axis.
     public var value: Double
     public var label: String?
@@ -558,7 +558,7 @@ public struct LivelineBulletRange: Identifiable, Equatable {
 
 /// Visual options and data for a bullet chart: a compact horizontal KPI with
 /// qualitative bands behind a measure bar and a target tick.
-public struct LivelineBulletStyle {
+public struct LivelineBulletStyle: Sendable {
     /// The value being reported.
     public var measure: Double
     /// The value being aimed at, drawn as a tick across the bands.
@@ -701,7 +701,7 @@ public struct LivelineTreemapNode: Identifiable, Sendable {
 }
 
 /// Visual options for a treemap.
-public struct LivelineTreemapStyle {
+public struct LivelineTreemapStyle: Sendable {
     /// Gap left between neighbouring cells, in points.
     public var padding: CGFloat
     /// Extra gap left around a parent's group of children.
@@ -797,7 +797,7 @@ public struct LivelineSunburstNode: Identifiable, Sendable {
 }
 
 /// Visual options for a sunburst.
-public struct LivelineSunburstStyle {
+public struct LivelineSunburstStyle: Sendable {
     /// Radius of the hollow centre as a fraction of the outer radius.
     public var innerRadiusRatio: CGFloat
     /// The inner ring's share of the drawable band. The outer ring takes the
@@ -861,7 +861,7 @@ public struct LivelineSankeyLink: Identifiable, Sendable {
 }
 
 /// Visual options for a Sankey diagram.
-public struct LivelineSankeyStyle {
+public struct LivelineSankeyStyle: Sendable {
     /// Width of a node's column bar, in points.
     public var nodeWidth: CGFloat
     /// Vertical gap between two nodes stacked in the same column.

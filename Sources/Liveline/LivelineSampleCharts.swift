@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Appearance of an empirical cumulative distribution. Observations are never smoothed.
-public struct LivelineECDFStyle {
+public struct LivelineECDFStyle: Sendable {
     public var lineWidth: CGFloat
     public var showsLabels: Bool
     public var colors: [Color]
@@ -16,7 +16,7 @@ public struct LivelineECDFStyle {
 }
 
 /// Appearance of individual observations arranged in categorical rows.
-public struct LivelineStripPlotStyle {
+public struct LivelineStripPlotStyle: Sendable {
     public var pointRadius: CGFloat
     /// Fraction of each row available for perpendicular, deterministic jitter.
     public var jitter: CGFloat

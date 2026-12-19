@@ -17,7 +17,7 @@ public struct LivelineDistributionSeries: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options shared by violin plots.
-public struct LivelineViolinStyle {
+public struct LivelineViolinStyle: Sendable {
     public var bandwidth: Double?
     public var widthRatio: CGFloat
     public var fillOpacity: Double
@@ -53,7 +53,7 @@ public struct LivelineViolinStyle {
 }
 
 /// Visual options for stacked density ridgelines.
-public struct LivelineRidgelineStyle {
+public struct LivelineRidgelineStyle: Sendable {
     public var bandwidth: Double?
     public var overlap: CGFloat
     public var fillOpacity: Double
@@ -100,7 +100,7 @@ public struct LivelineCalendarValue: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a year-style calendar heatmap.
-public struct LivelineCalendarHeatmapStyle {
+public struct LivelineCalendarHeatmapStyle: Sendable {
     public var calendar: Calendar
     public var cellSpacing: CGFloat
     public var cornerRadius: CGFloat
@@ -164,7 +164,7 @@ public struct LivelineGanttTask: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for Gantt charts.
-public struct LivelineGanttStyle {
+public struct LivelineGanttStyle: Sendable {
     public var rowSpacing: CGFloat
     public var cornerRadius: CGFloat
     public var showsLabels: Bool
@@ -219,7 +219,7 @@ public struct LivelineRankSeries: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for rank-over-time bump charts.
-public struct LivelineBumpStyle {
+public struct LivelineBumpStyle: Sendable {
     public var lowerRankIsBetter: Bool
     public var lineWidth: CGFloat
     public var pointSize: CGFloat
@@ -248,7 +248,7 @@ public struct LivelineBumpStyle {
 }
 
 /// Visual options for compact horizon charts.
-public struct LivelineHorizonStyle {
+public struct LivelineHorizonStyle: Sendable {
     public var bandCount: Int
     public var positiveColor: Color?
     public var negativeColor: Color
@@ -291,7 +291,7 @@ public struct LivelineChordLink: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for chord diagrams.
-public struct LivelineChordStyle {
+public struct LivelineChordStyle: Sendable {
     public var innerRadiusRatio: CGFloat
     public var gapDegrees: Double
     public var ribbonOpacity: Double
@@ -333,7 +333,7 @@ public struct LivelineParallelRecord: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for parallel-coordinate charts.
-public struct LivelineParallelCoordinatesStyle {
+public struct LivelineParallelCoordinatesStyle: Sendable {
     public var axisLabels: [String]
     public var lineWidth: CGFloat
     public var lineOpacity: Double
@@ -376,7 +376,7 @@ public struct LivelineXYPoint: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for density-preserving hexagonal bins.
-public struct LivelineHexbinStyle {
+public struct LivelineHexbinStyle: Sendable {
     public var binsAcross: Int
     public var minimumOpacity: Double
     public var maximumOpacity: Double
@@ -417,7 +417,7 @@ public struct LivelineMarimekkoColumn: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for Marimekko charts.
-public struct LivelineMarimekkoStyle {
+public struct LivelineMarimekkoStyle: Sendable {
     public var columnSpacing: CGFloat
     public var segmentSpacing: CGFloat
     public var showsLabels: Bool
@@ -443,7 +443,7 @@ public struct LivelineMarimekkoStyle {
 }
 
 /// Visual options for polar-area (rose) charts.
-public struct LivelinePolarAreaStyle {
+public struct LivelinePolarAreaStyle: Sendable {
     public var innerRadiusRatio: CGFloat
     public var gapDegrees: Double
     public var fillOpacity: Double
@@ -506,7 +506,7 @@ public enum LivelineNetworkLayout: String, CaseIterable, Sendable {
 }
 
 /// Visual options for network graphs.
-public struct LivelineNetworkStyle {
+public struct LivelineNetworkStyle: Sendable {
     public var layout: LivelineNetworkLayout
     public var minimumNodeSize: CGFloat
     public var maximumNodeSize: CGFloat
@@ -553,7 +553,7 @@ public struct LivelineContourSample: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for contour plots.
-public struct LivelineContourStyle {
+public struct LivelineContourStyle: Sendable {
     public var levelCount: Int
     public var lineWidth: CGFloat
     public var fillOpacity: Double
@@ -623,7 +623,7 @@ public struct LivelineTernaryPoint: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for ternary plots.
-public struct LivelineTernaryStyle {
+public struct LivelineTernaryStyle: Sendable {
     public var axisLabels: [String]
     public var pointSizeRange: ClosedRange<CGFloat>
     public var showsGrid: Bool
@@ -651,7 +651,7 @@ public struct LivelineTernaryStyle {
 }
 
 /// Visual options for percentage waffle charts.
-public struct LivelineWaffleStyle {
+public struct LivelineWaffleStyle: Sendable {
     public var columns: Int
     public var rows: Int
     public var spacing: CGFloat

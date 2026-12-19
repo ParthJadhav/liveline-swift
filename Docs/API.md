@@ -300,6 +300,17 @@ LivelineFunnelStyle(
 Scatter symbols are `.circle`, `.square`, and `.diamond`. Connections are `.none`, `.straight`, and `.curved`.
 Step positions are `.leading`, `.center`, and `.trailing`. Bubble scales are `.area` and `.diameter`. Stack modes are `.standard` and `.normalized`. Invalid sizes, widths, opacities, magnitudes, and reversed statistical summaries are normalized before drawing.
 
+Every chart style value, `LivelineBulletRange`, `LivelineChartAppearance`, and
+`LivelineDitherStyle` is `Sendable`, so Swift 6 apps can share them as `static let`
+constants or pass them across tasks:
+
+```swift
+enum ChartStyles {
+    static let revenue = LivelineBarStyle(cornerRadius: 3, showsBaseline: true)
+    static let quota = LivelineGaugeStyle(showsValue: true)
+}
+```
+
 Default padding is content-aware: value-axis space is reserved only when value labels are rendered, time-axis space only when a time axis is rendered, and radial/categorical charts use symmetric insets. Explicit `LivelinePadding` values always take precedence. Loading and empty states use a symmetric placeholder viewport even when the populated chart reserves axis or badge space.
 
 ## Configuration
