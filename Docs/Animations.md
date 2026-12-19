@@ -19,6 +19,8 @@ of callbacks or other external side effects.
 
 The latest value is eased toward the incoming value each frame. Small ticks settle quickly; larger jumps use a slower adaptive speed so the line moves without snapping.
 
+With `fadeEffects` enabled, a gauge uses the same interpolation for its arc and numeric label. Pausing holds the displayed reading. Reduce Motion and settled image exports show the final reading immediately. With `fadeEffects` off, gauge updates stay immediate even when the dither style requests continuous frames.
+
 ## Range Easing
 
 The Y range is computed from visible points, the current value, and any reference line. The displayed min/max values interpolate toward the target range so the grid and line do not jump when new highs or lows arrive.

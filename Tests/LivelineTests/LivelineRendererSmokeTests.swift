@@ -811,6 +811,58 @@ final class LivelineRendererSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testGaugeUpdatesUseTheSharedMotionPolicy() throws {
+        for style in [LivelineChartStyle.standard, .dither()] {
+            let state = LivelineRenderState()
+            var timestamp: TimeInterval = 1_000
+            func render(
+                _ value: Double, paused: Bool = false, reduced: Bool = false,
+                still: Bool = false, animated: Bool = true
+            ) throws -> Double {
+                let content = LivelineChartContent.gauge(value: value, range: 0...1, style: LivelineGaugeStyle())
+                let semantics = content.semantics()
+                var config = LivelineChartConfiguration()
+                config.style = style
+                config.fadeEffects = animated
+                config.paused = paused
+                var label: Double?
+                config.formatValue = { label = $0; return "Gauge" }
+                let motion = LivelineMotionPolicy.resolve(
+                    configuration: config, capabilities: semantics.capabilities,
+                    reduceMotion: reduced, rendersSettledFrame: still
+                )
+                timestamp += 1.0 / 60
+                let renderer = ImageRenderer(content: Canvas { context, size in
+                    var context = context
+                    LivelineRenderer.draw(
+                        context: &context, state: state,
+                        input: LivelineRenderInput(
+                            content: content, semantics: semantics, accent: .blue, configuration: config,
+                            motion: motion, activeWindow: 10, hiddenSeries: [], hoverLocation: nil,
+                            timestamp: timestamp, size: size
+                        )
+                    )
+                }.frame(width: 320, height: 220))
+                renderer.proposedSize = ProposedViewSize(width: 320, height: 220)
+                _ = try XCTUnwrap(renderer.nsImage)
+                return try XCTUnwrap(label)
+            }
+
+            // Start with a fully revealed gauge so only value updates are measured.
+            XCTAssertEqual(try render(0.2, still: true), 0.2, accuracy: 0.0001)
+            let first = try render(0.8)
+            let second = try render(0.8)
+            XCTAssertGreaterThan(first, 0.2)
+            XCTAssertGreaterThan(second, first)
+            XCTAssertLessThan(second, 0.8)
+            XCTAssertEqual(try render(0.9, paused: true), second, accuracy: 0.0001)
+            XCTAssertEqual(try render(0.9, reduced: true), 0.9, accuracy: 0.0001)
+            XCTAssertEqual(try render(0.3, still: true), 0.3, accuracy: 0.0001)
+            XCTAssertEqual(try render(0.6, animated: false), 0.6, accuracy: 0.0001)
+        }
+    }
+
+    @MainActor
     func testRepeatFramesReuseMeasuredTextAndResolvedPalettes() throws {
         let content = LivelineChartContent.series([
             LivelineSeries(
