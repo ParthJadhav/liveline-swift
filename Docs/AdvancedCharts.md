@@ -95,6 +95,11 @@ LivelineChart(
 )
 ```
 
+A calendar heatmap keeps every day of up to 366 days in the span. When a long
+span is narrow, such as a full year on a phone, `cellSpacing` shrinks to at most
+a third of each cell so days stay readable; roomy layouts and `cellSpacing: 0`
+are unchanged.
+
 Distribution series discard non-finite samples. Gantt tasks normalize reversed intervals, negative lanes, and progress outside `0...1`.
 
 ## Relationships and multivariate data

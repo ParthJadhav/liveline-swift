@@ -204,6 +204,9 @@ struct LivelineCalendarLayout {
 
 extension LivelineAdvancedLayout {
     static let maximumCalendarDays = 366
+    /// The largest share of a day's pitch the gap may take: at most a third
+    /// of the cell beside it.
+    static let calendarMaximumGapShare: CGFloat = 0.25
 
     static func calendarValuesInSupportedSpan(
         _ values: [LivelineCalendarValue],
@@ -245,14 +248,11 @@ extension LivelineAdvancedLayout {
             width: max(plot.width - weekdayGutter, 1),
             height: max(plot.height - monthGutter, 1)
         )
-        let requestedSpacing = style.resolvedCellSpacing
-        let spacing = min(
-            requestedSpacing,
-            min(
-                weeks > 1 ? body.width / CGFloat(weeks - 1) : requestedSpacing,
-                body.height / 6
-            ) * 0.9
-        )
+        // A full year is 53 or 54 columns. At phone widths a fixed gap would eat
+        // more of each column than the day cell itself, so the gap is capped
+        // at a share of the per-day pitch. Roomy layouts keep the requested gap.
+        let pitch = min(body.width / CGFloat(weeks), body.height / 7)
+        let spacing = min(style.resolvedCellSpacing, pitch * calendarMaximumGapShare)
         let cell = min(
             (body.width - spacing * CGFloat(max(weeks - 1, 0))) / CGFloat(weeks),
             (body.height - spacing * 6) / 7
