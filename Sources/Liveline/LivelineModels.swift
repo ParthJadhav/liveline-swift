@@ -31,7 +31,7 @@ public struct LivelineRangePoint: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a time-based bar chart.
-public struct LivelineBarStyle {
+public struct LivelineBarStyle: Sendable {
     /// The fraction of the available time bucket occupied by each bar.
     public var widthRatio: CGFloat
     public var cornerRadius: CGFloat
@@ -62,7 +62,7 @@ public struct LivelineBarStyle {
 }
 
 /// Visual options for a range-band chart.
-public struct LivelineRangeStyle {
+public struct LivelineRangeStyle: Sendable {
     public var fillOpacity: Double
     public var boundaryLineWidth: CGFloat
     public var showsCenterLine: Bool
@@ -98,7 +98,7 @@ public enum LivelineScatterConnection: String, CaseIterable, Sendable {
 }
 
 /// Visual options for a scatter chart.
-public struct LivelineScatterStyle {
+public struct LivelineScatterStyle: Sendable {
     public var symbol: LivelineScatterSymbol
     public var pointSize: CGFloat
     public var outlineWidth: CGFloat
@@ -132,7 +132,7 @@ public enum LivelineStepPosition: String, CaseIterable, Sendable {
 }
 
 /// Visual options for a step chart.
-public struct LivelineStepStyle {
+public struct LivelineStepStyle: Sendable {
     public var position: LivelineStepPosition
     public var lineWidth: CGFloat
     public var fillOpacity: Double
@@ -152,7 +152,7 @@ public struct LivelineStepStyle {
 }
 
 /// Visual options for a lollipop chart.
-public struct LivelineLollipopStyle {
+public struct LivelineLollipopStyle: Sendable {
     public var baseline: Double
     public var stemWidth: CGFloat
     public var headSize: CGFloat
@@ -210,7 +210,7 @@ public enum LivelineBubbleScale: String, CaseIterable, Sendable {
 }
 
 /// Visual options for a bubble chart.
-public struct LivelineBubbleStyle {
+public struct LivelineBubbleStyle: Sendable {
     public var minimumSize: CGFloat
     public var maximumSize: CGFloat
     public var fillOpacity: Double
@@ -273,7 +273,7 @@ public struct LivelineBoxPlotPoint: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for a time-based box plot.
-public struct LivelineBoxPlotStyle {
+public struct LivelineBoxPlotStyle: Sendable {
     public var widthRatio: CGFloat
     public var fillOpacity: Double
     public var outlineWidth: CGFloat
@@ -302,7 +302,7 @@ public struct LivelineBoxPlotStyle {
 }
 
 /// Visual options for a cumulative waterfall chart.
-public struct LivelineWaterfallStyle {
+public struct LivelineWaterfallStyle: Sendable {
     public var initialValue: Double
     public var widthRatio: CGFloat
     public var cornerRadius: CGFloat

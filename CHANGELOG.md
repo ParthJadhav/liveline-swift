@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Chart style values (`LivelineBarStyle`, `LivelineGaugeStyle`, and the other
+  family styles), `LivelineBulletRange`, and `LivelineChartAppearance` are now
+  `Sendable`, so Swift 6 apps can declare them as `static let` constants without
+  concurrency errors.
 - Charts now follow the system appearance by default: every configuration
   initializer defaults to `theme: .automatic`. Pass `.light` or `.dark` to pin
   a theme. Image export still renders `.automatic` dark unless given a

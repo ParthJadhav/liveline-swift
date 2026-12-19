@@ -15,7 +15,7 @@ public struct LivelinePriceVolume: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for horizontal volume-profile charts.
-public struct LivelineVolumeProfileStyle {
+public struct LivelineVolumeProfileStyle: Sendable {
     public var widthRatio: CGFloat
     public var barSpacing: CGFloat
     public var fillOpacity: Double
@@ -45,7 +45,7 @@ public struct LivelineVolumeProfileStyle {
 }
 
 /// Visual options for price-derived Renko bricks.
-public struct LivelineRenkoStyle {
+public struct LivelineRenkoStyle: Sendable {
     public var brickSize: Double
     public var brickSpacing: CGFloat
     public var cornerRadius: CGFloat
@@ -75,7 +75,7 @@ public struct LivelineRenkoStyle {
 }
 
 /// Visual options for candles transformed with the Heikin-Ashi recurrence.
-public struct LivelineHeikinAshiStyle {
+public struct LivelineHeikinAshiStyle: Sendable {
     public var widthRatio: CGFloat
     public var cornerRadius: CGFloat
     public var wickWidth: CGFloat
@@ -117,7 +117,7 @@ public struct LivelineOrderBookLevel: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for cumulative market-depth charts.
-public struct LivelineMarketDepthStyle {
+public struct LivelineMarketDepthStyle: Sendable {
     public var bidColor: Color
     public var askColor: Color
     public var fillOpacity: Double
@@ -178,7 +178,7 @@ public struct LivelineCandleVolume: Identifiable, Hashable, Sendable {
 }
 
 /// Visual options for synchronized OHLC and volume panes.
-public struct LivelineOHLCVolumeStyle {
+public struct LivelineOHLCVolumeStyle: Sendable {
     public var volumeHeightRatio: CGFloat
     public var candleWidthRatio: CGFloat
     public var paneSpacing: CGFloat
@@ -216,7 +216,7 @@ public struct LivelineOHLCVolumeStyle {
 }
 
 /// Visual options for point-and-figure columns derived from a price series.
-public struct LivelinePointAndFigureStyle {
+public struct LivelinePointAndFigureStyle: Sendable {
     public var boxSize: Double
     public var reversalBoxes: Int
     public var columnSpacing: CGFloat

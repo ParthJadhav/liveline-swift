@@ -52,6 +52,6 @@ python3 scripts/chart_visual_quality.py \
 
 swift test
 swift build -c release
-swift build -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
+swift build --build-tests -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
 
 echo "Advanced chart quality gate passed."
