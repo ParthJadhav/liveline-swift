@@ -8,6 +8,10 @@
   `colorScheme`.
 - `ecdf:` and `stripPlot:` default to the same fixed blue as other chart
   families, so pinned themes no longer shift with the system appearance.
+- A full-year calendar heatmap keeps readable day cells on phones: the gap
+  shrinks to at most a third of each cell when the span is narrow, so a 320 pt
+  wide year draws 3.8 pt days instead of 2.1 pt. Roomy layouts, short spans and
+  a zero gap render as before.
 
 ## 0.8.0 - 2026-12-17
 

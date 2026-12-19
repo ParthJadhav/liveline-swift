@@ -208,6 +208,31 @@ final class LivelineRendererSmokeTests: XCTestCase {
         }
     }
 
+    /// A year of days at the narrowest phone width spans the plot in every
+    /// style and theme, and Dither keeps the same marks Standard draws.
+    @MainActor
+    func testCalendarYearRendersAcrossTheCompactPlotInEveryStyleAndTheme() throws {
+        let start = Date(timeIntervalSince1970: 1_767_225_600)
+        let year = (0..<365).map {
+            LivelineCalendarValue(date: start.addingTimeInterval(Double($0) * 86_400), value: Double($0 % 7 + 1))
+        }
+        let size = CGSize(width: 320, height: 180)
+        for theme in [LivelineThemeMode.light, .dark] {
+            var counts: [Int] = []
+            for style in [LivelineChartStyle.standard, .dither(.init(bloom: .off, animated: false))] {
+                var config = configuration
+                config.style = style
+                config.theme = theme
+                let chart = AnyView(LivelineChart(calendarHeatmap: year, configuration: config))
+                let drawn = drawnBounds(
+                    try renderedPixels(chart, size: size, colorScheme: .light), width: Int(size.width))
+                XCTAssertGreaterThan(drawn.width, Int(size.width * 0.8), "\(theme) \(style)")
+                counts.append(drawn.count)
+            }
+            XCTAssertGreaterThan(counts[1] * 2, counts[0], "Dither dropped calendar marks in \(theme)")
+        }
+    }
+
     /// Renders one settled frame at a pinned clock, as image export does, on a
     /// transparent canvas and returns premultiplied RGBA bytes.
     @MainActor

@@ -221,4 +221,68 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
             }
         }
     }
+
+    /// A full year is 53 columns. At phone widths the default 3 pt gap used to
+    /// take more of each column than the day cell (about 2 pt cells at 320 pt).
+    func testCalendarYearKeepsReadableCellsAtPhoneWidthsAndEveryDayInspectable() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        let year = (0..<365).map {
+            LivelineCalendarValue(
+                date: calendar.date(byAdding: .day, value: $0, to: start)!, value: Double($0 % 9))
+        }
+        let palette = LivelinePalette.resolve(accent: .green, mode: .dark, lineWidth: 2)
+        func geometry(
+            width: CGFloat, height: CGFloat = 180, values: [LivelineCalendarValue]? = nil,
+            spacing: CGFloat = 3
+        ) throws -> (LivelineCalendarLayout, [LivelineInteractionTarget]) {
+            let layout = LivelineLayout(
+                size: CGSize(width: width, height: height),
+                padding: .init(top: 12, right: 12, bottom: 12, left: 12),
+                minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1)
+            let style = LivelineCalendarHeatmapStyle(calendar: calendar, cellSpacing: spacing)
+            let content = LivelineAdvancedChartContent.calendarHeatmap(values ?? year, style)
+            return (
+                try XCTUnwrap(
+                    LivelineAdvancedLayout.calendar(
+                        values: values ?? year, style: style, layout: layout, textScale: .standard)),
+                LivelineAdvancedInteractionBuilder.targets(
+                    content: content, layout: layout, palette: palette, configuration: .init(),
+                    targetLocation: nil, textScale: .standard)
+            )
+        }
+
+        // iPhone SE / mini inside a card, standard iPhone, Pro Max.
+        for width: CGFloat in [320, 343, 375, 430] {
+            let (grid, targets) = try geometry(width: width)
+            XCTAssertEqual(grid.totalDays, 365)
+            XCTAssertEqual(grid.weekCount, 53)
+            XCTAssertGreaterThanOrEqual(grid.cell, 3.5, "width \(width)")
+            XCTAssertGreaterThan(grid.spacing, 0, "days stay visibly separate at \(width)")
+            XCTAssertLessThanOrEqual(grid.spacing * 3, grid.cell + 0.000_1, "width \(width)")
+            XCTAssertEqual(targets.map(\.selection.hover.time), year.map { $0.date.timeIntervalSince1970 })
+            var previous: CGRect?
+            for (day, target) in targets.enumerated() {
+                let rect = grid.rect(dayOffset: day)
+                guard case .rect(let region) = target.region else { return XCTFail("day \(day)") }
+                XCTAssertEqual(region, rect)
+                XCTAssertTrue(grid.body.insetBy(dx: -0.001, dy: -0.001).contains(rect), "day \(day)")
+                if let previous {
+                    XCTAssertTrue(
+                        previous.maxY < rect.minY || previous.maxX < rect.minX,
+                        "day \(day) overlaps or reorders at \(width)")
+                }
+                previous = rect
+            }
+        }
+
+        // Roomy layouts and short spans keep the requested gap.
+        XCTAssertEqual(try geometry(width: 760, height: 240).0.spacing, 3)
+        XCTAssertEqual(try geometry(width: 343, values: Array(year.prefix(98))).0.spacing, 3)
+        // An explicit zero gap stays zero and gives the cell the whole pitch.
+        let flush = try geometry(width: 320, spacing: 0).0
+        XCTAssertEqual(flush.spacing, 0)
+        XCTAssertEqual(flush.cell * 53, flush.body.width, accuracy: 0.000_1)
+    }
 }

@@ -102,6 +102,9 @@ public struct LivelineCalendarValue: Identifiable, Hashable, Sendable {
 /// Visual options for a year-style calendar heatmap.
 public struct LivelineCalendarHeatmapStyle {
     public var calendar: Calendar
+    /// The gap between day cells, clamped to `0...8`. When a long span is
+    /// narrow, such as a full year on a phone, the gap shrinks to at most a
+    /// third of the cell beside it so every day stays a readable square.
     public var cellSpacing: CGFloat
     public var cornerRadius: CGFloat
     public var emptyOpacity: Double
