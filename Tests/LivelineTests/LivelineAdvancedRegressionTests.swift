@@ -334,6 +334,29 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         }
     }
 
+    /// Samoa crossed the date line by skipping 30 December 2011.
+    func testCalendarLeavesASkippedDayEmpty() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Pacific/Apia"))
+        func date(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 9)))
+        }
+        let start = try date(2011, 12, 28)
+        let days = (0...4).map { offset in
+            LivelineAdvancedLayout.calendarDay(offset, from: start, calendar: calendar)
+                .map { calendar.component(.day, from: $0) }
+        }
+        XCTAssertEqual(days, [28, 29, nil, 31, 1])
+        XCTAssertEqual(LivelineAdvancedLayout.calendarDayOffset(from: start, to: try date(2011, 12, 31), calendar: calendar), 3)
+
+        // A full year whose first day was skipped starts on the next one.
+        let values = try [date(2011, 12, 29), date(2011, 12, 31), date(2012, 12, 29)]
+            .map { LivelineCalendarValue(date: $0, value: 1) }
+        XCTAssertEqual(
+            LivelineAdvancedLayout.calendarValuesInSupportedSpan(values, calendar: calendar).map(\.date),
+            values.dropFirst().map(\.date))
+    }
+
     @MainActor
     private func assertEveryDayIsDrawn(
         _ values: [LivelineCalendarValue], calendar: Calendar, zone: String

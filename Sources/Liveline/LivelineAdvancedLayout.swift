@@ -212,11 +212,17 @@ extension LivelineAdvancedLayout {
     ///
     /// Days are counted in GMT, where each lasts 24 hours. Locally, no hour is
     /// safe to count from: Cairo and Santiago skip a midnight every year, and
-    /// Khartoum once skipped a noon.
+    /// Khartoum once skipped a noon. Returns nil for a day the destination never
+    /// had, like 30 December 2011 in Samoa.
     private static func civilDay(of date: Date, from source: Calendar, to destination: Calendar) -> Date? {
-        var day = source.dateComponents([.era, .year, .month, .day], from: date)
-        day.hour = 12
-        return destination.date(from: day)
+        let units: Set<Calendar.Component> = [.era, .year, .month, .day]
+        let day = source.dateComponents(units, from: date)
+        var noon = day
+        noon.hour = 12
+        guard let result = destination.date(from: noon) else { return nil }
+        let found = destination.dateComponents(units, from: result)
+        guard found.day == day.day, found.month == day.month else { return nil }
+        return result
     }
 
     private static func gmt(_ calendar: Calendar) -> Calendar {
@@ -225,7 +231,8 @@ extension LivelineAdvancedLayout {
         return calendar
     }
 
-    /// The start of the civil day `offset` days after the one containing `date`.
+    /// The start of the civil day `offset` days after the one containing `date`,
+    /// or nil if the calendar's time zone skipped that day.
     static func calendarDay(_ offset: Int, from date: Date, calendar: Calendar) -> Date? {
         let gmt = gmt(calendar)
         return civilDay(of: date, from: calendar, to: gmt)
@@ -252,6 +259,7 @@ extension LivelineAdvancedLayout {
         guard
             let firstSupportedDay = calendarDay(
                 -(maximumCalendarDays - 1), from: last.date, calendar: calendar)
+                ?? calendarDay(-(maximumCalendarDays - 2), from: last.date, calendar: calendar)
         else { return Array(sorted.suffix(maximumCalendarDays)) }
         return sorted.filter { calendar.startOfDay(for: $0.date) >= firstSupportedDay }
     }
