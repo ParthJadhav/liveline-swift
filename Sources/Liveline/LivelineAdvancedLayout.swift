@@ -208,24 +208,39 @@ extension LivelineAdvancedLayout {
     /// of the cell beside it.
     static let calendarMaximumGapShare: CGFloat = 0.25
 
-    /// Noon exists on every civil day. Midnight doesn't: Cairo, Beirut,
-    /// Santiago and Havana start one day a year at 01:00, so counting days from
-    /// midnight comes up an hour short or lands an hour past the next one.
-    private static func noon(of date: Date, calendar: Calendar) -> Date {
-        calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+    /// Reads a date in one time zone and returns the same civil day in another.
+    ///
+    /// Days are counted in GMT, where each lasts 24 hours. Locally, no hour is
+    /// safe to count from: Cairo and Santiago skip a midnight every year, and
+    /// Khartoum once skipped a noon.
+    private static func civilDay(of date: Date, from source: Calendar, to destination: Calendar) -> Date? {
+        var day = source.dateComponents([.era, .year, .month, .day], from: date)
+        day.hour = 12
+        return destination.date(from: day)
+    }
+
+    private static func gmt(_ calendar: Calendar) -> Calendar {
+        var calendar = calendar
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
+        return calendar
     }
 
     /// The start of the civil day `offset` days after the one containing `date`.
     static func calendarDay(_ offset: Int, from date: Date, calendar: Calendar) -> Date? {
-        calendar.date(byAdding: .day, value: offset, to: noon(of: date, calendar: calendar))
+        let gmt = gmt(calendar)
+        return civilDay(of: date, from: calendar, to: gmt)
+            .flatMap { gmt.date(byAdding: .day, value: offset, to: $0) }
+            .flatMap { civilDay(of: $0, from: gmt, to: calendar) }
             .map(calendar.startOfDay(for:))
     }
 
     /// Civil days between the days containing two dates.
     static func calendarDayOffset(from start: Date, to end: Date, calendar: Calendar) -> Int {
-        calendar.dateComponents(
-            [.day], from: noon(of: start, calendar: calendar), to: noon(of: end, calendar: calendar)
-        ).day ?? 0
+        let gmt = gmt(calendar)
+        guard let start = civilDay(of: start, from: calendar, to: gmt),
+              let end = civilDay(of: end, from: calendar, to: gmt)
+        else { return 0 }
+        return gmt.dateComponents([.day], from: start, to: end).day ?? 0
     }
 
     static func calendarValuesInSupportedSpan(

@@ -309,6 +309,31 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         }
     }
 
+    /// Khartoum moved its clocks from 12:00 to 13:00 on 15 January 2000, and the
+    /// Japanese calendar started a new era on 1 May 2019.
+    @MainActor
+    func testCalendarKeepsEveryDayAcrossASkippedNoonAndANewEra() throws {
+        let cases: [(Calendar.Identifier, String, DateComponents)] = [
+            (.gregorian, "Africa/Khartoum", DateComponents(year: 2000, month: 1, day: 15, hour: 9)),
+            (.gregorian, "Africa/Khartoum", DateComponents(year: 2000, month: 1, day: 5, hour: 9)),
+            (.japanese, "Asia/Tokyo", DateComponents(year: 2019, month: 4, day: 25, hour: 9)),
+            (.chinese, "Asia/Shanghai", DateComponents(year: 2025, month: 7, day: 1, hour: 9)),
+            (.hebrew, "Asia/Jerusalem", DateComponents(year: 2026, month: 2, day: 20, hour: 9)),
+        ]
+        for (identifier, zone, start) in cases {
+            var gregorian = Calendar(identifier: .gregorian)
+            gregorian.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            var calendar = Calendar(identifier: identifier)
+            calendar.timeZone = gregorian.timeZone
+            let values = try (0..<60).map { offset in
+                var day = start
+                day.day = try XCTUnwrap(start.day) + offset
+                return LivelineCalendarValue(date: try XCTUnwrap(gregorian.date(from: day)), value: 8)
+            }
+            try assertEveryDayIsDrawn(values, calendar: calendar, zone: "\(identifier) \(zone)")
+        }
+    }
+
     @MainActor
     private func assertEveryDayIsDrawn(
         _ values: [LivelineCalendarValue], calendar: Calendar, zone: String
