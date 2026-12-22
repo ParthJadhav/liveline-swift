@@ -490,7 +490,7 @@ public struct LivelineChart: View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 6) {
                 if configuration.showValue {
-                    Text(configuration.formatValue(semantics.currentValue))
+                    Text(semantics.sampleCountText ?? configuration.formatValue(semantics.currentValue))
                         .font(.title3.monospaced().weight(.medium))
                         .tracking(-0.2)
                         .foregroundColor(valueColor(configuration: configuration, momentum: semantics.momentum))

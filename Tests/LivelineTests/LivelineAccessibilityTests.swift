@@ -218,6 +218,8 @@ final class LivelineAccessibilityTests: XCTestCase {
         XCTAssertEqual(model.entries.map(\.value), ["2 values", "2 values", "2 values", "2 values", "3 values"])
         XCTAssertEqual(model.value(at: 0), "0 to 2, 2 values, 1 of 5")
 
+        XCTAssertEqual(model.summary, "11 values")
+
         let empty = LivelineChartContent.histogram(values: [], style: LivelineHistogramStyle())
         let emptyModel = LivelineChartAccessibilityModel.make(
             content: empty,
@@ -227,6 +229,37 @@ final class LivelineAccessibilityTests: XCTestCase {
         )
         XCTAssertEqual(emptyModel.entryCount, 0)
         XCTAssertEqual(emptyModel.summary, configuration.emptyText)
+    }
+
+    /// `formatValue` describes the samples, so counts must not borrow its unit.
+    func testCountsAreNotGivenTheUnitOfTheSamples() {
+        let price: (Double) -> String = { "$\(Int($0))" }
+        let configuration = LivelineChartConfiguration(formatValue: price)
+        let values = (0..<11).map(Double.init)
+        let histogram = LivelineChartContent.histogram(values: values, style: LivelineHistogramStyle(binning: .count(5)))
+        let ecdf = LivelineChartContent.advanced(
+            .ecdf([LivelineDistributionSeries(id: "a", label: "Orders", values: values)], LivelineECDFStyle()))
+        let line = LivelineChartContent.line(data: [LivelinePoint(time: 0, value: 5)], value: 5)
+
+        func model(_ content: LivelineChartContent) -> LivelineChartAccessibilityModel {
+            .make(content: content, semantics: content.semantics(), configuration: configuration, hiddenSeries: [])
+        }
+        XCTAssertEqual(model(histogram).summary, "11 values")
+        XCTAssertEqual(model(ecdf).summary, "11 values")
+        XCTAssertTrue(model(line).summary.contains("$5"))
+        XCTAssertEqual(model(histogram).entries.first?.label, "$0 to $2")
+
+        XCTAssertEqual(histogram.semantics().sampleCountText, "11 values")
+        XCTAssertNil(line.semantics().sampleCountText)
+        XCTAssertEqual([0, 0.5, 1_200].map(histogram.semantics().axisFormatter(price)), ["0", "0.5", "1200"])
+        XCTAssertEqual(line.semantics().axisFormatter(price)(1_200), "$1200")
+
+        let audio = LivelineAudioGraphModel.make(
+            content: histogram, semantics: histogram.semantics(), configuration: configuration,
+            hiddenSeries: [], activeWindow: 60, title: "", summary: ""
+        )
+        XCTAssertEqual(audio.valueAxisTitle, "Count")
+        XCTAssertEqual(audio.valueDescription(3, formatValue: price), "3")
     }
 
     func testBulletAccessibilitySummarizesMeasureAgainstTargetAndBand() {

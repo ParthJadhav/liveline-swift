@@ -408,6 +408,8 @@ struct LivelineChartAccessibilityModel: Equatable {
         let summary: String
         if entryCount == 0 {
             summary = configuration.emptyText
+        } else if let sampleCountText = semantics.sampleCountText {
+            summary = sampleCountText
         } else {
             let format: String
             switch semantics.momentum {

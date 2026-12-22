@@ -106,11 +106,9 @@ enum LivelineAdvancedInteractionBuilder {
                     values, calendar: geometry.calendar),
                 calendar: geometry.calendar).values.sorted { $0.date < $1.date }
             return collapsed.compactMap { entry in
-                let date = geometry.calendar.startOfDay(for: entry.date)
-                guard
-                    let day = geometry.calendar.dateComponents([.day], from: geometry.firstDay, to: date).day,
-                    day >= 0, day < geometry.totalDays
-                else { return nil }
+                let day = LivelineAdvancedLayout.calendarDayOffset(
+                    from: geometry.firstDay, to: entry.date, calendar: geometry.calendar)
+                guard day >= 0, day < geometry.totalDays else { return nil }
                 let rect = geometry.rect(dayOffset: day)
                 return target(
                     time: entry.date.timeIntervalSince1970, value: entry.value,

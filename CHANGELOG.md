@@ -9,6 +9,12 @@
   height instead of a flat line at the bottom.
 - Grid lines and labels reach the top of tall charts and charts whose live value
   keeps climbing.
+- Histograms label their count axis in plain numbers and announce "11 values" to
+  VoiceOver, instead of giving counts the unit of the samples. ECDF charts
+  announce their sample count too.
+- Calendar heatmaps keep every day in time zones whose clocks change at midnight,
+  such as Cairo, Beirut, Santiago and Havana. A chart starting on that day drew
+  every later day empty.
 - Chart style values (`LivelineBarStyle`, `LivelineGaugeStyle`, and the other
   family styles), `LivelineBulletRange`, and `LivelineChartAppearance` are now
   `Sendable`, so Swift 6 apps can declare them as `static let` constants without
