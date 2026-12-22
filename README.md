@@ -4,7 +4,7 @@ A dependency-free SwiftUI chart library for live prices, telemetry and dashboard
 <!-- catalog:families -->49<!-- /catalog --> chart kinds with native SwiftUI Canvas on iOS, macOS, watchOS, tvOS and visionOS.
 Scrub a series, zoom into a time window, or explore the same data with VoiceOver and Audio Graph.
 
-[Choose a chart](Docs/AdvancedCharts.md) · [API](Docs/API.md) · [Examples](Docs/Examples.md) · [Agent guide](llms.txt) · [What’s new](Docs/ReleaseNotes-0.8.0.md)
+[Choose a chart](Docs/AdvancedCharts.md) · [API](Docs/API.md) · [Examples](Docs/Examples.md) · [Agent guide](llms.txt) · [What’s new](Docs/ReleaseNotes-0.9.0.md)
 
 ## Install with Swift Package Manager
 
@@ -13,7 +13,7 @@ In Xcode, use **File → Add Package Dependencies** with
 For a package manifest, add the dependency and reference the product in your target.
 
 ```swift
-.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.8.0")
+.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.9.0")
 // In your target's dependencies
 .product(name: "Liveline", package: "liveline-swift")
 ```
