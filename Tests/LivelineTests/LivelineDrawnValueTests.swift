@@ -18,6 +18,8 @@ final class LivelineDrawnValueTests: XCTestCase {
         frozenRightEdge: Double? = nil,
         now: Double,
         height: Double = 220,
+        lineMode: Bool = false,
+        hoverTime: Double? = nil,
         state: LivelineRenderState = .init()
     ) throws -> (drawn: Drawn, image: NSBitmapImageRep) {
         let drawn = Drawn()
@@ -25,11 +27,26 @@ final class LivelineDrawnValueTests: XCTestCase {
         var config = LivelineChartConfiguration(theme: .light, style: .standard)
         config.zoomAndPan = true
         config.badge = true
+        config.lineMode = lineMode
+        config.fadeEffects = true
         let view = Canvas { context, size in
+            var hoverLocation: CGPoint?
+            if let hoverTime {
+                // Settle the layout first, so the pointer lands on the time it means.
+                var measuring = context
+                LivelineRenderer.draw(context: &measuring, state: state, input: .init(
+                    content: content, semantics: content.semantics(activeWindow: 30), accent: .blue, configuration: config,
+                    motion: .init(isPaused: false, requiresTimeline: false, settlesImmediately: true),
+                    activeWindow: 30, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: nil,
+                    timestamp: now, size: size
+                ))
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+                hoverLocation = state.interactionSnapshot.map { CGPoint(x: $0.layout.x(for: hoverTime), y: size.height / 2) }
+            }
             LivelineRenderer.draw(context: &context, state: state, input: .init(
                 content: content, semantics: content.semantics(activeWindow: 30), accent: .blue, configuration: config,
                 motion: .init(isPaused: false, requiresTimeline: false, settlesImmediately: true),
-                activeWindow: 30, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: nil,
+                activeWindow: 30, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: hoverLocation,
                 timestamp: now, size: size
             ))
             drawn.layout = state.interactionSnapshot?.layout
@@ -74,6 +91,55 @@ final class LivelineDrawnValueTests: XCTestCase {
         let live = try draw(contents[0], now: 100)
         let tip = lineRows(live.image, live.drawn.layout, at: 99)
         XCTAssertLessThan(CGFloat(try XCTUnwrap(tip.min())), live.drawn.layout.y(for: 90))
+    }
+
+    @MainActor
+    func testPannedCandleLineReachesTheEdge() throws {
+        let candles = stride(from: 0.0, to: 100, by: 10).map {
+            LivelineCandle(time: $0, open: 10, high: 12, low: 8, close: 10)
+        }
+        let ticks = stride(from: 0.0, through: 100, by: 8).map { LivelinePoint(time: $0, value: 10) }
+        for lineData in [ticks, []] {
+            let content = LivelineChartContent.candle(
+                data: candles.map { .init(time: $0.time, value: $0.close) }, value: 100, candles: candles,
+                candleWidth: 10, liveCandle: nil, lineData: lineData, lineValue: lineData.isEmpty ? nil : 100
+            )
+            // The last tick in view is 56 and the last candle's middle is 55.
+            let (drawn, image) = try draw(content, frozenRightEdge: 63.5, now: 100, lineMode: true)
+            for time in [50.0, 57, 60, 62.5] {
+                let rows = lineRows(image, drawn.layout, at: time)
+                XCTAssertFalse(rows.isEmpty, "no line at t=\(time) with \(lineData.count) ticks")
+            }
+        }
+    }
+
+    @MainActor
+    func testScrubbingTheNewestSamplesOfAPannedChartKeepsTheGuide() throws {
+        let data = stride(from: 0.0, through: 100, by: 4).map { LivelinePoint(time: $0, value: 10) }
+        let candles = data.map { LivelineCandle(time: $0.time, open: 10, high: 12, low: 8, close: 10) }
+        let contents: [(content: LivelineChartContent, lineMode: Bool)] = [
+            (.line(data: data, value: 10), false),
+            (.bars(data: data, style: .init()), false),
+            (.candle(
+                data: data, value: 10, candles: candles, candleWidth: 4, liveCandle: nil, lineData: data, lineValue: 10
+            ), true),
+        ]
+        // The guide is the only thing drawn between the marks and the top of the plot.
+        func guideIsVisible(_ entry: (content: LivelineChartContent, lineMode: Bool), at time: Double, rightEdge: Double?) throws -> Bool {
+            let pixel = { (hover: Double?) throws -> NSColor in
+                let (drawn, image) = try self.draw(
+                    entry.content, frozenRightEdge: rightEdge, now: 100, lineMode: entry.lineMode, hoverTime: hover
+                )
+                let x = Int(drawn.layout.x(for: time)), y = Int(drawn.layout.padding.top) + 8
+                return try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+            }
+            return try abs(pixel(time).brightnessComponent - pixel(nil).brightnessComponent) > 0.03
+        }
+        for (index, entry) in contents.enumerated() {
+            XCTAssertTrue(try guideIsVisible(entry, at: 56, rightEdge: 58), "no guide on chart \(index)")
+        }
+        // At the live edge the guide still gives way to the live dot.
+        XCTAssertFalse(try guideIsVisible(contents[0], at: 100, rightEdge: nil))
     }
 
     @MainActor

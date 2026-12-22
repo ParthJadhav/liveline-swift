@@ -86,6 +86,8 @@ extension LivelineRenderer {
 
         let lineResult = candleLineData(
             candles: candlesToDraw,
+            nextCandle: candles.livelineFirst(after: rightEdge)
+                ?? smoothLive.flatMap { $0.time > rightEdge ? $0 : nil },
             lineData: lineData,
             lineValue: lineValue,
             lineDensityProgress: lineDensityProgress,
@@ -137,7 +139,8 @@ extension LivelineRenderer {
                 fadeEffects: config.fadeEffects,
                 colorBlend: colorBlend,
                 skipDashLine: !fullLineMode,
-                fillScale: lineModeProgress
+                fillScale: lineModeProgress,
+                next: lineResult.next
             )
         }
 
@@ -348,6 +351,7 @@ extension LivelineRenderer {
 
     static func candleLineData(
         candles: [LivelineCandle],
+        nextCandle: LivelineCandle?,
         lineData: [LivelinePoint],
         lineValue: Double?,
         lineDensityProgress: Double,
@@ -358,29 +362,33 @@ extension LivelineRenderer {
         candleWidth: TimeInterval,
         leftEdge: TimeInterval,
         rightEdge: TimeInterval
-    ) -> (points: [LivelinePoint], smoothValue: Double) {
+    ) -> (points: [LivelinePoint], next: LivelinePoint?, smoothValue: Double) {
+        func closePoint(_ candle: LivelineCandle) -> LivelinePoint {
+            LivelinePoint(time: candle.time + candleWidth / 2, value: candle.close)
+        }
+
         let shouldUseTickData = !lineData.isEmpty && (lineDensityProgress > 0.01 || lineModeProgress > 0.05)
         if shouldUseTickData {
-            let refs = candles.map {
-                LivelinePoint(time: $0.time + candleWidth / 2, value: $0.close)
-            }
+            let refs = candles.map(closePoint)
             let visibleTicks = lineData.livelineVisible(in: leftEdge...rightEdge)
-            let points = visibleTicks.map { point -> LivelinePoint in
+            func blended(_ point: LivelinePoint, over refs: [LivelinePoint]) -> LivelinePoint {
                 let close = LivelineMath.interpolateOrdered(points: refs, at: point.time) ?? point.value
                 return LivelinePoint(
                     time: point.time,
                     value: close + (point.value - close) * lineDensityProgress
                 )
             }
+            let points = visibleTicks.map { blended($0, over: refs) }
+            let next = lineData.livelineFirst(after: rightEdge).map {
+                blended($0, over: refs + [nextCandle].compactMap { $0 }.map(closePoint))
+            }
             let smoothTick = lineTickSmooth ?? lineValue ?? visibleTicks.last?.value ?? fallbackSmoothValue
             let smoothClose = lineSmoothClose ?? refs.last?.value ?? fallbackSmoothValue
-            return (points, smoothClose + (smoothTick - smoothClose) * lineDensityProgress)
+            return (points, next, smoothClose + (smoothTick - smoothClose) * lineDensityProgress)
         }
 
-        let points = candles.map {
-            LivelinePoint(time: $0.time + candleWidth / 2, value: $0.close)
-        }
-        return (points, lineSmoothClose ?? points.last?.value ?? fallbackSmoothValue)
+        let points = candles.map(closePoint)
+        return (points, nextCandle.map(closePoint), lineSmoothClose ?? points.last?.value ?? fallbackSmoothValue)
     }
 
     static func paddedLinePointsForReveal(

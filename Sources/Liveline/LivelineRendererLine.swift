@@ -426,12 +426,13 @@ extension LivelineRenderer {
         layout: LivelineLayout,
         palette: LivelinePalette,
         hover: LivelineHoverPoint,
-        livePoint: CGPoint,
+        livePoint: CGPoint?,
         config: LivelineChartConfiguration,
         alpha: Double
     ) {
         guard alpha > 0.01 else { return }
-        let distanceToLive = (livePoint.x - hover.x) * layout.forwardXDirection
+        // The guide gives way to the live dot. Without one in view it never fades.
+        let distanceToLive = livePoint.map { ($0.x - hover.x) * layout.forwardXDirection } ?? .infinity
         let fadeStart = min(80, layout.chartWidth * 0.3)
         let opacity: Double
         if !config.fadeEffects || distanceToLive >= fadeStart {

@@ -575,6 +575,7 @@ extension LivelineRenderer {
     static func drawContentOverlays(
         context: inout GraphicsContext,
         overlay: LivelineContentOverlay,
+        isPannedBack: Bool,
         layout: LivelineLayout,
         palette: LivelinePalette,
         prepared: LivelinePreparedChart,
@@ -594,7 +595,7 @@ extension LivelineRenderer {
                     layout: layout,
                     palette: palette,
                     hover: hover,
-                    livePoint: livePoint,
+                    livePoint: isPannedBack ? nil : livePoint,
                     config: configuration,
                     alpha: scrubAmount
                 )
@@ -609,7 +610,9 @@ extension LivelineRenderer {
                         layout: layout,
                         palette: palette,
                         hover: hover,
-                        livePoint: candle.linePoints.last ?? CGPoint(x: layout.rightX, y: layout.y(for: candle.smoothValue)),
+                        livePoint: isPannedBack
+                            ? nil
+                            : candle.linePoints.last ?? CGPoint(x: layout.rightX, y: layout.y(for: candle.smoothValue)),
                         config: configuration,
                         alpha: scrubAmount
                     )
@@ -640,6 +643,7 @@ extension LivelineRenderer {
                 palette: palette,
                 hover: hover,
                 points: prepared.primaryVisible,
+                fadesNearLast: !isPannedBack,
                 config: configuration,
                 alpha: scrubAmount
             )
