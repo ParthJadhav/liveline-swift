@@ -32,13 +32,14 @@ extension LivelineRenderer {
         let amplitude = layout.chartHeight * loadingAmplitudeRatio
         let phase = timestamp * loadingScrollSpeed
 
-        func morphY(_ rawY: CGFloat, x: CGFloat) -> CGFloat {
-            guard reveal < 1 else { return LivelineMath.clamp(rawY, layout.padding.top, layout.bottomY) }
+        func morphY(_ rawY: CGFloat, x: CGFloat, clamped: Bool = true) -> CGFloat {
+            let rawY = clamped ? LivelineMath.clamp(rawY, layout.padding.top, layout.bottomY) : rawY
+            guard reveal < 1 else { return rawY }
             let progress = LivelineMath.clamp((layout.mirrored(x) - layout.plotLeftX) / layout.chartWidth, 0, 1)
             let centerDistance = abs(progress - 0.5) * 2
             let localReveal = LivelineMath.clamp((CGFloat(reveal) - centerDistance * 0.4) / 0.6, 0, 1)
             let loading = LivelineMath.loadingY(progress: progress, centerY: centerY, amplitude: amplitude, phase: phase)
-            return loading + (LivelineMath.clamp(rawY, layout.padding.top, layout.bottomY) - loading) * localReveal
+            return loading + (rawY - loading) * localReveal
         }
 
         let showsLiveEdge = layout.showsLiveEdge(now: now)
@@ -58,10 +59,11 @@ extension LivelineRenderer {
         }
 
         // Panned into history, the line runs on toward the sample past the edge.
+        // Its value may be off the scale too; clamping it would bend the line in view.
         var pathPoints = screenPoints
         if !showsLiveEdge, let next {
             let x = layout.x(for: next.time)
-            pathPoints.append(CGPoint(x: x, y: morphY(layout.y(for: next.value), x: x)))
+            pathPoints.append(CGPoint(x: x, y: morphY(layout.y(for: next.value), x: x, clamped: false)))
         }
         guard pathPoints.count >= 2 else { return screenPoints }
 

@@ -94,6 +94,17 @@ final class LivelineDrawnValueTests: XCTestCase {
     }
 
     @MainActor
+    func testPannedLineHeadsForAnOffScaleSample() throws {
+        // Flat at 10, then 1,000 at t=60. The window ends at 58 and is scaled for 10.
+        let data = stride(from: 0.0, through: 100, by: 4).map { LivelinePoint(time: $0, value: $0 == 60 ? 1_000 : 10) }
+        let (drawn, image) = try draw(.line(data: data, value: 10), frozenRightEdge: 58, now: 100)
+        XCTAssertLessThan(drawn.layout.maxValue, 100)
+        // Halfway to that sample the line has long left the plot through the top.
+        XCTAssertFalse(lineRows(image, drawn.layout, at: 55).isEmpty)
+        XCTAssertTrue(lineRows(image, drawn.layout, at: 57.8).isEmpty, "the line bent back into the plot")
+    }
+
+    @MainActor
     func testPannedCandleLineReachesTheEdge() throws {
         let candles = stride(from: 0.0, to: 100, by: 10).map {
             LivelineCandle(time: $0, open: 10, high: 12, low: 8, close: 10)
