@@ -208,16 +208,58 @@ extension LivelineAdvancedLayout {
     /// of the cell beside it.
     static let calendarMaximumGapShare: CGFloat = 0.25
 
+    /// Reads a date in one time zone and returns the same civil day in another.
+    ///
+    /// Days are counted in GMT, where each lasts 24 hours. Locally, no hour is
+    /// safe to count from: Cairo and Santiago skip a midnight every year, and
+    /// Khartoum once skipped a noon. Returns nil for a day the destination never
+    /// had, like 30 December 2011 in Samoa.
+    private static func civilDay(of date: Date, from source: Calendar, to destination: Calendar) -> Date? {
+        let units: Set<Calendar.Component> = [.era, .year, .month, .day]
+        let day = source.dateComponents(units, from: date)
+        var noon = day
+        noon.hour = 12
+        guard let result = destination.date(from: noon) else { return nil }
+        let found = destination.dateComponents(units, from: result)
+        guard found.day == day.day, found.month == day.month else { return nil }
+        return result
+    }
+
+    private static func gmt(_ calendar: Calendar) -> Calendar {
+        var calendar = calendar
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
+        return calendar
+    }
+
+    /// The start of the civil day `offset` days after the one containing `date`,
+    /// or nil if the calendar's time zone skipped that day.
+    static func calendarDay(_ offset: Int, from date: Date, calendar: Calendar) -> Date? {
+        let gmt = gmt(calendar)
+        return civilDay(of: date, from: calendar, to: gmt)
+            .flatMap { gmt.date(byAdding: .day, value: offset, to: $0) }
+            .flatMap { civilDay(of: $0, from: gmt, to: calendar) }
+            .map(calendar.startOfDay(for:))
+    }
+
+    /// Civil days between the days containing two dates.
+    static func calendarDayOffset(from start: Date, to end: Date, calendar: Calendar) -> Int {
+        let gmt = gmt(calendar)
+        guard let start = civilDay(of: start, from: calendar, to: gmt),
+              let end = civilDay(of: end, from: calendar, to: gmt)
+        else { return 0 }
+        return gmt.dateComponents([.day], from: start, to: end).day ?? 0
+    }
+
     static func calendarValuesInSupportedSpan(
         _ values: [LivelineCalendarValue],
         calendar: Calendar
     ) -> [LivelineCalendarValue] {
         let sorted = values.sorted { $0.date < $1.date }
         guard let last = sorted.last else { return [] }
-        let lastDay = calendar.startOfDay(for: last.date)
         guard
-            let firstSupportedDay = calendar.date(
-                byAdding: .day, value: -(maximumCalendarDays - 1), to: lastDay)
+            let firstSupportedDay = calendarDay(
+                -(maximumCalendarDays - 1), from: last.date, calendar: calendar)
+                ?? calendarDay(-(maximumCalendarDays - 2), from: last.date, calendar: calendar)
         else { return Array(sorted.suffix(maximumCalendarDays)) }
         return sorted.filter { calendar.startOfDay(for: $0.date) >= firstSupportedDay }
     }
@@ -233,10 +275,9 @@ extension LivelineAdvancedLayout {
         let values = calendarValuesInSupportedSpan(values, calendar: calendar)
         guard let firstDate = values.first?.date, let lastDate = values.last?.date else { return nil }
         let firstDay = calendar.startOfDay(for: firstDate)
-        let lastDay = calendar.startOfDay(for: lastDate)
         let weekday = calendar.component(.weekday, from: firstDay)
         let leadingOffset = (weekday - calendar.firstWeekday + 7) % 7
-        let totalDays = (calendar.dateComponents([.day], from: firstDay, to: lastDay).day ?? 0) + 1
+        let totalDays = calendarDayOffset(from: firstDate, to: lastDate, calendar: calendar) + 1
         let weeks = max(Int(ceil(Double(totalDays + leadingOffset) / 7)), 1)
         let weekdayGutter = style.showsWeekdayLabels ? textScale.scaled(22) : 0
         let monthGutter = style.showsMonthLabels ? textScale.scaled(18) : 0

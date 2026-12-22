@@ -285,4 +285,110 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(flush.spacing, 0)
         XCTAssertEqual(flush.cell * 53, flush.body.width, accuracy: 0.000_1)
     }
+
+    #if os(macOS)
+    /// Some zones move their clocks at midnight, so one day a year starts at 01:00.
+    @MainActor
+    func testCalendarKeepsEveryDayWhenOneHasNoMidnight() throws {
+        for zone in ["Africa/Cairo", "Asia/Beirut", "America/Santiago", "America/Havana"] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            let newYear = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12)))
+            let noons = (0..<730).compactMap { calendar.date(byAdding: .day, value: $0, to: newYear) }
+            let short = try XCTUnwrap(
+                noons.firstIndex { calendar.component(.hour, from: calendar.startOfDay(for: $0)) != 0 }, zone)
+
+            // The day without a midnight comes first, in the middle, then last in a full year.
+            for days in [short..<(short + 21), (short - 10)..<(short + 11), short..<(short + 366)] {
+                let values = noons[days].enumerated().map { LivelineCalendarValue(date: $1, value: $0 == 3 ? 9 : 8) }
+                try assertEveryDayIsDrawn(values, calendar: calendar, zone: zone)
+            }
+            let yearEnding = noons.map { calendar.date(byAdding: .day, value: -365, to: $0)! }[short..<(short + 366)]
+            try assertEveryDayIsDrawn(
+                yearEnding.map { LivelineCalendarValue(date: $0, value: 8) }, calendar: calendar, zone: zone)
+        }
+    }
+
+    /// Khartoum moved its clocks from 12:00 to 13:00 on 15 January 2000, and the
+    /// Japanese calendar started a new era on 1 May 2019.
+    @MainActor
+    func testCalendarKeepsEveryDayAcrossASkippedNoonAndANewEra() throws {
+        let cases: [(Calendar.Identifier, String, DateComponents)] = [
+            (.gregorian, "Africa/Khartoum", DateComponents(year: 2000, month: 1, day: 15, hour: 9)),
+            (.gregorian, "Africa/Khartoum", DateComponents(year: 2000, month: 1, day: 5, hour: 9)),
+            (.japanese, "Asia/Tokyo", DateComponents(year: 2019, month: 4, day: 25, hour: 9)),
+            (.chinese, "Asia/Shanghai", DateComponents(year: 2025, month: 7, day: 1, hour: 9)),
+            (.hebrew, "Asia/Jerusalem", DateComponents(year: 2026, month: 2, day: 20, hour: 9)),
+        ]
+        for (identifier, zone, start) in cases {
+            var gregorian = Calendar(identifier: .gregorian)
+            gregorian.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            var calendar = Calendar(identifier: identifier)
+            calendar.timeZone = gregorian.timeZone
+            let values = try (0..<60).map { offset in
+                var day = start
+                day.day = try XCTUnwrap(start.day) + offset
+                return LivelineCalendarValue(date: try XCTUnwrap(gregorian.date(from: day)), value: 8)
+            }
+            try assertEveryDayIsDrawn(values, calendar: calendar, zone: "\(identifier) \(zone)")
+        }
+    }
+
+    /// Samoa crossed the date line by skipping 30 December 2011.
+    func testCalendarLeavesASkippedDayEmpty() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Pacific/Apia"))
+        func date(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 9)))
+        }
+        let start = try date(2011, 12, 28)
+        let days = (0...4).map { offset in
+            LivelineAdvancedLayout.calendarDay(offset, from: start, calendar: calendar)
+                .map { calendar.component(.day, from: $0) }
+        }
+        XCTAssertEqual(days, [28, 29, nil, 31, 1])
+        XCTAssertEqual(LivelineAdvancedLayout.calendarDayOffset(from: start, to: try date(2011, 12, 31), calendar: calendar), 3)
+
+        // A full year whose first day was skipped starts on the next one.
+        let values = try [date(2011, 12, 29), date(2011, 12, 31), date(2012, 12, 29)]
+            .map { LivelineCalendarValue(date: $0, value: 1) }
+        XCTAssertEqual(
+            LivelineAdvancedLayout.calendarValuesInSupportedSpan(values, calendar: calendar).map(\.date),
+            values.dropFirst().map(\.date))
+    }
+
+    @MainActor
+    private func assertEveryDayIsDrawn(
+        _ values: [LivelineCalendarValue], calendar: Calendar, zone: String
+    ) throws {
+        let size = CGSize(width: 700, height: 140)
+        let layout = LivelineLayout(
+            size: size, padding: .init(top: 12, right: 12, bottom: 12, left: 12),
+            minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1)
+        let palette = LivelinePalette.resolve(accent: .green, mode: .light, lineWidth: 2)
+        let style = LivelineCalendarHeatmapStyle(calendar: calendar)
+        let grid = try XCTUnwrap(
+            LivelineAdvancedLayout.calendar(values: values, style: style, layout: layout, textScale: .standard))
+        XCTAssertEqual(grid.totalDays, values.count, zone)
+        let targets = LivelineAdvancedInteractionBuilder.targets(
+            content: .calendarHeatmap(values, style), layout: layout, palette: palette, configuration: .init(),
+            targetLocation: nil, textScale: .standard)
+        XCTAssertEqual(targets.map(\.selection.hover.time), values.map { $0.date.timeIntervalSince1970 }, zone)
+
+        let renderer = ImageRenderer(content: Canvas { context, _ in
+            LivelineRenderer.drawCalendarHeatmap(
+                context: &context, values: values, style: style, layout: layout, palette: palette,
+                reveal: 1, textScale: .standard, drawMarks: true, drawLabels: false)
+        }.frame(width: size.width, height: size.height).background(Color.white))
+        renderer.scale = 1
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        for (day, target) in targets.enumerated() {
+            let rect = grid.rect(dayOffset: day)
+            guard case .rect(let region) = target.region else { return XCTFail("day \(day)") }
+            XCTAssertEqual(region, rect, "\(zone) day \(day)")
+            let color = try XCTUnwrap(image.colorAt(x: Int(rect.midX), y: Int(rect.midY))?.usingColorSpace(.deviceRGB))
+            XCTAssertGreaterThan(color.saturationComponent, 0.4, "\(zone) day \(day) of \(values.count) looks empty")
+        }
+    }
+    #endif
 }

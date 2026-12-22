@@ -37,9 +37,16 @@ struct LivelineAudioGraphModel: Equatable {
     var valueRange: ClosedRange<Double>
     var series: [LivelineAudioGraphSeries]
     var usesProbabilityAxis: Bool = false
+    var usesCountAxis: Bool = false
+
+    var valueAxisTitle: String {
+        if usesProbabilityAxis { return LivelineStrings.labelCumulativeProbability }
+        return usesCountAxis ? LivelineStrings.labelCount : LivelineStrings.labelValue
+    }
 
     func valueDescription(_ value: Double, formatValue: (Double) -> String) -> String {
-        usesProbabilityAxis ? value.formatted(.percent.precision(.fractionLength(1))) : formatValue(value)
+        if usesProbabilityAxis { return value.formatted(.percent.precision(.fractionLength(1))) }
+        return usesCountAxis ? LivelineChartSemantics.formatCount(value) : formatValue(value)
     }
 
     var isEmpty: Bool {
@@ -312,7 +319,8 @@ struct LivelineAudioGraphModel: Equatable {
             summary: summary,
             xAxis: xAxis,
             valueRange: explicitValueRange ?? valueRange(of: series),
-            series: series, usesProbabilityAxis: usesProbabilityAxis
+            series: series, usesProbabilityAxis: usesProbabilityAxis,
+            usesCountAxis: semantics.identity.kind == .histogram
         )
     }
 
@@ -360,7 +368,7 @@ extension LivelineAudioGraphModel {
             summary: summary,
             xAxis: makeXAxisDescriptor(formatTime: formatTime, formatValue: formatValue),
             yAxis: AXNumericDataAxisDescriptor(
-                title: usesProbabilityAxis ? LivelineStrings.labelCumulativeProbability : LivelineStrings.labelValue,
+                title: valueAxisTitle,
                 range: valueRange,
                 gridlinePositions: [],
                 valueDescriptionProvider: { valueDescription($0, formatValue: formatValue) }
