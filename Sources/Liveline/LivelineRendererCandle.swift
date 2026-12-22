@@ -191,6 +191,7 @@ extension LivelineRenderer {
 
         if drawDecorations,
            lineModeProgress > 0.5,
+           layout.showsLiveEdge(now: now),
            let lastPoint = linePoints.last,
            reveal > 0.3 {
             let lineFade = (lineModeProgress - 0.5) * 2

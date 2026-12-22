@@ -18,7 +18,8 @@ extension LivelineRenderer {
         fadeEffects: Bool,
         colorBlend: Double = 1,
         skipDashLine: Bool = false,
-        fillScale: Double = 1
+        fillScale: Double = 1,
+        next: LivelinePoint? = nil
     ) -> [CGPoint] {
         guard !points.isEmpty else { return [] }
 
@@ -40,9 +41,10 @@ extension LivelineRenderer {
             return loading + (LivelineMath.clamp(rawY, layout.padding.top, layout.bottomY) - loading) * localReveal
         }
 
+        let showsLiveEdge = layout.showsLiveEdge(now: now)
         var screenPoints = points.enumerated().map { index, point in
             let x = layout.x(for: point.time)
-            let value = index == points.count - 1 ? smoothValue : point.value
+            let value = index == points.count - 1 && showsLiveEdge ? smoothValue : point.value
             return CGPoint(x: x, y: morphY(layout.y(for: value), x: x))
         }
 
@@ -51,11 +53,19 @@ extension LivelineRenderer {
         // side of the plot that edge is on.
         let fullEdge = layout.isRTL ? layout.plotLeftX : layout.plotLeftX + layout.chartWidth
         let displayedTipX = reveal < 1 ? tipX + (fullEdge - tipX) * CGFloat(1 - reveal) : tipX
-        screenPoints.append(CGPoint(x: displayedTipX, y: morphY(layout.y(for: smoothValue), x: displayedTipX)))
+        if showsLiveEdge {
+            screenPoints.append(CGPoint(x: displayedTipX, y: morphY(layout.y(for: smoothValue), x: displayedTipX)))
+        }
 
-        guard screenPoints.count >= 2 else { return screenPoints }
+        // Panned into history, the line runs on toward the sample past the edge.
+        var pathPoints = screenPoints
+        if !showsLiveEdge, let next {
+            let x = layout.x(for: next.time)
+            pathPoints.append(CGPoint(x: x, y: morphY(layout.y(for: next.value), x: x)))
+        }
+        guard pathPoints.count >= 2 else { return screenPoints }
 
-        let linePath = LivelineMath.monotoneSplinePath(points: screenPoints)
+        let linePath = LivelineMath.monotoneSplinePath(points: pathPoints)
         let clipRect = CGRect(x: layout.plotLeftX - 1, y: layout.padding.top, width: layout.chartWidth + 2, height: layout.chartHeight)
 
         var clipped = context
@@ -67,8 +77,8 @@ extension LivelineRenderer {
 
         if showFill,
            fillAlpha > 0.01,
-           let firstPoint = screenPoints.first,
-           let lastPoint = screenPoints.last {
+           let firstPoint = pathPoints.first,
+           let lastPoint = pathPoints.last {
             var fillPath = linePath
             fillPath.addLine(to: CGPoint(x: lastPoint.x, y: layout.bottomY))
             fillPath.addLine(to: CGPoint(x: firstPoint.x, y: layout.bottomY))

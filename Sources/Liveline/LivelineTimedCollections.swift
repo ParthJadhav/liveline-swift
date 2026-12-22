@@ -36,6 +36,11 @@ extension Array where Element: LivelineTimedDatum {
         return Array(self[start..<end])
     }
 
+    func livelineFirst(after time: TimeInterval) -> Element? {
+        let index = upperBound(for: time)
+        return index < count ? self[index] : nil
+    }
+
     private func lowerBound(for time: TimeInterval) -> Int {
         var lower = 0
         var upper = count

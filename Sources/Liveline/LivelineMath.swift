@@ -510,7 +510,8 @@ struct LivelineLayout {
     }
 
     func y(for value: Double) -> CGFloat {
-        let range = max(0.001, maxValue - minValue)
+        let range = maxValue - minValue
+        guard range > 0 else { return bottomY }
         let y = bottomY - CGFloat((value - minValue) / range) * chartHeight
         if range.isFinite && y.isFinite { return y }
 

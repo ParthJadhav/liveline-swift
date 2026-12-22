@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Panning back in time keeps the live price out of the past: the line follows
+  its own samples to the edge, and the live dot, pulse and badge wait until the
+  live edge is in view again.
+- Values spanning less than 0.001, such as low-priced tokens, use the full plot
+  height instead of a flat line at the bottom.
+- Grid lines and labels reach the top of tall charts and charts whose live value
+  keeps climbing.
 - Chart style values (`LivelineBarStyle`, `LivelineGaugeStyle`, and the other
   family styles), `LivelineBulletRange`, and `LivelineChartAppearance` are now
   `Sendable`, so Swift 6 apps can declare them as `static let` constants without
