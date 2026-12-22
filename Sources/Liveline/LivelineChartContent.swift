@@ -148,6 +148,26 @@ struct LivelineChartSemantics {
     var sampleCount: Int = 0
 }
 
+extension LivelineChartSemantics {
+    /// A distribution has no current value to announce, and `formatValue`
+    /// belongs to its samples: "$1,200.00" for 1,200 orders would be wrong.
+    var sampleCountText: String? {
+        switch identity.kind {
+        case .histogram, .ecdf: return String(format: LivelineStrings.labelSampleCountFormat, sampleCount)
+        default: return nil
+        }
+    }
+
+    /// The value axis of a histogram counts samples; every other one measures them.
+    func axisFormatter(_ formatValue: @escaping (Double) -> String) -> (Double) -> String {
+        identity.kind == .histogram ? Self.formatCount : formatValue
+    }
+
+    static func formatCount(_ value: Double) -> String {
+        String(format: value == value.rounded() ? "%.0f" : "%g", value)
+    }
+}
+
 extension LivelineChartContent {
     func normalized() -> LivelineChartContent {
         switch self {
@@ -420,7 +440,8 @@ extension LivelineChartContent {
                 capabilities: .binned,
                 currentValue: Double(values.count),
                 momentumPoints: [],
-                latestTime: nil
+                latestTime: nil,
+                sampleCount: values.count
             )
 
         case let .bullet(style):

@@ -350,9 +350,10 @@ extension LivelineRenderer {
 
         var labelledMonths: Set<Int> = []
         for dayOffset in 0..<geometry.totalDays {
-            guard let date = calendar.date(byAdding: .day, value: dayOffset, to: geometry.firstDay) else {
-                continue
-            }
+            guard
+                let date = LivelineAdvancedLayout.calendarDay(
+                    dayOffset, from: geometry.firstDay, calendar: calendar)
+            else { continue }
             let rect = geometry.rect(dayOffset: dayOffset)
             let entry = valuesByDay[date]
             let ratio = max(entry?.value ?? 0, 0) / geometry.maximumValue

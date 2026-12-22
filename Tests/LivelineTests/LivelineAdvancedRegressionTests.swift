@@ -285,4 +285,62 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(flush.spacing, 0)
         XCTAssertEqual(flush.cell * 53, flush.body.width, accuracy: 0.000_1)
     }
+
+    #if os(macOS)
+    /// Some zones move their clocks at midnight, so one day a year starts at 01:00.
+    @MainActor
+    func testCalendarKeepsEveryDayWhenOneHasNoMidnight() throws {
+        for zone in ["Africa/Cairo", "Asia/Beirut", "America/Santiago", "America/Havana"] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            let newYear = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12)))
+            let noons = (0..<730).compactMap { calendar.date(byAdding: .day, value: $0, to: newYear) }
+            let short = try XCTUnwrap(
+                noons.firstIndex { calendar.component(.hour, from: calendar.startOfDay(for: $0)) != 0 }, zone)
+
+            // The day without a midnight comes first, in the middle, then last in a full year.
+            for days in [short..<(short + 21), (short - 10)..<(short + 11), short..<(short + 366)] {
+                let values = noons[days].enumerated().map { LivelineCalendarValue(date: $1, value: $0 == 3 ? 9 : 8) }
+                try assertEveryDayIsDrawn(values, calendar: calendar, zone: zone)
+            }
+            let yearEnding = noons.map { calendar.date(byAdding: .day, value: -365, to: $0)! }[short..<(short + 366)]
+            try assertEveryDayIsDrawn(
+                yearEnding.map { LivelineCalendarValue(date: $0, value: 8) }, calendar: calendar, zone: zone)
+        }
+    }
+
+    @MainActor
+    private func assertEveryDayIsDrawn(
+        _ values: [LivelineCalendarValue], calendar: Calendar, zone: String
+    ) throws {
+        let size = CGSize(width: 700, height: 140)
+        let layout = LivelineLayout(
+            size: size, padding: .init(top: 12, right: 12, bottom: 12, left: 12),
+            minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1)
+        let palette = LivelinePalette.resolve(accent: .green, mode: .light, lineWidth: 2)
+        let style = LivelineCalendarHeatmapStyle(calendar: calendar)
+        let grid = try XCTUnwrap(
+            LivelineAdvancedLayout.calendar(values: values, style: style, layout: layout, textScale: .standard))
+        XCTAssertEqual(grid.totalDays, values.count, zone)
+        let targets = LivelineAdvancedInteractionBuilder.targets(
+            content: .calendarHeatmap(values, style), layout: layout, palette: palette, configuration: .init(),
+            targetLocation: nil, textScale: .standard)
+        XCTAssertEqual(targets.map(\.selection.hover.time), values.map { $0.date.timeIntervalSince1970 }, zone)
+
+        let renderer = ImageRenderer(content: Canvas { context, _ in
+            LivelineRenderer.drawCalendarHeatmap(
+                context: &context, values: values, style: style, layout: layout, palette: palette,
+                reveal: 1, textScale: .standard, drawMarks: true, drawLabels: false)
+        }.frame(width: size.width, height: size.height).background(Color.white))
+        renderer.scale = 1
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        for (day, target) in targets.enumerated() {
+            let rect = grid.rect(dayOffset: day)
+            guard case .rect(let region) = target.region else { return XCTFail("day \(day)") }
+            XCTAssertEqual(region, rect, "\(zone) day \(day)")
+            let color = try XCTUnwrap(image.colorAt(x: Int(rect.midX), y: Int(rect.midY))?.usingColorSpace(.deviceRGB))
+            XCTAssertGreaterThan(color.saturationComponent, 0.4, "\(zone) day \(day) of \(values.count) looks empty")
+        }
+    }
+    #endif
 }

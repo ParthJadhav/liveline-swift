@@ -248,7 +248,7 @@ enum LivelineRenderer {
         }
 
         if config.grid, capabilities.usesCartesianGrid {
-            drawGrid(context: &layer, layout: layout, palette: palette, state: state, formatValue: config.formatValue, textScale: textScale, alpha: revealAmount(state.chartReveal, over: capabilities.axisReveal, fadeEffects: config.fadeEffects), fadeEffects: config.fadeEffects, deltaTime: dt)
+            drawGrid(context: &layer, layout: layout, palette: palette, state: state, formatValue: input.semantics.axisFormatter(config.formatValue), textScale: textScale, alpha: revealAmount(state.chartReveal, over: capabilities.axisReveal, fadeEffects: config.fadeEffects), fadeEffects: config.fadeEffects, deltaTime: dt)
         }
 
         // Bands sit between the grid and the marks: a backdrop for the data

@@ -208,16 +208,35 @@ extension LivelineAdvancedLayout {
     /// of the cell beside it.
     static let calendarMaximumGapShare: CGFloat = 0.25
 
+    /// Noon exists on every civil day. Midnight doesn't: Cairo, Beirut,
+    /// Santiago and Havana start one day a year at 01:00, so counting days from
+    /// midnight comes up an hour short or lands an hour past the next one.
+    private static func noon(of date: Date, calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+    }
+
+    /// The start of the civil day `offset` days after the one containing `date`.
+    static func calendarDay(_ offset: Int, from date: Date, calendar: Calendar) -> Date? {
+        calendar.date(byAdding: .day, value: offset, to: noon(of: date, calendar: calendar))
+            .map(calendar.startOfDay(for:))
+    }
+
+    /// Civil days between the days containing two dates.
+    static func calendarDayOffset(from start: Date, to end: Date, calendar: Calendar) -> Int {
+        calendar.dateComponents(
+            [.day], from: noon(of: start, calendar: calendar), to: noon(of: end, calendar: calendar)
+        ).day ?? 0
+    }
+
     static func calendarValuesInSupportedSpan(
         _ values: [LivelineCalendarValue],
         calendar: Calendar
     ) -> [LivelineCalendarValue] {
         let sorted = values.sorted { $0.date < $1.date }
         guard let last = sorted.last else { return [] }
-        let lastDay = calendar.startOfDay(for: last.date)
         guard
-            let firstSupportedDay = calendar.date(
-                byAdding: .day, value: -(maximumCalendarDays - 1), to: lastDay)
+            let firstSupportedDay = calendarDay(
+                -(maximumCalendarDays - 1), from: last.date, calendar: calendar)
         else { return Array(sorted.suffix(maximumCalendarDays)) }
         return sorted.filter { calendar.startOfDay(for: $0.date) >= firstSupportedDay }
     }
@@ -233,10 +252,9 @@ extension LivelineAdvancedLayout {
         let values = calendarValuesInSupportedSpan(values, calendar: calendar)
         guard let firstDate = values.first?.date, let lastDate = values.last?.date else { return nil }
         let firstDay = calendar.startOfDay(for: firstDate)
-        let lastDay = calendar.startOfDay(for: lastDate)
         let weekday = calendar.component(.weekday, from: firstDay)
         let leadingOffset = (weekday - calendar.firstWeekday + 7) % 7
-        let totalDays = (calendar.dateComponents([.day], from: firstDay, to: lastDay).day ?? 0) + 1
+        let totalDays = calendarDayOffset(from: firstDate, to: lastDate, calendar: calendar) + 1
         let weeks = max(Int(ceil(Double(totalDays + leadingOffset) / 7)), 1)
         let weekdayGutter = style.showsWeekdayLabels ? textScale.scaled(22) : 0
         let monthGutter = style.showsMonthLabels ? textScale.scaled(18) : 0
