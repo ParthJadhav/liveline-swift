@@ -68,7 +68,8 @@ extension LivelineRenderer {
         let reveal = input.reveal
 
         switch input.content {
-        case .line:
+        case let .line(data, _):
+            let showsLiveEdge = layout.showsLiveEdge(now: input.anchor)
             let momentum = resolvedMomentum(config: config, points: input.prepared.primaryVisible)
             let points = drawLine(
                 context: &context,
@@ -82,11 +83,12 @@ extension LivelineRenderer {
                 scrubAmount: input.scrubAmount,
                 reveal: reveal,
                 timestamp: input.animationTimestamp,
-                fadeEffects: config.fadeEffects
+                fadeEffects: config.fadeEffects,
+                next: data.livelineFirst(after: layout.rightEdge)
             )
             var decorationConfig = config
             if !drawText { decorationConfig.badge = false }
-            if drawDecorations {
+            if drawDecorations, showsLiveEdge {
                 drawLineDecorations(
                     context: &context,
                     state: state,
@@ -105,7 +107,7 @@ extension LivelineRenderer {
             }
             let livePoint = points.last
             return LivelineContentOverlay(crosshair: .line(livePoint: livePoint)) { context in
-                guard config.badge, let livePoint else { return }
+                guard config.badge, showsLiveEdge, let livePoint else { return }
                 drawBadge(
                     context: &context, state: state,
                     layout: layout,
@@ -548,7 +550,7 @@ extension LivelineRenderer {
                     context: &context, layout: layout,
                     endpoints: endpoints,
                     alpha: reveal,
-                    showPulse: config.pulse && reveal > 0.6 && !state.isPaused,
+                    showPulse: config.pulse && reveal > 0.6 && !state.isPaused && layout.showsLiveEdge(now: input.anchor),
                     timestamp: input.animationTimestamp,
                     legendSide: config.seriesLegendSide.resolved(isRTL: layout.isRTL),
                     textScale: input.textScale,
@@ -573,6 +575,7 @@ extension LivelineRenderer {
     static func drawContentOverlays(
         context: inout GraphicsContext,
         overlay: LivelineContentOverlay,
+        isPannedBack: Bool,
         layout: LivelineLayout,
         palette: LivelinePalette,
         prepared: LivelinePreparedChart,
@@ -592,7 +595,7 @@ extension LivelineRenderer {
                     layout: layout,
                     palette: palette,
                     hover: hover,
-                    livePoint: livePoint,
+                    livePoint: isPannedBack ? nil : livePoint,
                     config: configuration,
                     alpha: scrubAmount
                 )
@@ -607,7 +610,9 @@ extension LivelineRenderer {
                         layout: layout,
                         palette: palette,
                         hover: hover,
-                        livePoint: candle.linePoints.last ?? CGPoint(x: layout.rightX, y: layout.y(for: candle.smoothValue)),
+                        livePoint: isPannedBack
+                            ? nil
+                            : candle.linePoints.last ?? CGPoint(x: layout.rightX, y: layout.y(for: candle.smoothValue)),
                         config: configuration,
                         alpha: scrubAmount
                     )
@@ -638,6 +643,7 @@ extension LivelineRenderer {
                 palette: palette,
                 hover: hover,
                 points: prepared.primaryVisible,
+                fadesNearLast: !isPannedBack,
                 config: configuration,
                 alpha: scrubAmount
             )

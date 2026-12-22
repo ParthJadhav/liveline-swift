@@ -18,7 +18,8 @@ extension LivelineRenderer {
         fadeEffects: Bool,
         colorBlend: Double = 1,
         skipDashLine: Bool = false,
-        fillScale: Double = 1
+        fillScale: Double = 1,
+        next: LivelinePoint? = nil
     ) -> [CGPoint] {
         guard !points.isEmpty else { return [] }
 
@@ -31,18 +32,20 @@ extension LivelineRenderer {
         let amplitude = layout.chartHeight * loadingAmplitudeRatio
         let phase = timestamp * loadingScrollSpeed
 
-        func morphY(_ rawY: CGFloat, x: CGFloat) -> CGFloat {
-            guard reveal < 1 else { return LivelineMath.clamp(rawY, layout.padding.top, layout.bottomY) }
+        func morphY(_ rawY: CGFloat, x: CGFloat, clamped: Bool = true) -> CGFloat {
+            let rawY = clamped ? LivelineMath.clamp(rawY, layout.padding.top, layout.bottomY) : rawY
+            guard reveal < 1 else { return rawY }
             let progress = LivelineMath.clamp((layout.mirrored(x) - layout.plotLeftX) / layout.chartWidth, 0, 1)
             let centerDistance = abs(progress - 0.5) * 2
             let localReveal = LivelineMath.clamp((CGFloat(reveal) - centerDistance * 0.4) / 0.6, 0, 1)
             let loading = LivelineMath.loadingY(progress: progress, centerY: centerY, amplitude: amplitude, phase: phase)
-            return loading + (LivelineMath.clamp(rawY, layout.padding.top, layout.bottomY) - loading) * localReveal
+            return loading + (rawY - loading) * localReveal
         }
 
+        let showsLiveEdge = layout.showsLiveEdge(now: now)
         var screenPoints = points.enumerated().map { index, point in
             let x = layout.x(for: point.time)
-            let value = index == points.count - 1 ? smoothValue : point.value
+            let value = index == points.count - 1 && showsLiveEdge ? smoothValue : point.value
             return CGPoint(x: x, y: morphY(layout.y(for: value), x: x))
         }
 
@@ -51,11 +54,20 @@ extension LivelineRenderer {
         // side of the plot that edge is on.
         let fullEdge = layout.isRTL ? layout.plotLeftX : layout.plotLeftX + layout.chartWidth
         let displayedTipX = reveal < 1 ? tipX + (fullEdge - tipX) * CGFloat(1 - reveal) : tipX
-        screenPoints.append(CGPoint(x: displayedTipX, y: morphY(layout.y(for: smoothValue), x: displayedTipX)))
+        if showsLiveEdge {
+            screenPoints.append(CGPoint(x: displayedTipX, y: morphY(layout.y(for: smoothValue), x: displayedTipX)))
+        }
 
-        guard screenPoints.count >= 2 else { return screenPoints }
+        // Panned into history, the line runs on toward the sample past the edge.
+        // Its value may be off the scale too; clamping it would bend the line in view.
+        var pathPoints = screenPoints
+        if !showsLiveEdge, let next {
+            let x = layout.x(for: next.time)
+            pathPoints.append(CGPoint(x: x, y: morphY(layout.y(for: next.value), x: x, clamped: false)))
+        }
+        guard pathPoints.count >= 2 else { return screenPoints }
 
-        let linePath = LivelineMath.monotoneSplinePath(points: screenPoints)
+        let linePath = LivelineMath.monotoneSplinePath(points: pathPoints)
         let clipRect = CGRect(x: layout.plotLeftX - 1, y: layout.padding.top, width: layout.chartWidth + 2, height: layout.chartHeight)
 
         var clipped = context
@@ -67,8 +79,8 @@ extension LivelineRenderer {
 
         if showFill,
            fillAlpha > 0.01,
-           let firstPoint = screenPoints.first,
-           let lastPoint = screenPoints.last {
+           let firstPoint = pathPoints.first,
+           let lastPoint = pathPoints.last {
             var fillPath = linePath
             fillPath.addLine(to: CGPoint(x: lastPoint.x, y: layout.bottomY))
             fillPath.addLine(to: CGPoint(x: firstPoint.x, y: layout.bottomY))
@@ -416,12 +428,13 @@ extension LivelineRenderer {
         layout: LivelineLayout,
         palette: LivelinePalette,
         hover: LivelineHoverPoint,
-        livePoint: CGPoint,
+        livePoint: CGPoint?,
         config: LivelineChartConfiguration,
         alpha: Double
     ) {
         guard alpha > 0.01 else { return }
-        let distanceToLive = (livePoint.x - hover.x) * layout.forwardXDirection
+        // The guide gives way to the live dot. Without one in view it never fades.
+        let distanceToLive = livePoint.map { ($0.x - hover.x) * layout.forwardXDirection } ?? .infinity
         let fadeStart = min(80, layout.chartWidth * 0.3)
         let opacity: Double
         if !config.fadeEffects || distanceToLive >= fadeStart {

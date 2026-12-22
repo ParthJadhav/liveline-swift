@@ -470,6 +470,7 @@ extension LivelineRenderer {
         palette: LivelinePalette,
         hover: LivelineHoverPoint?,
         points: [LivelinePoint],
+        fadesNearLast: Bool,
         config: LivelineChartConfiguration,
         alpha: Double
     ) {
@@ -479,7 +480,7 @@ extension LivelineRenderer {
             layout: layout,
             palette: palette,
             hover: hover,
-            livePoint: CGPoint(x: layout.x(for: last.time), y: layout.y(for: last.value)),
+            livePoint: fadesNearLast ? CGPoint(x: layout.x(for: last.time), y: layout.y(for: last.value)) : nil,
             config: config,
             alpha: alpha
         )

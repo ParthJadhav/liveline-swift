@@ -305,7 +305,9 @@ extension LivelineRenderer {
         // Decimal units give a shared tick the same animation key after a zoom.
         let scale = pow(10.0, max(0, 2 - floor(log10(step))))
         let units = (step * scale).rounded()
-        return (0..<32).lazy.map { index -> Double in
+        // Cover the whole range: a live chart keeps its step while values climb.
+        let count = Int(min(max((maximum - minimum) / step, 0), 1_000)) + 2
+        return (0..<count).lazy.map { index -> Double in
             let tick = (first + Double(index)) * units
             return abs(tick) < 0x1p53 ? tick / scale : (first + Double(index)) * step
         }.prefix { $0.isFinite && $0 <= maximum + step * 0.5 }

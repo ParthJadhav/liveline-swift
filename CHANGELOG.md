@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Panning back in time keeps the live price out of the past: the line follows
+  its own samples to the edge, and the live dot, pulse and badge wait until the
+  live edge is in view again. Scrubbing keeps its guide up to that edge.
+- Values spanning less than 0.001, such as low-priced tokens, use the full plot
+  height instead of a flat line at the bottom.
+- Grid lines and labels reach the top of tall charts and charts whose live value
+  keeps climbing.
 - Histograms label their count axis in plain numbers and announce "11 values" to
   VoiceOver, instead of giving counts the unit of the samples. ECDF charts
   announce their sample count too.

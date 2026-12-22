@@ -379,6 +379,7 @@ enum LivelineRenderer {
         drawContentOverlays(
             context: &layer,
             overlay: contentOverlay,
+            isPannedBack: capabilities.usesTimeAxis && !layout.showsLiveEdge(now: compositorInput.anchor),
             layout: layout,
             palette: palette,
             prepared: renderData,

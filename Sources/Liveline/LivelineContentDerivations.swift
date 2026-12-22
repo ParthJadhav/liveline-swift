@@ -25,6 +25,12 @@ extension LivelineLayout {
         leftEdge...rightEdge
     }
 
+    /// Whether the plot reaches the live value. Panned into history it does not,
+    /// and the live price, dot and badge belong to a moment that is off screen.
+    func showsLiveEdge(now: TimeInterval) -> Bool {
+        now <= rightEdge
+    }
+
     var sampleRange: ClosedRange<TimeInterval> {
         LivelineRenderer.sampleRange(leftEdge: leftEdge, rightEdge: rightEdge)
     }

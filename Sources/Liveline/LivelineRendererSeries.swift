@@ -42,7 +42,8 @@ extension LivelineRenderer {
                 scrubAmount: hover == nil ? 0 : 1,
                 reveal: alpha,
                 timestamp: timestamp,
-                fadeEffects: config.fadeEffects
+                fadeEffects: config.fadeEffects,
+                next: entry.data.livelineFirst(after: layout.rightEdge)
             )
 
             if let last = points.last {
