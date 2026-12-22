@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-22
+
 - Panning back in time keeps the live price out of the past: the line follows
   its own samples to the edge, and the live dot, pulse and badge wait until the
   live edge is in view again. Scrubbing keeps its guide up to that edge.
@@ -29,6 +31,10 @@
   shrinks to at most a third of each cell when the span is narrow, so a 320 pt
   wide year draws 3.8 pt days instead of 2.1 pt. Roomy layouts, short spans and
   a zero gap render as before.
+- Gauges ease between readings with the same motion as the other charts, and
+  respect Reduce Motion.
+- Small decimal grid steps are kept. `formatting.timeAxisTimeZone` lines time ticks up
+  with a local clock; leaving it unset keeps UTC boundaries.
 
 ## 0.8.0 - 2026-12-17
 

@@ -75,7 +75,7 @@ Run `scripts/verify-release-ready.sh` immediately before tagging. Do not tag or
 publish from a commit that fails the check.
 
 ```bash
-VERSION=0.8.0
+VERSION=0.9.0
 git tag "$VERSION"
 git push origin "$VERSION"
 ```
@@ -89,7 +89,7 @@ git show --stat --oneline "$VERSION"
 Then depend on:
 
 ```swift
-.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.8.0")
+.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.9.0")
 ```
 
 ## GitHub Release

@@ -4,7 +4,7 @@
 
 ## Integrate
 
-Add `.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.8.0")` and `.product(name: "Liveline", package: "liveline-swift")` in the target. Import SwiftUI and Liveline.
+Add `.package(url: "https://github.com/ParthJadhav/liveline-swift.git", from: "0.9.0")` and `.product(name: "Liveline", package: "liveline-swift")` in the target. Import SwiftUI and Liveline.
 
 - For [LivelinePoint], use `LivelineChart(data: points).frame(height: 220)`. Time is Unix seconds. Use `data:value:` for a separate live quote.
 - For records with Date and Double properties, use `LivelineChart(readings, date: \.date, value: \.latency)`.
