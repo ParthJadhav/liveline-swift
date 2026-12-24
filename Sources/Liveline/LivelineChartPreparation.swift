@@ -9,10 +9,10 @@ struct LivelinePreparedChart {
     let rangeOverride: ClosedRange<Double>?
     let primaryValue: Double
     let hasData: Bool
-    /// Min and max of `rangePoints` and the edge values, scanned once when the
-    /// chart is prepared so each frame's value-range computation skips the
-    /// O(visible) pass. Empty range points leave the infinities, which the range
-    /// computation already treats as "no data".
+    /// Min and max of `rangePoints`, the lone samples and the edge values,
+    /// scanned once when the chart is prepared so each frame's value-range
+    /// computation skips the O(visible) pass. Empty range points leave the
+    /// infinities, which the range computation already treats as "no data".
     let rangePointsMinimum: Double
     let rangePointsMaximum: Double
     /// Time bounds are cached alongside the value bounds so a chart prepared
@@ -27,6 +27,7 @@ struct LivelinePreparedChart {
         primaryVisible: [LivelinePoint],
         hoverPoints: [LivelinePoint]? = nil,
         rangePoints: [LivelinePoint],
+        loneSamples: [LivelinePoint] = [],
         edgeValues: [LivelinePoint] = [],
         rangeOverride: ClosedRange<Double>?,
         primaryValue: Double
@@ -35,7 +36,7 @@ struct LivelinePreparedChart {
         var maximum = -Double.infinity
         var earliestTime = Double.infinity
         var latestTime = -Double.infinity
-        for point in rangePoints {
+        for point in [rangePoints, loneSamples].joined() {
             minimum = Swift.min(minimum, point.value)
             maximum = Swift.max(maximum, point.value)
             earliestTime = Swift.min(earliestTime, point.time)
@@ -51,7 +52,7 @@ struct LivelinePreparedChart {
         self.rangePoints = rangePoints
         self.rangeOverride = rangeOverride
         self.primaryValue = primaryValue
-        self.hasData = !rangePoints.isEmpty || !edgeValues.isEmpty
+        self.hasData = !rangePoints.isEmpty || !loneSamples.isEmpty || !edgeValues.isEmpty
         self.rangePointsMinimum = minimum
         self.rangePointsMaximum = maximum
         self.rangePointsEarliestTime = earliestTime
@@ -59,8 +60,8 @@ struct LivelinePreparedChart {
     }
 
     func rangePointsFit(leftEdge: TimeInterval, rightEdge: TimeInterval) -> Bool {
-        rangePoints.isEmpty
-            || (rangePointsEarliestTime >= leftEdge - 2 && rangePointsLatestTime <= rightEdge)
+        // Without points the bounds are infinite, and any window fits.
+        rangePointsEarliestTime >= leftEdge - 2 && rangePointsLatestTime <= rightEdge
     }
 }
 
@@ -569,7 +570,9 @@ enum LivelineChartPreparer {
             return LivelinePreparedChart(
                 primaryVisible: primaryVisible,
                 hoverPoints: (lines.first { $0.series.id == firstSeries?.id } ?? lines.first)?.line,
-                rangePoints: visiblePoints.isEmpty && edges.isEmpty ? fallback : visiblePoints,
+                rangePoints: lines.isEmpty ? fallback : visiblePoints,
+                // A series' only sample in view is drawn too, so a cached chart must notice it leaving.
+                loneSamples: lines.filter { !$0.hasVisibleSlice }.flatMap(\.points),
                 edgeValues: edges,
                 rangeOverride: lower.isFinite && upper.isFinite ? lower...upper : nil,
                 primaryValue: firstSeries?.value ?? 0

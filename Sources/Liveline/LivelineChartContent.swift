@@ -613,7 +613,7 @@ enum LivelineSeriesSelector {
         let sampleRange = LivelineRenderer.sampleRange(leftEdge: leftEdge, rightEdge: rightEdge)
         return series.compactMap { entry in
             let points = entry.data.livelineVisible(in: sampleRange)
-            guard points.count >= 2 || entry.livelineCrosses(leftEdge, includesLiveValue: includesLiveValue) else { return nil }
+            guard points.count >= 2 || entry.livelineCrosses(leftEdge...rightEdge, includesLiveValue: includesLiveValue) else { return nil }
             let isReadFromPoints = points.count >= 2 && entry.data.livelineCarriedIn(over: leftEdge) == nil
             return LivelineDrawnSeries(
                 series: entry,

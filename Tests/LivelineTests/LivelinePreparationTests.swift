@@ -1147,6 +1147,25 @@ final class LivelinePreparationTests: XCTestCase {
         )
     }
 
+    func testAxisFitsASeriesWhoseFirstSampleIsTheOnlyOneInView() {
+        let content = LivelineChartContent.series([LivelineSeries(id: "a", data: drop, value: 10, color: .blue)])
+        for leftEdge in [0.0, -20] {
+            assertEqual(fitted(content, leftEdge, 40), range(of: 1_000), "from \(leftEdge)")
+        }
+        // Nothing is drawn before the first sample, even when the cached chart reaches a little past the edge.
+        let flat = stride(from: -195.0, through: 195, by: 10).map { LivelinePoint(time: $0, value: 50) }
+        let mixed = LivelineChartContent.series([
+            LivelineSeries(id: "frequent", data: flat, value: 50, color: .red),
+            LivelineSeries(id: "a", data: drop, value: 10, color: .blue),
+        ])
+        let state = LivelineRenderState()
+        assertEqual(fitted(mixed, -100.005, -0.005, state: state), range(of: 50))
+        assertEqual(
+            fitted(mixed, -99.995, 0.005, state: state),
+            range(of: 50).lowerBound...range(of: 1_000).upperBound
+        )
+    }
+
     func testTheAxisOfFrequentSamplesFitsTheSamplesAlone() {
         // Two samples sit just before the edge, falling fast enough to overshoot if the line were extended.
         let data = [100.0, 60, 50, 52, 51].enumerated().map { LivelinePoint(time: 98.5 + Double($0.offset), value: $0.element) }

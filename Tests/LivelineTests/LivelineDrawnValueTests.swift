@@ -541,6 +541,19 @@ final class LivelineDrawnValueTests: XCTestCase {
     }
 
     @MainActor
+    func testASeriesWhoseFirstSampleIsTheOnlyOneInViewIsDrawn() throws {
+        // Panned back to where both series begin; the sparse one's next sample is past the right edge.
+        let everySecond = (0...3_000).map { LivelinePoint(time: Double($0), value: Double($0 % 6)) }
+        let content = LivelineChartContent.series([
+            LivelineSeries(id: "every second", data: everySecond, value: 0, color: .red),
+            LivelineSeries(id: "sparse", data: sparse, value: 300, color: .blue),
+        ])
+        for isRTL in [false, true] {
+            try assertDrawn(("series", content), at: [4, 15, 26], rightEdge: 30, window: 30, isRTL: isRTL)
+        }
+    }
+
+    @MainActor
     func testASeriesHasNoEndpointDotOutsideThePlot() throws {
         // The only sample within reach, at 600, is a second before the plot.
         let content = LivelineChartContent.series([LivelineSeries(id: "a", data: sparse, value: 300, color: .blue)])

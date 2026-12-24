@@ -39,11 +39,11 @@ extension Array where Element == LivelinePoint {
 }
 
 extension LivelineSeries {
-    /// Whether the line comes in from before `leftEdge` and has a later sample,
-    /// or the live value, to run on to.
-    func livelineCrosses(_ leftEdge: TimeInterval, includesLiveValue: Bool) -> Bool {
+    /// Whether the line shows in `range`, even with only one sample there or
+    /// none: it runs from its first sample to its last, or on to the live value.
+    func livelineCrosses(_ range: ClosedRange<TimeInterval>, includesLiveValue: Bool) -> Bool {
         guard livelineIsRenderable, let first = data.first, let last = data.last else { return false }
-        return first.time < leftEdge && (last.time >= leftEdge || includesLiveValue)
+        return first.time <= range.upperBound && (last.time >= range.lowerBound || includesLiveValue)
     }
 }
 

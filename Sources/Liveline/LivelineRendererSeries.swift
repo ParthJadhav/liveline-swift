@@ -29,7 +29,7 @@ extension LivelineRenderer {
             layer.opacity *= entryAlpha * alpha
             let visible = entry.data.livelineVisible(in: layout.sampleRange)
             guard visible.count >= 2
-                || entry.livelineCrosses(layout.leftEdge, includesLiveValue: layout.showsLiveEdge(now: now))
+                || entry.livelineCrosses(layout.visibleRange, includesLiveValue: layout.showsLiveEdge(now: now))
             else { continue }
 
             let points = drawLine(
