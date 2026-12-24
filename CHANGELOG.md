@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Histograms of nearly constant samples with a spike no longer crash the app.
+
 ## 0.9.0 - 2026-12-22
 
 - Panning back in time keeps the live price out of the past: the line follows
