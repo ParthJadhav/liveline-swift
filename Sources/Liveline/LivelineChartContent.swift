@@ -578,6 +578,18 @@ struct LivelineVisibleSeries {
     var points: [LivelinePoint]
 }
 
+struct LivelineDrawnSeries {
+    var series: LivelineSeries
+    /// The samples in the window.
+    var points: [LivelinePoint]
+    /// The samples its value is read between, which can lie outside it.
+    var line: [LivelinePoint]
+
+    /// Whether `visibleSlices` has it too. Only those series can be the primary
+    /// one or get a tooltip row; the others are just drawn.
+    var hasVisibleSlice: Bool { points.count >= 2 }
+}
+
 enum LivelineSeriesSelector {
     static func visibleSlices(
         series: [LivelineSeries],
@@ -587,6 +599,29 @@ enum LivelineSeriesSelector {
             let points = entry.data.livelineVisible(in: visibleRange)
             guard points.count >= 2 else { return nil }
             return LivelineVisibleSeries(series: entry, points: points)
+        }
+    }
+
+    /// Every series with a line in the window: the visible slices, plus the
+    /// series that only cross it on the way between samples further apart.
+    static func drawnLines(
+        series: [LivelineSeries],
+        leftEdge: TimeInterval,
+        rightEdge: TimeInterval,
+        includesLiveValue: Bool
+    ) -> [LivelineDrawnSeries] {
+        let sampleRange = LivelineRenderer.sampleRange(leftEdge: leftEdge, rightEdge: rightEdge)
+        return series.compactMap { entry in
+            let points = entry.data.livelineVisible(in: sampleRange)
+            guard points.count >= 2 || entry.livelineCrosses(leftEdge...rightEdge, includesLiveValue: includesLiveValue) else { return nil }
+            let isReadFromPoints = points.count >= 2 && entry.data.livelineCarriedIn(over: leftEdge) == nil
+            return LivelineDrawnSeries(
+                series: entry,
+                points: points,
+                line: isReadFromPoints
+                    ? points
+                    : entry.data.livelineLine(across: leftEdge...rightEdge, liveValue: includesLiveValue ? entry.value : nil)
+            )
         }
     }
 }

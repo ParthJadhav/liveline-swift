@@ -63,8 +63,13 @@ extension LivelineChartContent {
         case let .scatter(data, value, _):
             return .init(kind: .scatter, shapes: [data.livelineShape(lastValue: data.last?.value ?? 0)], variants: [value])
 
-        case let .steps(data, value, _):
-            return .init(kind: .steps, shapes: [data.livelineShape(lastValue: data.last?.value ?? 0)], variants: [value])
+        case let .steps(data, value, style):
+            return .init(
+                kind: .steps,
+                shapes: [data.livelineShape(lastValue: data.last?.value ?? 0)],
+                identifiers: [style.position.rawValue],
+                variants: [value]
+            )
 
         case let .lollipops(data, style):
             return .init(kind: .lollipops, shapes: [data.livelineShape(lastValue: data.last?.value ?? 0)], variants: [style.resolvedBaseline])

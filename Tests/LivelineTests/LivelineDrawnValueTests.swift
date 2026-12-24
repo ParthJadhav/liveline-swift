@@ -24,6 +24,8 @@ final class LivelineDrawnValueTests: XCTestCase {
         window: Double = 30,
         settles: Bool = true,
         paused: Bool = false,
+        fadeEffects: Bool = true,
+        isRTL: Bool = false,
         state: LivelineRenderState = .init()
     ) throws -> (drawn: Drawn, image: NSBitmapImageRep) {
         let drawn = Drawn()
@@ -32,7 +34,7 @@ final class LivelineDrawnValueTests: XCTestCase {
         config.zoomAndPan = true
         config.badge = true
         config.lineMode = lineMode
-        config.fadeEffects = true
+        config.fadeEffects = fadeEffects
         config.referenceLine = referenceValue.map { LivelineReferenceLine(value: $0) }
         let motion = LivelineMotionPolicy(
             isPaused: paused, requiresTimeline: !settles && !paused, settlesImmediately: settles && !paused
@@ -46,7 +48,7 @@ final class LivelineDrawnValueTests: XCTestCase {
                     content: content, semantics: content.semantics(activeWindow: window), accent: .blue, configuration: config,
                     motion: motion,
                     activeWindow: window, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: nil,
-                    timestamp: now, size: size
+                    timestamp: now, size: size, isRTL: isRTL
                 ))
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
                 hoverLocation = state.interactionSnapshot.map { CGPoint(x: $0.layout.x(for: hoverTime), y: size.height / 2) }
@@ -55,7 +57,7 @@ final class LivelineDrawnValueTests: XCTestCase {
                 content: content, semantics: content.semantics(activeWindow: window), accent: .blue, configuration: config,
                 motion: motion,
                 activeWindow: window, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: hoverLocation,
-                timestamp: now, size: size
+                timestamp: now, size: size, isRTL: isRTL
             ))
             drawn.layout = state.interactionSnapshot?.layout
             drawn.grid = state.gridLabelAlphas.keys.sorted()
@@ -463,6 +465,237 @@ final class LivelineDrawnValueTests: XCTestCase {
                 )
             }
         }
+    }
+
+    /// Every chart that connects its samples, each reaching `value(time)` at the top of its marks.
+    private func connected(_ data: [LivelinePoint], value: Double) -> [(name: String, content: LivelineChartContent)] {
+        let steps = LivelineStepPosition.allCases.map { position in
+            ("steps \(position)", LivelineChartContent.steps(data: data, value: value, style: .init(position: position)))
+        }
+        return [
+            ("line", .line(data: data, value: value)),
+            ("series", .series([LivelineSeries(id: "a", data: data, value: value, color: .blue)])),
+            ("range", .range(data: data.map { .init(time: $0.time, lower: $0.value - 1, upper: $0.value) }, style: .init())),
+            ("stacked areas", .stackedAreas(
+                data: data.map { .init(time: $0.time, values: [$0.value / 2, $0.value / 2]) },
+                style: .init(colors: [.blue], boundaryLineWidth: 2)
+            )),
+        ] + steps
+    }
+
+    /// What one of those charts shows between samples 60 s apart whose value is a tenth of their time.
+    private func shownValue(_ name: String, at time: Double) -> Double {
+        let before = (time / 60).rounded(.down) * 60
+        switch name {
+        case "steps leading": return (before + 60) / 10
+        case "steps center": return (time - before < 30 ? before : before + 60) / 10
+        case "steps trailing": return before / 10
+        default: return time / 10
+        }
+    }
+
+    @MainActor
+    private func assertDrawn(
+        _ entry: (name: String, content: LivelineChartContent), at times: [Double], rightEdge: Double, window: Double,
+        isRTL: Bool, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        // The past edge fades out by default, which would hide the pixels read here.
+        let (drawn, image) = try draw(
+            entry.content, frozenRightEdge: rightEdge, now: 3_000, window: window, fadeEffects: false, isRTL: isRTL
+        )
+        for time in times {
+            let expected = drawn.layout.y(for: shownValue(entry.name, at: time))
+            let distance = lineRows(image, drawn.layout, at: time).map { abs(CGFloat($0) + 0.5 - expected) }.min()
+            XCTAssertLessThan(distance ?? .infinity, 3, "\(entry.name) at t=\(time), RTL \(isRTL)", file: file, line: line)
+            XCTAssertGreaterThan(expected, drawn.layout.padding.top, "\(entry.name) left the plot", file: file, line: line)
+            XCTAssertLessThan(expected, drawn.layout.bottomY, "\(entry.name) left the plot", file: file, line: line)
+        }
+    }
+
+    /// One sample a minute, rising by 6 a time.
+    private var sparse: [LivelinePoint] {
+        stride(from: 0.0, through: 3_000, by: 60).map { LivelinePoint(time: $0, value: $0 / 10) }
+    }
+
+    @MainActor
+    func testSparseSamplesAreDrawnFromTheLeftEdge() throws {
+        for entry in connected(sparse, value: 300) {
+            for isRTL in [false, true] {
+                // The plot opens at 605, five seconds after a sample and 55 before the next.
+                try assertDrawn(entry, at: [610, 625, 655, 700], rightEdge: 1_205, window: 600, isRTL: isRTL)
+                // Only the sample at 660 is in view.
+                try assertDrawn(entry, at: [618, 634, 655], rightEdge: 675, window: 60, isRTL: isRTL)
+            }
+        }
+    }
+
+    @MainActor
+    func testAPlotBetweenTwoSamplesIsCrossed() throws {
+        for entry in connected(sparse, value: 300) {
+            for isRTL in [false, true] {
+                try assertDrawn(entry, at: [612, 625, 634, 648], rightEdge: 650, window: 40, isRTL: isRTL)
+                // The sample at 600 is still within the 2 s a line always reads back.
+                try assertDrawn(entry, at: [603, 625, 638], rightEdge: 641, window: 40, isRTL: isRTL)
+            }
+        }
+    }
+
+    @MainActor
+    func testASeriesWhoseFirstSampleIsTheOnlyOneInViewIsDrawn() throws {
+        // Panned back to where both series begin; the sparse one's next sample is past the right edge.
+        let everySecond = (0...3_000).map { LivelinePoint(time: Double($0), value: Double($0 % 6)) }
+        let content = LivelineChartContent.series([
+            LivelineSeries(id: "every second", data: everySecond, value: 0, color: .red),
+            LivelineSeries(id: "sparse", data: sparse, value: 300, color: .blue),
+        ])
+        for isRTL in [false, true] {
+            try assertDrawn(("series", content), at: [4, 15, 26], rightEdge: 30, window: 30, isRTL: isRTL)
+        }
+    }
+
+    @MainActor
+    func testASeriesHasNoEndpointDotOutsideThePlot() throws {
+        // The only sample within reach, at 600, is a second before the plot.
+        let content = LivelineChartContent.series([LivelineSeries(id: "a", data: sparse, value: 300, color: .blue)])
+        for isRTL in [false, true] {
+            let (drawn, image) = try draw(
+                content, frozenRightEdge: 641, now: 3_000, window: 40, fadeEffects: false, isRTL: isRTL
+            )
+            XCTAssertTrue(lineRows(image, drawn.layout, at: 600).isEmpty, "RTL \(isRTL)")
+        }
+    }
+
+    @MainActor
+    func testALineHoldsTheLiveValueAcrossAWindowWithoutSamples() throws {
+        let data = [LivelinePoint(time: 0, value: 10), LivelinePoint(time: 10, value: 10)]
+        for content in [
+            .line(data: data, value: 12), .series([LivelineSeries(id: "a", data: data, value: 12, color: .blue)]),
+        ] as [LivelineChartContent] {
+            let (drawn, image) = try draw(content, now: 50, fadeEffects: false)
+            XCTAssertGreaterThan(drawn.layout.leftEdge, 12)
+            for time in [drawn.layout.leftEdge + 1, 35, 48] {
+                let distance = lineRows(image, drawn.layout, at: time).map { abs(CGFloat($0) + 0.5 - drawn.layout.y(for: 12)) }.min()
+                XCTAssertLessThan(distance ?? .infinity, 3, "t=\(time)")
+            }
+        }
+    }
+
+    @MainActor
+    func testNothingIsDrawnPastTheLastSampleOfAPannedChart() throws {
+        // Every sample is older than the window, and the live edge is out of view.
+        let data = stride(from: 0.0, through: 600, by: 60).map { LivelinePoint(time: $0, value: $0 / 10) }
+        for (name, content) in connected(data, value: 60) {
+            let (drawn, image) = try draw(content, frozenRightEdge: 680, now: 700, window: 60, fadeEffects: false)
+            for time in [622.0, 650, 678] {
+                XCTAssertTrue(lineRows(image, drawn.layout, at: time).isEmpty, "\(name) at t=\(time)")
+            }
+        }
+    }
+
+    /// What `onHover` reports and the tooltip selects with the pointer at `time`.
+    @MainActor
+    private func hover(
+        _ content: LivelineChartContent, at time: Double, rightEdge: Double, window: Double, isRTL: Bool = false
+    ) throws -> (point: LivelineHoverPoint?, tooltip: LivelineTooltipSelection?, layout: LivelineLayout) {
+        let state = LivelineRenderState()
+        _ = try draw(content, frozenRightEdge: rightEdge, now: 3_000, hoverTime: time, window: window, isRTL: isRTL, state: state)
+        let snapshot = try XCTUnwrap(state.interactionSnapshot)
+        let location = CGPoint(x: snapshot.layout.x(for: time), y: 100)
+        return (
+            LivelineHoverResolver.resolve(location: location, snapshot: snapshot),
+            LivelineHoverResolver.resolveSelection(location: location, snapshot: snapshot),
+            snapshot.layout
+        )
+    }
+
+    @MainActor
+    func testHoverFollowsTheStretchCarriedInFromBeforeThePlot() throws {
+        for (name, content) in connected(sparse, value: 300) {
+            let opening = try hover(content, at: 612, rightEdge: 1_205, window: 600)
+            XCTAssertEqual(opening.tooltip?.hover.time, 660, "\(name): the tooltip left the samples in view")
+            let crossing = try hover(content, at: 630, rightEdge: 650, window: 40)
+            XCTAssertNotEqual(crossing.tooltip?.hover.time, 600, name)
+            guard ["line", "series", "range"].contains(name) else {
+                XCTAssertNil(crossing.point, "\(name) has no sample in view to select")
+                continue
+            }
+            // A range reports its middle, half a unit below the top.
+            let offset = name == "range" ? 0.5 : 0
+            XCTAssertEqual(try XCTUnwrap(opening.point).value, 61.2 - offset, accuracy: 0.05, name)
+            XCTAssertEqual(try XCTUnwrap(crossing.point).value, 63 - offset, accuracy: 0.05, name)
+        }
+
+        // A tooltip on a frequent series reads a sparse one off its line, not off its next sample.
+        let frequent = stride(from: 0.0, through: 3_000, by: 10).map { LivelinePoint(time: $0, value: 100) }
+        let mixed = LivelineChartContent.series([
+            LivelineSeries(id: "frequent", data: frequent, value: 100, color: .red),
+            LivelineSeries(id: "sparse", data: sparse, value: 300, color: .blue),
+        ])
+        let rows = try XCTUnwrap(hover(mixed, at: 630, rightEdge: 1_205, window: 600).tooltip).rows
+        XCTAssertEqual(rows.map(\.label), ["frequent", "sparse"])
+        XCTAssertEqual(rows.last?.value, LivelineChartConfiguration().formatValue(63))
+    }
+
+    @MainActor
+    func testHoverNeverSelectsASampleJustBeforeThePlot() throws {
+        for isRTL in [false, true] {
+            for (name, content) in connected(sparse, value: 300) {
+                // The plot opens at 601, a second after a sample and 59 before the next.
+                let only = try hover(content, at: 603, rightEdge: 641, window: 40, isRTL: isRTL)
+                XCTAssertTrue(only.tooltip?.rows.isEmpty ?? true, "\(name) has no sample in view to select, RTL \(isRTL)")
+                if ["line", "series", "range"].contains(name) {
+                    let value = name == "range" ? 59.8 : 60.3
+                    for point in [only.point, only.tooltip?.hover] {
+                        XCTAssertEqual(try XCTUnwrap(point).time, 603, accuracy: 0.01, name)
+                        XCTAssertEqual(try XCTUnwrap(point).value, value, accuracy: 0.01, name)
+                    }
+                } else {
+                    XCTAssertNil(only.point, name)
+                    XCTAssertNil(only.tooltip, name)
+                }
+                // With one in view, that is the sample to select, however far the pointer is from it.
+                let next = try hover(content, at: 603, rightEdge: 671, window: 70, isRTL: isRTL)
+                XCTAssertEqual(next.tooltip?.hover.time, 660, "\(name), RTL \(isRTL)")
+            }
+
+            // Every 5 s, as the plot scrolls from one sample to the next.
+            let data = stride(from: 0.0, through: 300, by: 5).map { LivelinePoint(time: $0, value: $0 / 10) }
+            for (name, content) in connected(data, value: 30) {
+                for rightEdge in stride(from: 130.0, to: 135, by: 0.5) {
+                    let (point, tooltip, layout) = try hover(content, at: rightEdge - 29.9, rightEdge: rightEdge, window: 30, isRTL: isRTL)
+                    let selected = try XCTUnwrap(tooltip)
+                    XCTAssertFalse(selected.rows.isEmpty, name)
+                    for x in [selected.anchor.x, selected.hover.x, try XCTUnwrap(point).x] {
+                        XCTAssertGreaterThanOrEqual(x, layout.plotLeftX - 0.01, "\(name) up to \(rightEdge), RTL \(isRTL)")
+                        XCTAssertLessThanOrEqual(x, layout.rightX + 0.01, "\(name) up to \(rightEdge), RTL \(isRTL)")
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testATooltipSelectsFromTheFirstSeriesWithASampleInThePlot() throws {
+        // The first series has two samples just before the plot opens at 601, and none in it.
+        let paused = [599.5, 600.5, 900].map { LivelinePoint(time: $0, value: 5) }
+        let frequent = stride(from: 0.0, through: 3_000, by: 10).map { LivelinePoint(time: $0, value: 100) }
+        let content = LivelineChartContent.series([
+            LivelineSeries(id: "paused", data: paused, value: 5, color: .red),
+            LivelineSeries(id: "frequent", data: frequent, value: 100, color: .blue),
+        ])
+        let tooltip = try XCTUnwrap(hover(content, at: 603, rightEdge: 641, window: 40).tooltip)
+        XCTAssertEqual(tooltip.hover.time, 610)
+        XCTAssertEqual(tooltip.rows.map(\.label), ["paused", "frequent"])
+    }
+
+    @MainActor
+    func testTheGuideFollowsALineAcrossAWindowWithoutSamples() throws {
+        let content = LivelineChartContent.line(data: sparse, value: 300)
+        let hovered = try draw(content, frozenRightEdge: 650, now: 3_000, hoverTime: 640, window: 40)
+        let idle = try draw(content, frozenRightEdge: 650, now: 3_000, window: 40)
+        let x = Int(idle.drawn.layout.x(for: 640)), y = Int(idle.drawn.layout.padding.top) + 8
+        let brightness = try [hovered, idle].map { try XCTUnwrap($0.image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)).brightnessComponent }
+        XCTAssertGreaterThan(abs(brightness[0] - brightness[1]), 0.03)
     }
 }
 #endif

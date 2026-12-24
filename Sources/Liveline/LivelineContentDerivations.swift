@@ -5,9 +5,9 @@ import Foundation
 // so those readers cannot disagree about what the chart shows.
 
 extension LivelineRenderer {
-    /// How far before the left edge samples are still read. The sample just
-    /// off-screen lets a line or step enter the plot from the edge instead of
-    /// starting at the first fully visible sample.
+    /// How far before the left edge samples still count as in the window. A
+    /// line whose samples are further apart is carried in by the last one
+    /// before the edge, which is drawn but never counted.
     static let sampleLookbehind: TimeInterval = 2
 
     /// Samples kept for range and hover when nothing falls inside the window,
@@ -16,6 +16,47 @@ extension LivelineRenderer {
 
     static func sampleRange(leftEdge: TimeInterval, rightEdge: TimeInterval) -> ClosedRange<TimeInterval> {
         (leftEdge - sampleLookbehind)...rightEdge
+    }
+}
+
+extension Array where Element == LivelinePoint {
+    /// The sample that carries a line in over `leftEdge`, unless the samples
+    /// read just before the edge already do.
+    func livelineCarriedIn(over leftEdge: TimeInterval) -> LivelinePoint? {
+        livelineLast(before: leftEdge).flatMap {
+            $0.time < leftEdge - LivelineRenderer.sampleLookbehind ? $0 : nil
+        }
+    }
+
+    /// The samples to interpolate a line's value from anywhere in `range`. Past
+    /// the newest sample the line holds the live value, when there is one.
+    func livelineLine(across range: ClosedRange<TimeInterval>, liveValue: Double?) -> [LivelinePoint] {
+        if let liveValue, let last, last.time < range.lowerBound {
+            return [LivelinePoint(time: range.lowerBound, value: liveValue)]
+        }
+        return livelineConnected(across: range)
+    }
+
+    /// The samples `drawLine` curves a line through, live value included.
+    func livelineCurve(across range: ClosedRange<TimeInterval>, liveValue: Double?) -> [LivelinePoint] {
+        let sampleRange = LivelineRenderer.sampleRange(leftEdge: range.lowerBound, rightEdge: range.upperBound)
+        var curve = (livelineCarriedIn(over: range.lowerBound).map { [$0] } ?? []) + livelineVisible(in: sampleRange)
+        if let liveValue, let newest = curve.indices.last {
+            curve[newest].value = liveValue
+            curve.append(LivelinePoint(time: range.upperBound, value: liveValue))
+        } else if let next = livelineFirst(after: range.upperBound) {
+            curve.append(next)
+        }
+        return curve
+    }
+}
+
+extension LivelineSeries {
+    /// Whether the line shows in `range`, even with only one sample there or
+    /// none: it runs from its first sample to its last, or on to the live value.
+    func livelineCrosses(_ range: ClosedRange<TimeInterval>, includesLiveValue: Bool) -> Bool {
+        guard livelineIsRenderable, let first = data.first, let last = data.last else { return false }
+        return first.time <= range.upperBound && (last.time >= range.lowerBound || includesLiveValue)
     }
 }
 

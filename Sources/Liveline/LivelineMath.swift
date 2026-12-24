@@ -316,13 +316,39 @@ enum LivelineMath {
             return
         }
 
+        let tangents = monotoneTangents(points: points)
+        for index in 0..<(points.count - 1) {
+            let width = points[index + 1].x - points[index].x
+            path.addCurve(
+                to: points[index + 1],
+                control1: CGPoint(x: points[index].x + width / 3, y: points[index].y + tangents[index] * width / 3),
+                control2: CGPoint(x: points[index + 1].x - width / 3, y: points[index + 1].y - tangents[index + 1] * width / 3)
+            )
+        }
+    }
+
+    /// The height at `x` of the path above, in its stretch from the point at `index` to the next.
+    static func monotoneSplineY(points: [CGPoint], from index: Int, at x: CGFloat) -> CGFloat {
+        let tangents = monotoneTangents(points: points)
+        let start = points[index], end = points[index + 1]
+        let width = end.x - start.x
+        let t = (x - start.x) / width
+        // Heights over the start, so a flat stretch comes out exactly flat. Off by
+        // a rounding error, it would lose the margin a flat axis gets.
+        let rise = end.y - start.y
+        let control1 = tangents[index] * width / 3
+        let control2 = rise - tangents[index + 1] * width / 3
+        let s = 1 - t
+        return start.y + 3 * s * s * t * control1 + 3 * s * t * t * control2 + t * t * t * rise
+    }
+
+    private static func monotoneTangents(points: [CGPoint]) -> [CGFloat] {
         let count = points.count
         var delta = Array(repeating: CGFloat.zero, count: count - 1)
-        var h = Array(repeating: CGFloat.zero, count: count - 1)
 
         for index in 0..<(count - 1) {
-            h[index] = points[index + 1].x - points[index].x
-            delta[index] = h[index] == 0 ? 0 : (points[index + 1].y - points[index].y) / h[index]
+            let h = points[index + 1].x - points[index].x
+            delta[index] = h == 0 ? 0 : (points[index + 1].y - points[index].y) / h
         }
 
         var tangents = Array(repeating: CGFloat.zero, count: count)
@@ -351,14 +377,7 @@ enum LivelineMath {
             }
         }
 
-        for index in 0..<(count - 1) {
-            let width = h[index]
-            path.addCurve(
-                to: points[index + 1],
-                control1: CGPoint(x: points[index].x + width / 3, y: points[index].y + tangents[index] * width / 3),
-                control2: CGPoint(x: points[index + 1].x - width / 3, y: points[index + 1].y - tangents[index + 1] * width / 3)
-            )
-        }
+        return tangents
     }
 
     static func loadingY(progress: CGFloat, centerY: CGFloat, amplitude: CGFloat, phase: Double) -> CGFloat {

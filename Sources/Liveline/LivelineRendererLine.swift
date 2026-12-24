@@ -20,9 +20,10 @@ extension LivelineRenderer {
         colorBlend: Double = 1,
         skipDashLine: Bool = false,
         fillScale: Double = 1,
+        previous: LivelinePoint? = nil,
         next: LivelinePoint? = nil
     ) -> [CGPoint] {
-        guard !points.isEmpty else { return [] }
+        guard !points.isEmpty || previous != nil else { return [] }
 
         // Dense feeds carry far more samples than the plot has columns. Thin
         // them to what the stroke can resolve; the callers that need every
@@ -65,6 +66,13 @@ extension LivelineRenderer {
         if !showsLiveEdge, let next {
             let x = layout.x(for: next.time)
             pathPoints.append(CGPoint(x: x, y: morphY(layout.y(for: next.value), x: x, clamped: false)))
+        }
+        // The last sample before the plot carries the line in the same way.
+        if let previous {
+            let x = layout.x(for: previous.time)
+            // The newest sample is drawn at the live value, in view or not.
+            let value = points.isEmpty && showsLiveEdge ? smoothValue : previous.value
+            pathPoints.insert(CGPoint(x: x, y: morphY(layout.y(for: value), x: x, clamped: false)), at: 0)
         }
         guard pathPoints.count >= 2 else { return screenPoints }
 
