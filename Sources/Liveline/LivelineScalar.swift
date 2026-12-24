@@ -115,9 +115,8 @@ extension BinaryFloatingPoint {
         return Swift.min(Swift.max(self, minimum), Self(10_000))
     }
 
-    func livelinePositive(atLeast minimum: Self, fallback: Self) -> Self {
-        guard isFinite, self > 0 else { return fallback }
-        return Swift.min(Swift.max(self, minimum), Self(10_000))
+    func livelinePositive(fallback: Self) -> Self {
+        isFinite && self > 0 ? self : fallback
     }
 
     func livelineClamped(_ lower: Self, _ upper: Self, fallback: Self) -> Self {

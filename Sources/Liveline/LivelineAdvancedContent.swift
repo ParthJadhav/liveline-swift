@@ -534,11 +534,13 @@ extension LivelineAdvancedChartContent {
                 includeReference: configuration.referenceLine?.value
             )
 
-        case .pointAndFigure(let series, _):
+        case .pointAndFigure(let series, let style):
             return untimedPrepared(
                 values: series.columns.flatMap { [$0.low, $0.high] },
                 primaryValue: series.points.last?.value ?? 0,
-                includeReference: configuration.referenceLine?.value
+                includeReference: configuration.referenceLine?.value,
+                // A one-box column has no height of its own; keep a tiny box visible.
+                flatPadding: min(0.5, 5 * style.resolvedBoxSize)
             )
         }
     }
@@ -546,11 +548,12 @@ extension LivelineAdvancedChartContent {
     private func untimedPrepared(
         values: [Double],
         primaryValue: Double,
-        includeReference: Double? = nil
+        includeReference: Double? = nil,
+        flatPadding: Double = 0.5
     ) -> LivelinePreparedChart {
         var finite = values.filter(\.isFinite)
         if let includeReference, includeReference.isFinite { finite.append(includeReference) }
-        let range = resolvedRange(finite)
+        let range = resolvedRange(finite, flatPadding: flatPadding)
         return LivelinePreparedChart(
             primaryVisible: [],
             rangePoints: finite.enumerated().map {
@@ -579,17 +582,16 @@ extension LivelineAdvancedChartContent {
         )
     }
 
-    private func resolvedRange(_ values: [Double]) -> ClosedRange<Double>? {
+    private func resolvedRange(_ values: [Double], flatPadding: Double = 0.5) -> ClosedRange<Double>? {
         guard let lower = values.min(), let upper = values.max() else { return nil }
         let padding: Double
         if lower == upper {
-            padding = max(abs(lower) * 0.05, 0.5)
+            padding = max(abs(lower) * 0.05, flatPadding)
         } else {
             // Scale first when opposite signs could overflow the full span.
-            let inset = lower < 0 && upper > 0
+            padding = lower < 0 && upper > 0
                 ? upper * 0.06 - lower * 0.06
                 : (upper - lower) * 0.06
-            padding = max(inset, 0.000_001)
         }
         let limit = Double.greatestFiniteMagnitude
         return max(-limit, lower - padding)...min(limit, upper + padding)

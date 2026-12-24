@@ -153,7 +153,8 @@ struct LivelinePointFigureLayout {
     /// also prevents tiny public box sizes from turning one column into millions
     /// of paths on the render thread.
     func symbolIndices(for column: LivelinePointFigureColumn) -> [Int] {
-        let capacity = max(min(Int(body.height / max(box, 1)), 2_048), 1)
+        // Symbols sit one box apart, so n of them need only n - 1 boxes of height.
+        let capacity = min(Int(body.height / max(box, 1)) + 1, 2_048)
         guard column.boxCount > capacity else { return Array(0..<column.boxCount) }
         guard capacity > 1 else { return [0] }
         // Double(Int.max - 1) rounds up past Int.max. Divide the integer
@@ -179,6 +180,8 @@ extension LivelineAdvancedLayout {
         let plot = LivelineRenderer.advancedPlotRect(layout)
         let body = plot
         let slot = body.width / CGFloat(max(columns.count, 1))
+        let valueDomain = layout.minValue...max(layout.maxValue, layout.minValue)
+        let span = max(valueDomain.upperBound - valueDomain.lowerBound, .leastNonzeroMagnitude)
         return LivelinePointFigureLayout(
             columns: columns,
             plot: plot,
@@ -187,12 +190,11 @@ extension LivelineAdvancedLayout {
             box: max(
                 min(
                     slot - min(style.resolvedColumnSpacing, slot * 0.9),
-                    body.height * CGFloat(style.resolvedBoxSize)
-                        / CGFloat(max(layout.maxValue - layout.minValue, 0.000_001))
+                    body.height * CGFloat(style.resolvedBoxSize / span)
                 ),
                 0.1
             ),
-            valueDomain: layout.minValue...max(layout.maxValue, layout.minValue + 0.000_001),
+            valueDomain: valueDomain,
             isRTL: layout.isRTL
         )
     }

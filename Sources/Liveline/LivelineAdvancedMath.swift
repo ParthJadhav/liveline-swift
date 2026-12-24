@@ -33,7 +33,8 @@ struct LivelinePointFigureColumn: Equatable {
     var boxSize: Double
 
     var boxCount: Int {
-        let raw = ((high - low) / boxSize).rounded(.down)
+        // Columns span whole boxes, so any fraction here is decimal error.
+        let raw = ((high - low) / boxSize).rounded()
         guard raw.isFinite, raw < Double(Int.max - 1) else { return Int.max }
         return max(Int(raw) + 1, 1)
     }
@@ -214,7 +215,7 @@ enum LivelineAdvancedMath {
     static func renkoBricks(points: [LivelinePoint], brickSize: Double) -> [LivelineRenkoBrick] {
         let points = LivelineInputNormalizer.points(points)
         guard let first = points.first else { return [] }
-        let size = brickSize.livelinePositive(atLeast: 0.000_001, fallback: 1)
+        let size = brickSize.livelinePositive(fallback: 1)
         var anchor = gridFloor(first.value, size: size, anchor: first.value) * size
         var result: [LivelineRenkoBrick] = []
         result.reserveCapacity(points.count)
@@ -302,7 +303,7 @@ enum LivelineAdvancedMath {
     ) -> [LivelinePointFigureColumn] {
         let points = LivelineInputNormalizer.points(points)
         guard points.count >= 2, let first = points.first else { return [] }
-        let size = boxSize.livelinePositive(atLeast: 0.000_001, fallback: 1)
+        let size = boxSize.livelinePositive(fallback: 1)
         let reversal = max(reversalBoxes, 1)
         var anchor = (first.value / size).rounded() * size
         guard anchor.isFinite else { return [] }
