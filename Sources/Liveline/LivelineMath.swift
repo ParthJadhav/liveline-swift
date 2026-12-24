@@ -163,6 +163,7 @@ enum LivelineMath {
     static func computeRange(
         points: [LivelinePoint],
         currentValue: Double,
+        includesCurrentValue: Bool = true,
         referenceValue: Double?,
         exaggerate: Bool
     ) -> ClosedRange<Double> {
@@ -178,6 +179,7 @@ enum LivelineMath {
             pointsMinimum: pointsMinimum,
             pointsMaximum: pointsMaximum,
             currentValue: currentValue,
+            includesCurrentValue: includesCurrentValue,
             referenceValue: referenceValue,
             exaggerate: exaggerate
         )
@@ -185,18 +187,24 @@ enum LivelineMath {
 
     /// The range computation with the point scan already done, so a prepared
     /// chart's cached bounds make the per-frame cost O(1).
+    ///
+    /// With `includesCurrentValue` off, `currentValue` only centers the range
+    /// when there is nothing else to fit.
     static func computeRange(
         pointsMinimum: Double,
         pointsMaximum: Double,
         currentValue: Double,
+        includesCurrentValue: Bool = true,
         referenceValue: Double?,
         exaggerate: Bool
     ) -> ClosedRange<Double> {
         var targetMin = pointsMinimum
         var targetMax = pointsMaximum
 
-        targetMin = min(targetMin, currentValue)
-        targetMax = max(targetMax, currentValue)
+        if includesCurrentValue {
+            targetMin = min(targetMin, currentValue)
+            targetMax = max(targetMax, currentValue)
+        }
 
         if let referenceValue {
             targetMin = min(targetMin, referenceValue)

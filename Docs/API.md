@@ -638,6 +638,8 @@ A chart follows live until it is panned away from the newest data. Panning back
 to within two percent of the visible span re-engages following, and while it is
 disengaged a small **Live** chip appears in the control row — the same chrome as
 the window picker — that returns to the newest data and eases the plot back.
+While the live edge is out of view, the value axis fits the samples in view plus
+any `referenceLine`, and leaves out the live value until that edge is back.
 
 Zooming never disengages on its own: while following, a pinch pivots on the live
 edge whatever the centroid says. Picking a window from the picker clears the

@@ -131,10 +131,10 @@ extension LivelineRenderer {
             stroke(&clipped, opacity: lineAlpha)
         }
 
-        if !skipDashLine {
-            let currentY = reveal < 1
-                ? centerY + (layout.clampedY(for: smoothValue) - centerY) * CGFloat(reveal)
-                : layout.clampedY(for: smoothValue)
+        // With the live edge out of view, the scale may not reach the live price.
+        let liveY = layout.clampedY(for: smoothValue)
+        if !skipDashLine, showsLiveEdge || liveY == layout.y(for: smoothValue) {
+            let currentY = reveal < 1 ? centerY + (liveY - centerY) * CGFloat(reveal) : liveY
             var dash = Path()
             dash.move(to: CGPoint(x: layout.plotLeftX, y: currentY))
             dash.addLine(to: CGPoint(x: layout.rightX, y: currentY))

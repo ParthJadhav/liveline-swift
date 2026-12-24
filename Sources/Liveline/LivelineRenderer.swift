@@ -109,6 +109,10 @@ enum LivelineRenderer {
             input: input
         )
         let leftEdge = rightEdge - effectiveWindow
+        // Panned into history, the scale fits the samples in view. Following
+        // always counts as live: the eased edge can trail a short window's clock.
+        let includesLiveValue = input.frozenRightEdge == nil || anchor <= rightEdge
+        state.includesLiveValue = includesLiveValue
 
         let renderData = LivelineChartPreparer.prepare(
             for: input.content,
@@ -116,6 +120,7 @@ enum LivelineRenderer {
             leftEdge: leftEdge,
             rightEdge: rightEdge,
             config: config,
+            includesLiveValue: includesLiveValue,
             state: state
         )
         state.reconcile(
@@ -156,6 +161,7 @@ enum LivelineRenderer {
         let range = valueRange(
             renderData: renderData,
             smoothValue: smoothValue,
+            includesLiveValue: includesLiveValue,
             visibleTimeRange: leftEdge...rightEdge,
             config: config
         )
@@ -557,6 +563,7 @@ extension LivelineRenderer {
     static func valueRange(
         renderData: LivelinePreparedChart,
         smoothValue: Double,
+        includesLiveValue: Bool = true,
         visibleTimeRange: ClosedRange<TimeInterval>,
         config: LivelineChartConfiguration
     ) -> ClosedRange<Double> {
@@ -573,6 +580,7 @@ extension LivelineRenderer {
             pointsMinimum: renderData.rangePointsMinimum,
             pointsMaximum: renderData.rangePointsMaximum,
             currentValue: smoothValue,
+            includesCurrentValue: includesLiveValue,
             referenceValue: config.referenceLine?.value,
             exaggerate: config.exaggerate
         )
