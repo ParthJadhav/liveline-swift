@@ -259,6 +259,7 @@ extension LivelineMath {
     ) -> Int {
         let count = sortedSamples.count
         guard count > 0 else { return 0 }
+        let maximumBinCount = 512
 
         func sturges() -> Int {
             count <= 1 ? 1 : Int(ceil(log2(Double(count)))) + 1
@@ -276,8 +277,11 @@ extension LivelineMath {
             guard iqr > 0 else { return nil }
             let width = 2 * iqr * pow(Double(count), -1.0 / 3.0)
             guard width > 0 else { return nil }
-            let bins = Int(ceil((maximum - minimum) / width))
-            return bins > 0 ? bins : nil
+            // Capped before converting: a middle half that differs only by
+            // floating-point noise asks for more bins than an `Int` can hold.
+            let bins = ceil((maximum - minimum) / width)
+            guard bins > 0 else { return nil }
+            return Int(min(bins, Double(maximumBinCount)))
         }
 
         let resolved: Int
@@ -291,7 +295,7 @@ extension LivelineMath {
         case let .count(explicit):
             resolved = explicit
         }
-        return clamp(resolved, 1, 512)
+        return clamp(resolved, 1, maximumBinCount)
     }
 
     /// Linear-interpolation quantile over already sorted samples.
