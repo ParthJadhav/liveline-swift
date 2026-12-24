@@ -161,8 +161,9 @@ enum LivelineChartPreparer {
         let sampleRange = LivelineRenderer.sampleRange(leftEdge: leftEdge, rightEdge: rightEdge)
         switch content {
         case let .line(data, value):
-            let line = data.livelineLine(across: leftEdge...rightEdge, liveValue: includesLiveValue ? value : nil)
-            let edges = lineEdges(line, leftEdge: leftEdge, rightEdge: rightEdge)
+            let liveValue = includesLiveValue ? value : nil
+            let line = data.livelineLine(across: leftEdge...rightEdge, liveValue: liveValue)
+            let edges = lineEdges(line, of: data, liveValue: liveValue, leftEdge: leftEdge, rightEdge: rightEdge)
             let (visible, source) = window(data, range: sampleRange, edgeValues: edges)
             return LivelinePreparedChart(
                 primaryVisible: visible,
@@ -555,7 +556,13 @@ enum LivelineChartPreparer {
             var upper = -Double.infinity
             var edges: [LivelinePoint] = []
             for slice in lines {
-                let entering = lineEdges(slice.line, leftEdge: leftEdge, rightEdge: rightEdge)
+                let entering = lineEdges(
+                    slice.line,
+                    of: slice.series.data,
+                    liveValue: includesLiveValue ? slice.series.value : nil,
+                    leftEdge: leftEdge,
+                    rightEdge: rightEdge
+                )
                 edges += entering
                 let range = LivelineMath.computeRange(
                     points: slice.points + entering,
@@ -613,12 +620,26 @@ enum LivelineChartPreparer {
         }
     }
 
+    /// What a line shows at the edges: the curve it is drawn on, and the straight
+    /// way between two samples that hover reads, so its dot stays in the plot too.
     private static func lineEdges(
-        _ line: [LivelinePoint], leftEdge: TimeInterval, rightEdge: TimeInterval
+        _ line: [LivelinePoint],
+        of data: [LivelinePoint],
+        liveValue: Double?,
+        leftEdge: TimeInterval,
+        rightEdge: TimeInterval
     ) -> [LivelinePoint] {
         // A held live value is the whole line.
         if line.count == 1, line[0].time == leftEdge { return line }
-        return edgeValues(line, leftEdge: leftEdge, rightEdge: rightEdge) { [mix($0.value, $1.value, $2)] }
+        let straight = edgeValues(line, leftEdge: leftEdge, rightEdge: rightEdge) { [mix($0.value, $1.value, $2)] }
+        let curve = data.livelineCurve(across: leftEdge...rightEdge, liveValue: liveValue)
+        guard let entry = curve.firstIndex(where: { $0.time >= leftEdge }), entry > 0 else { return straight }
+        // Two samples past this stretch are the furthest that bend it.
+        let points = curve.prefix(entry + 3).map { CGPoint(x: $0.time, y: $0.value) }
+        let edges = curve[entry].time > rightEdge ? [leftEdge, rightEdge] : [leftEdge]
+        return straight + edges.map {
+            LivelinePoint(time: $0, value: LivelineMath.monotoneSplineY(points: points, from: entry - 1, at: $0))
+        }
     }
 
     private static func mix(_ start: Double, _ end: Double, _ progress: Double) -> Double {

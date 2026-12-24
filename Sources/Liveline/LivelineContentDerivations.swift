@@ -36,6 +36,19 @@ extension Array where Element == LivelinePoint {
         }
         return livelineConnected(across: range)
     }
+
+    /// The samples `drawLine` curves a line through, live value included.
+    func livelineCurve(across range: ClosedRange<TimeInterval>, liveValue: Double?) -> [LivelinePoint] {
+        let sampleRange = LivelineRenderer.sampleRange(leftEdge: range.lowerBound, rightEdge: range.upperBound)
+        var curve = (livelineCarriedIn(over: range.lowerBound).map { [$0] } ?? []) + livelineVisible(in: sampleRange)
+        if let liveValue, let newest = curve.indices.last {
+            curve[newest].value = liveValue
+            curve.append(LivelinePoint(time: range.upperBound, value: liveValue))
+        } else if let next = livelineFirst(after: range.upperBound) {
+            curve.append(next)
+        }
+        return curve
+    }
 }
 
 extension LivelineSeries {

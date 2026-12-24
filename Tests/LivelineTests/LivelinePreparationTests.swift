@@ -1103,6 +1103,34 @@ final class LivelinePreparationTests: XCTestCase {
         assertEqual(fitted(centered, 90, 210), range(of: -54.5, 54.5))
     }
 
+    func testTheAxisFitsTheCurveALineEntersThePlotOn() {
+        func contents(_ data: [LivelinePoint], value: Double) -> [LivelineChartContent] {
+            [.line(data: data, value: value), .series([LivelineSeries(id: "a", data: data, value: value, color: .blue)])]
+        }
+        // The steep climb after t=100 bends the line well below the straight way there, 90 at t=90.
+        let climb = [
+            LivelinePoint(time: 0, value: 0), LivelinePoint(time: 100, value: 100), LivelinePoint(time: 200, value: 1_000),
+        ]
+        for content in contents(climb, value: 1_000) {
+            let range = fitted(content, 90, 100)
+            XCTAssertLessThan(range.lowerBound, 73.9)
+            XCTAssertGreaterThan(range.lowerBound, 60, "the sample before the plot was fitted")
+            XCTAssertGreaterThan(range.upperBound, 100)
+            XCTAssertLessThan(range.upperBound, 110, "the sample after the plot was fitted")
+        }
+
+        // Both samples at the start are within the 2 s a line always reads back, so
+        // the climb between them bends the line above the straight way to t=40.
+        let burst = [
+            LivelinePoint(time: 1, value: 0), LivelinePoint(time: 2, value: 100), LivelinePoint(time: 40, value: 200),
+        ]
+        for content in contents(burst, value: 200) {
+            let range = fitted(content, 3, 13)
+            XCTAssertGreaterThan(range.upperBound, 163)
+            XCTAssertLessThan(range.upperBound, 200, "the sample after the plot was fitted")
+        }
+    }
+
     func testTheStepAxisFitsTheLevelHeldAtTheLeftEdge() {
         func steps(_ position: LivelineStepPosition) -> LivelineChartContent {
             .steps(data: drop, value: 10, style: .init(position: position))
