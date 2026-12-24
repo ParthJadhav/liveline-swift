@@ -187,7 +187,7 @@ LivelineChart(
 )
 ```
 
-Renko bricks, Heikin-Ashi candles, cumulative depth curves, and point-and-figure columns are derived deterministically from normalized input. `brickSize` and `boxSize` must express the same unit as the source values; non-positive or non-finite sizes safely resolve to `1`. Point-and-figure reversal is clamped to `1...10` boxes.
+Renko bricks, Heikin-Ashi candles, cumulative depth curves, and point-and-figure columns are derived deterministically from normalized input. `brickSize` and `boxSize` must express the same unit as the source values. Any positive finite size is used as given; non-positive or non-finite sizes safely resolve to `1`. Point-and-figure reversal is clamped to `1...10` boxes.
 
 ## Interaction and accessibility
 
