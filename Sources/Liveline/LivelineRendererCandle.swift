@@ -131,6 +131,7 @@ extension LivelineRenderer {
                 points: paddedLinePointsForReveal(lineResult.points, leftEdge: leftEdge, rightEdge: rightEdge, reveal: reveal),
                 smoothValue: lineResult.smoothValue,
                 now: now,
+                includesLiveValue: state.includesLiveValue,
                 showFill: config.fill && lineModeProgress > 0.01,
                 hoverX: hover?.x,
                 scrubAmount: scrubAmount,

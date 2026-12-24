@@ -812,6 +812,7 @@ extension LivelineChart {
             leftEdge: current.layout.leftEdge,
             rightEdge: current.layout.rightEdge,
             config: configuration,
+            includesLiveValue: renderState.includesLiveValue,
             state: renderState
         )
         return LivelineInteractionBuilder.snapshot(

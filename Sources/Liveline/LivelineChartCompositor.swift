@@ -78,6 +78,7 @@ extension LivelineRenderer {
                 points: input.prepared.primaryVisible,
                 smoothValue: input.smoothValue,
                 now: input.anchor,
+                includesLiveValue: state.includesLiveValue,
                 showFill: config.fill,
                 hoverX: input.hover?.x,
                 scrubAmount: input.scrubAmount,

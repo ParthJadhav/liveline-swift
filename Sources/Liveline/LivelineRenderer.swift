@@ -109,6 +109,11 @@ enum LivelineRenderer {
             input: input
         )
         let leftEdge = rightEdge - effectiveWindow
+        // Panned into history, the scale fits the samples in view. Following
+        // always counts as live: the eased edge can trail a short window's clock.
+        let includesLiveValue = input.frozenRightEdge == nil || anchor <= rightEdge
+        state.includesLiveValue = includesLiveValue
+        if input.frozenRightEdge != nil { state.refitsValueRange = true }
 
         let renderData = LivelineChartPreparer.prepare(
             for: input.content,
@@ -116,6 +121,7 @@ enum LivelineRenderer {
             leftEdge: leftEdge,
             rightEdge: rightEdge,
             config: config,
+            includesLiveValue: includesLiveValue,
             state: state
         )
         state.reconcile(
@@ -156,10 +162,17 @@ enum LivelineRenderer {
         let range = valueRange(
             renderData: renderData,
             smoothValue: smoothValue,
+            includesLiveValue: includesLiveValue,
             visibleTimeRange: leftEdge...rightEdge,
             config: config
         )
-        if state.displayMin == nil || state.displayMax == nil || input.motion.settlesImmediately {
+        // Cleared once this frame is drawn, because the grid reads it too.
+        defer {
+            if input.frozenRightEdge == nil, state.displayMin == range.lowerBound, state.displayMax == range.upperBound {
+                state.refitsValueRange = false
+            }
+        }
+        if state.displayMin == nil || state.displayMax == nil || input.motion.settlesImmediately || state.cutsValueRange {
             state.displayMin = range.lowerBound
             state.displayMax = range.upperBound
         } else {
@@ -557,6 +570,7 @@ extension LivelineRenderer {
     static func valueRange(
         renderData: LivelinePreparedChart,
         smoothValue: Double,
+        includesLiveValue: Bool = true,
         visibleTimeRange: ClosedRange<TimeInterval>,
         config: LivelineChartConfiguration
     ) -> ClosedRange<Double> {
@@ -573,6 +587,7 @@ extension LivelineRenderer {
             pointsMinimum: renderData.rangePointsMinimum,
             pointsMaximum: renderData.rangePointsMaximum,
             currentValue: smoothValue,
+            includesCurrentValue: includesLiveValue,
             referenceValue: config.referenceLine?.value,
             exaggerate: config.exaggerate
         )

@@ -44,6 +44,16 @@ final class LivelineRenderState: ObservableObject {
     /// The right edge actually drawn last frame, eased toward the viewport's
     /// target so returning to live glides instead of cutting.
     var displayRightEdge: TimeInterval?
+    /// Whether the last frame's value range included the live value. Lines read
+    /// it to mark the live price, and a hover between frames reuses that
+    /// frame's prepared chart.
+    var includesLiveValue = true
+    /// Set by a pan or a return to live until the drawn value range fits the
+    /// samples it brought into view.
+    var refitsValueRange = false
+    /// A paused chart cuts to the window it is panned to and never eases, so
+    /// the scale and its grid cut along with it.
+    var cutsValueRange: Bool { isPaused && refitsValueRange }
     var candleDisplayLive: LivelineCandle?
     var candleLiveBirthAlpha: Double = 1
     var candleLiveBullBlend: Double = 0.5

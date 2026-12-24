@@ -63,6 +63,8 @@ struct LivelinePreparedChartKey: Equatable {
     var rightEdge: TimeInterval
     var referenceValue: Double?
     var exaggerate: Bool
+    /// The live edge can leave a frozen window without either edge moving.
+    var includesLiveValue: Bool
 }
 
 enum LivelineChartPreparer {
@@ -72,6 +74,7 @@ enum LivelineChartPreparer {
         leftEdge: TimeInterval,
         rightEdge: TimeInterval,
         config: LivelineChartConfiguration,
+        includesLiveValue: Bool = true,
         state: LivelineRenderState? = nil
     ) -> LivelinePreparedChart {
         let key = state.flatMap { _ in
@@ -80,7 +83,8 @@ enum LivelineChartPreparer {
                 hiddenSeries: hiddenSeries,
                 leftEdge: leftEdge,
                 rightEdge: rightEdge,
-                config: config
+                config: config,
+                includesLiveValue: includesLiveValue
             )
         }
         if let state, let key, let cached = state.preparedChart(for: key) {
@@ -94,6 +98,7 @@ enum LivelineChartPreparer {
                 leftEdge: leftEdge,
                 rightEdge: rightEdge,
                 config: config,
+                includesLiveValue: includesLiveValue,
                 state: state
             )
         }
@@ -110,6 +115,7 @@ enum LivelineChartPreparer {
             leftEdge: preparationLeftEdge,
             rightEdge: preparationRightEdge,
             config: config,
+            includesLiveValue: includesLiveValue,
             state: state
         )
         if let state, let key {
@@ -128,6 +134,7 @@ enum LivelineChartPreparer {
             leftEdge: leftEdge,
             rightEdge: rightEdge,
             config: config,
+            includesLiveValue: includesLiveValue,
             state: state
         )
     }
@@ -138,6 +145,7 @@ enum LivelineChartPreparer {
         leftEdge: TimeInterval,
         rightEdge: TimeInterval,
         config: LivelineChartConfiguration,
+        includesLiveValue: Bool,
         state: LivelineRenderState?
     ) -> LivelinePreparedChart {
         let sampleRange = LivelineRenderer.sampleRange(leftEdge: leftEdge, rightEdge: rightEdge)
@@ -174,7 +182,7 @@ enum LivelineChartPreparer {
             return LivelinePreparedChart(
                 primaryVisible: midpoint,
                 rangePoints: midpoint,
-                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, config: config),
+                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -203,7 +211,7 @@ enum LivelineChartPreparer {
             return LivelinePreparedChart(
                 primaryVisible: visible,
                 rangePoints: source,
-                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, config: config),
+                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -231,7 +239,7 @@ enum LivelineChartPreparer {
             return LivelinePreparedChart(
                 primaryVisible: visible.map { LivelinePoint(time: $0.time, value: $0.median) },
                 rangePoints: medians,
-                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, config: config),
+                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -253,7 +261,7 @@ enum LivelineChartPreparer {
             return LivelinePreparedChart(
                 primaryVisible: visible.map { LivelinePoint(time: $0.time, value: $0.end) },
                 rangePoints: endpointPoints,
-                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, config: config),
+                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -270,7 +278,7 @@ enum LivelineChartPreparer {
             return LivelinePreparedChart(
                 primaryVisible: visible.map { LivelinePoint(time: $0.time, value: $0.value) },
                 rangePoints: values,
-                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, config: config),
+                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -286,7 +294,7 @@ enum LivelineChartPreparer {
             return LivelinePreparedChart(
                 primaryVisible: visible.map { LivelinePoint(time: $0.time, value: $0.end) },
                 rangePoints: source.map { LivelinePoint(time: $0.time, value: $0.end) },
-                rangeOverride: rangeOverride(bounds: endpoints, primaryValue: primaryValue, config: config),
+                rangeOverride: rangeOverride(bounds: endpoints, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -299,7 +307,7 @@ enum LivelineChartPreparer {
                     LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode))
                 },
                 rangePoints: rangePoints,
-                rangeOverride: rangeOverride(bounds: rangePoints, primaryValue: primaryValue, config: config),
+                rangeOverride: rangeOverride(bounds: rangePoints, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -321,6 +329,7 @@ enum LivelineChartPreparer {
                 rangeOverride: rangeOverride(
                     bounds: rangePoints,
                     primaryValue: style.baseline == .centered ? 0 : primaryValue,
+                    includesLiveValue: includesLiveValue,
                     config: config
                 ),
                 primaryValue: primaryValue
@@ -503,6 +512,7 @@ enum LivelineChartPreparer {
                 let range = LivelineMath.computeRange(
                     points: slice.points,
                     currentValue: slice.series.value,
+                    includesCurrentValue: includesLiveValue,
                     referenceValue: config.referenceLine?.value,
                     exaggerate: config.exaggerate
                 )
@@ -531,12 +541,14 @@ enum LivelineChartPreparer {
     private static func rangeOverride(
         bounds: [LivelinePoint],
         primaryValue: Double,
+        includesLiveValue: Bool,
         config: LivelineChartConfiguration
     ) -> ClosedRange<Double>? {
         guard !bounds.isEmpty else { return nil }
         return LivelineMath.computeRange(
             points: bounds,
             currentValue: primaryValue,
+            includesCurrentValue: includesLiveValue,
             referenceValue: config.referenceLine?.value,
             exaggerate: config.exaggerate
         )
@@ -551,7 +563,8 @@ enum LivelineChartPreparer {
         hiddenSeries: Set<String>,
         leftEdge: TimeInterval,
         rightEdge: TimeInterval,
-        config: LivelineChartConfiguration
+        config: LivelineChartConfiguration,
+        includesLiveValue: Bool = true
     ) -> LivelinePreparedChartKey? {
         // Only cache advanced families whose preparation is fully described by
         // their retained buffers. Other layouts have style-specific inputs.
@@ -608,7 +621,8 @@ enum LivelineChartPreparer {
             leftEdge: keyLeftEdge,
             rightEdge: keyRightEdge,
             referenceValue: config.referenceLine?.value,
-            exaggerate: config.exaggerate
+            exaggerate: config.exaggerate,
+            includesLiveValue: includesLiveValue
         )
     }
 }

@@ -20,6 +20,10 @@ final class LivelineDrawnValueTests: XCTestCase {
         height: Double = 220,
         lineMode: Bool = false,
         hoverTime: Double? = nil,
+        referenceValue: Double? = nil,
+        window: Double = 30,
+        settles: Bool = true,
+        paused: Bool = false,
         state: LivelineRenderState = .init()
     ) throws -> (drawn: Drawn, image: NSBitmapImageRep) {
         let drawn = Drawn()
@@ -29,24 +33,28 @@ final class LivelineDrawnValueTests: XCTestCase {
         config.badge = true
         config.lineMode = lineMode
         config.fadeEffects = true
+        config.referenceLine = referenceValue.map { LivelineReferenceLine(value: $0) }
+        let motion = LivelineMotionPolicy(
+            isPaused: paused, requiresTimeline: !settles && !paused, settlesImmediately: settles && !paused
+        )
         let view = Canvas { context, size in
             var hoverLocation: CGPoint?
             if let hoverTime {
                 // Settle the layout first, so the pointer lands on the time it means.
                 var measuring = context
                 LivelineRenderer.draw(context: &measuring, state: state, input: .init(
-                    content: content, semantics: content.semantics(activeWindow: 30), accent: .blue, configuration: config,
-                    motion: .init(isPaused: false, requiresTimeline: false, settlesImmediately: true),
-                    activeWindow: 30, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: nil,
+                    content: content, semantics: content.semantics(activeWindow: window), accent: .blue, configuration: config,
+                    motion: motion,
+                    activeWindow: window, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: nil,
                     timestamp: now, size: size
                 ))
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
                 hoverLocation = state.interactionSnapshot.map { CGPoint(x: $0.layout.x(for: hoverTime), y: size.height / 2) }
             }
             LivelineRenderer.draw(context: &context, state: state, input: .init(
-                content: content, semantics: content.semantics(activeWindow: 30), accent: .blue, configuration: config,
-                motion: .init(isPaused: false, requiresTimeline: false, settlesImmediately: true),
-                activeWindow: 30, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: hoverLocation,
+                content: content, semantics: content.semantics(activeWindow: window), accent: .blue, configuration: config,
+                motion: motion,
+                activeWindow: window, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: hoverLocation,
                 timestamp: now, size: size
             ))
             drawn.layout = state.interactionSnapshot?.layout
@@ -65,6 +73,17 @@ final class LivelineDrawnValueTests: XCTestCase {
         return (0..<image.pixelsHigh).filter { y in
             guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
             return color.blueComponent - color.redComponent > 0.6
+        }
+    }
+
+    /// Pixels that clearly differ in a strip down the plot, in red, the channel blue on white changes most.
+    /// Repeated renders can vary a little along antialiased edges, so faint changes don't count.
+    private func changedPixels(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Int {
+        func red(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) -> CGFloat {
+            image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.redComponent ?? 0
+        }
+        return (0..<lhs.pixelsHigh).reduce(0) { count, y in
+            count + (100..<148).filter { x in abs(red(lhs, x, y) - red(rhs, x, y)) > 0.1 }.count
         }
     }
 
@@ -151,6 +170,275 @@ final class LivelineDrawnValueTests: XCTestCase {
         }
         // At the live edge the guide still gives way to the live dot.
         XCTAssertFalse(try guideIsVisible(contents[0], at: 100, rightEdge: nil))
+    }
+
+    /// Samples near 100 up to t=60, then `live`. A window ending at 58 shows only the old ones.
+    private func history(live: Double = 200, through end: Double = 100) -> [LivelinePoint] {
+        stride(from: 0.0, through: end, by: 2).map { time in
+            LivelinePoint(time: time, value: time > 60 ? live : 100 + 2 * sin(time / 3))
+        }
+    }
+
+    private func series(_ data: [LivelinePoint], value: Double) -> LivelineChartContent {
+        .series([
+            LivelineSeries(id: "a", data: data, value: value, color: .blue),
+            LivelineSeries(id: "b", data: data.map { .init(time: $0.time, value: $0.value + 1) }, value: value + 1, color: .red),
+        ])
+    }
+
+    private func candles(_ data: [LivelinePoint], value: Double) -> LivelineChartContent {
+        .candle(
+            data: data, value: value,
+            candles: data.map { .init(time: $0.time, open: $0.value, high: $0.value + 1, low: $0.value - 1, close: $0.value) },
+            candleWidth: 2, liveCandle: nil, lineData: [], lineValue: nil
+        )
+    }
+
+    private func ranges(_ data: [LivelinePoint]) -> LivelineChartContent {
+        .range(data: data.map { .init(time: $0.time, lower: $0.value - 1, upper: $0.value + 1) }, style: .init())
+    }
+
+    @MainActor
+    func testPanningBackFitsTheSamplesInView() throws {
+        let data = history()
+        let contents: [(name: String, content: LivelineChartContent)] = [
+            ("line", .line(data: data, value: 200)),
+            ("series", series(data, value: 200)),
+            ("candle", candles(data, value: 200)),
+            ("scatter", .scatter(data: data, value: 200, style: .init())),
+            ("steps", .steps(data: data, value: 200, style: .init())),
+            ("range", ranges(data)),
+            ("box plots", .boxPlots(data: data.map {
+                .init(
+                    time: $0.time, minimum: $0.value - 2, lowerQuartile: $0.value - 1, median: $0.value,
+                    upperQuartile: $0.value + 1, maximum: $0.value + 2
+                )
+            }, style: .init())),
+            ("error bars", .errorBars(data: data.map {
+                .init(time: $0.time, value: $0.value, lower: $0.value - 1, upper: $0.value + 1)
+            }, style: .init())),
+            ("dumbbells", .dumbbells(data: data.map {
+                .init(time: $0.time, start: $0.value - 1, end: $0.value + 1)
+            }, style: .init())),
+        ]
+        for (name, content) in contents {
+            let layout = try XCTUnwrap(draw(content, frozenRightEdge: 58, now: 100).drawn.layout)
+            XCTAssertLessThan(layout.maxValue, 110, name)
+            XCTAssertGreaterThan(layout.minValue, 90, name)
+        }
+
+        // Marks that grow from zero keep their baseline and still fill the plot.
+        let fromZero: [(name: String, content: LivelineChartContent)] = [
+            ("bars", .bars(data: data, style: .init())),
+            ("lollipops", .lollipops(data: data, style: .init())),
+            ("stacked bars", .stackedBars(data: data.map { .init(time: $0.time, values: [$0.value / 2, $0.value / 2]) }, style: .init())),
+        ]
+        for (name, content) in fromZero {
+            let layout = try XCTUnwrap(draw(content, frozenRightEdge: 58, now: 100).drawn.layout)
+            XCTAssertLessThan(layout.maxValue, 120, name)
+            XCTAssertLessThanOrEqual(layout.minValue, 0, name)
+        }
+    }
+
+    @MainActor
+    func testNewLiveValuesDoNotMoveAFrozenScale() throws {
+        let charts: [([LivelinePoint], Double) -> LivelineChartContent] = [
+            { .line(data: $0, value: $1) },
+            { self.series($0, value: $1) },
+            { data, _ in .bars(data: data, style: .init()) },
+            { data, _ in self.ranges(data) },
+        ]
+        for (index, chart) in charts.enumerated() {
+            let state = LivelineRenderState()
+            let before = try XCTUnwrap(draw(chart(history(), 200), frozenRightEdge: 58, now: 100, state: state).drawn.layout)
+            let grown = history(live: 900, through: 104)
+            let after = try XCTUnwrap(draw(chart(grown, 900), frozenRightEdge: 58, now: 104, state: state).drawn.layout)
+            XCTAssertEqual(before.minValue, after.minValue, accuracy: 1e-9, "chart \(index)")
+            XCTAssertEqual(before.maxValue, after.maxValue, accuracy: 1e-9, "chart \(index)")
+        }
+    }
+
+    @MainActor
+    func testAFrozenScaleStillReachesTheReferenceLine() throws {
+        let data = history()
+        for content in [.line(data: data, value: 200), series(data, value: 200), ranges(data)] {
+            let layout = try XCTUnwrap(draw(content, frozenRightEdge: 58, now: 100, referenceValue: 150).drawn.layout)
+            XCTAssertGreaterThan(layout.maxValue, 150)
+            XCTAssertLessThan(layout.maxValue, 170)
+        }
+    }
+
+    @MainActor
+    func testTheScaleIncludesTheLiveValueAgainAtTheLiveEdge() throws {
+        // Every sample is near 100, so only the live value can take the scale to 200.
+        let data = history(live: 100)
+        for content in [.line(data: data, value: 200), series(data, value: 200), candles(data, value: 200)] {
+            let state = LivelineRenderState()
+            // 101 is panned, but not far enough to put the live edge out of view.
+            for (edge, reachesLive) in [(58.0, false), (101, true), (58, false), (nil, true)] as [(Double?, Bool)] {
+                let layout = try XCTUnwrap(draw(content, frozenRightEdge: edge, now: 100, state: state).drawn.layout)
+                XCTAssertEqual(layout.maxValue > 200, reachesLive, "right edge \(String(describing: edge))")
+            }
+        }
+    }
+
+    @MainActor
+    func testTheLiveEdgeLeavingAFrozenWindowRefitsTheScale() throws {
+        // Neither the data nor the window changes; only the clock moves past the edge.
+        let data = history(live: 100)
+        for content in [.line(data: data, value: 200), series(data, value: 200)] {
+            let state = LivelineRenderState()
+            // A chart's first frame clears its caches, so the second is the one that fills them.
+            for (now, reachesLive) in [(100.5, true), (101, true), (103, false)] {
+                let layout = try XCTUnwrap(draw(content, frozenRightEdge: 102, now: now, state: state).drawn.layout)
+                XCTAssertEqual(layout.maxValue > 200, reachesLive, "t=\(now)")
+            }
+        }
+    }
+
+    @MainActor
+    func testFollowingAShortWindowKeepsTheLiveValueInScale() throws {
+        // The eased edge trails the clock by more than a short window's buffer.
+        for chart in [{ .line(data: $0, value: 200) }, { self.series($0, value: 200) }] as [([LivelinePoint]) -> LivelineChartContent] {
+            let state = LivelineRenderState()
+            for frame in 540..<580 {
+                let data = (0...frame).map { LivelinePoint(time: Double($0) / 60, value: 100) }
+                let now = Double(frame) / 60
+                let layout = try XCTUnwrap(draw(chart(data), now: now, window: 0.2, settles: false, state: state).drawn.layout)
+                if frame == 579 { XCTAssertLessThan(layout.rightEdge, now) }
+                XCTAssertGreaterThan(layout.maxValue, 200, "frame \(frame)")
+            }
+        }
+    }
+
+    @MainActor
+    func testAnOffScaleLivePriceLeavesNoGuideOnAPannedChart() throws {
+        let data = history(live: 100)
+        let contents: [(Double) -> LivelineChartContent] = [
+            { .line(data: data, value: $0) },
+            { .series([LivelineSeries(id: "a", data: data, value: $0, color: .blue)]) },
+        ]
+        for content in contents {
+            func picture(_ value: Double) throws -> NSBitmapImageRep {
+                try draw(content(value), frozenRightEdge: 58, now: 100).image
+            }
+            // A guide held at the plot's edge would sit at the top for 200 and the bottom for 0.
+            XCTAssertLessThan(changedPixels(try picture(200), try picture(0)), 8)
+            // A live price the scale reaches is still marked.
+            XCTAssertGreaterThan(changedPixels(try picture(200), try picture(101)), 12)
+        }
+    }
+
+    @MainActor
+    func testFollowingKeepsTheGuideWhileTheScaleCatchesUpWithAJump() throws {
+        // On a short window the eased edge trails the clock, but the chart never left live.
+        let charts: [(window: Double, content: ([LivelinePoint], Double) -> LivelineChartContent)] = [
+            (0.2, { .line(data: $0, value: $1) }),
+            (1, { .series([LivelineSeries(id: "a", data: $0, value: $1, color: .blue)]) }),
+        ]
+        for (index, chart) in charts.enumerated() {
+            let state = LivelineRenderState()
+            let jump = 640
+            for frame in 540..<(jump + 4) {
+                let data = (0...frame).map { LivelinePoint(time: Double($0) / 60, value: $0 < jump ? 100 : 200) }
+                let now = Double(frame) / 60
+                let (drawn, image) = try draw(
+                    chart.content(data, data[frame].value), now: now, window: chart.window, settles: false, state: state
+                )
+                guard frame >= jump else { continue }
+                let layout = try XCTUnwrap(drawn.layout)
+                XCTAssertLessThan(layout.rightEdge, now, "chart \(index)")
+                // A line's guide follows the eased price; a series draws it at its value.
+                let price = try index == 0 ? XCTUnwrap(state.smoothValue) : 200
+                XCTAssertLessThan(layout.maxValue, price, "chart \(index)")
+                // Until the scale reaches the price, its guide waits at the top of the plot.
+                let top = Int(layout.padding.top)
+                let dashes = (100..<148).filter { x in
+                    guard let color = image.colorAt(x: x, y: top)?.usingColorSpace(.deviceRGB) else { return false }
+                    return color.blueComponent - color.redComponent > 0.1
+                }
+                XCTAssertGreaterThan(dashes.count, 12, "chart \(index), \(frame - jump) frames after the jump")
+            }
+        }
+    }
+
+    /// Samples near 100 that reach 200 for the last ten seconds, so a live window holds both.
+    private func recentJump() -> [LivelinePoint] {
+        stride(from: 0.0, through: 100, by: 2).map { LivelinePoint(time: $0, value: $0 > 90 ? 200 : 100 + 2 * sin($0 / 3)) }
+    }
+
+    @MainActor
+    func testReturningToLiveWhilePausedBringsTheLiveValueBackIntoScale() throws {
+        let data = recentJump()
+        let contents: [(name: String, content: LivelineChartContent)] = [
+            ("line", .line(data: data, value: 200)),
+            ("series", series(data, value: 200)),
+            ("candle", candles(data, value: 200)),
+            ("range", ranges(data)),
+        ]
+        for (name, content) in contents {
+            let state = LivelineRenderState()
+            _ = try draw(content, now: 100, state: state)
+            XCTAssertLessThan(try draw(content, frozenRightEdge: 58, now: 100, state: state).drawn.layout.maxValue, 110, name)
+            let paused = try draw(content, frozenRightEdge: 58, now: 101, paused: true, state: state).drawn
+            XCTAssertLessThan(paused.layout.maxValue, 110, name)
+
+            let live = try draw(content, now: 102, paused: true, state: state).drawn
+            XCTAssertGreaterThan(live.layout.maxValue, 200, name)
+            // No later frame fades the grid in, so it has to arrive with the scale.
+            let spacing = try XCTUnwrap(zip(live.grid.dropFirst(), live.grid).map { $0 - $1 }.min())
+            XCTAssertGreaterThan(spacing, 4, "\(name): lines of the old scale are left")
+            XCTAssertEqual(state.gridLabelAlphas.values.max(), 1, name)
+        }
+    }
+
+    @MainActor
+    func testPausingWhileReturningToLiveStillReachesTheLiveValue() throws {
+        let data = recentJump()
+        for content in [.line(data: data, value: 200), series(data, value: 200)] {
+            let state = LivelineRenderState()
+            _ = try draw(content, now: 100, state: state)
+            _ = try draw(content, frozenRightEdge: 58, now: 100, state: state)
+            for frame in 1...2 {
+                let easing = try draw(content, now: 100 + Double(frame) / 60, settles: false, state: state).drawn
+                XCTAssertLessThan(easing.layout.maxValue, 200)
+            }
+            let live = try draw(content, now: 100.05, paused: true, state: state).drawn
+            XCTAssertGreaterThan(live.layout.maxValue, 200)
+        }
+    }
+
+    @MainActor
+    func testPanningAPausedChartFitsTheSamplesInView() throws {
+        // 100, then 150, then 200, each long enough to fill a window.
+        let data = stride(from: 0.0, through: 130, by: 2).map {
+            LivelinePoint(time: $0, value: ($0 <= 50 ? 100 : $0 <= 90 ? 150 : 200) + sin($0 / 3))
+        }
+        for content in [.line(data: data, value: 200), series(data, value: 200), ranges(data)] {
+            let state = LivelineRenderState()
+            _ = try draw(content, now: 130, state: state)
+            for (edge, expected) in [(48.0, 100.0), (88, 150), (48, 100)] {
+                let layout = try XCTUnwrap(draw(content, frozenRightEdge: edge, now: 130, paused: true, state: state).drawn.layout)
+                XCTAssertGreaterThan(layout.minValue, expected - 10, "right edge \(edge)")
+                XCTAssertLessThan(layout.maxValue, expected + 10, "right edge \(edge)")
+            }
+        }
+    }
+
+    @MainActor
+    func testPausingAtTheLiveEdgeHoldsTheScale() throws {
+        let data = recentJump()
+        let state = LivelineRenderState()
+        // Pan away and back first: once the scale has caught up, a pause freezes it as before.
+        for edge in [nil, 58.0, nil] {
+            _ = try draw(.line(data: data, value: 200), frozenRightEdge: edge, now: 100, state: state)
+        }
+        let jumped = LivelineChartContent.line(data: data, value: 400)
+        let easing = try XCTUnwrap(draw(jumped, now: 100 + 1 / 60, settles: false, state: state).drawn.layout)
+        let held = try XCTUnwrap(draw(jumped, now: 101, paused: true, state: state).drawn.layout)
+        // The next eased frame would move the top by several units.
+        XCTAssertEqual(held.maxValue, easing.maxValue, accuracy: 1)
+        XCTAssertEqual(held.minValue, easing.minValue, accuracy: 1)
     }
 
     @MainActor

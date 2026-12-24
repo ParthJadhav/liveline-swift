@@ -11,6 +11,9 @@
 - Stacked areas with `baseline: .centered` sit in the middle of the plot and fill
   its height, instead of leaving a gap on one side. Their `onHover` position is
   now the top of the stack; its value is still the stack total.
+- Panning back with `zoomAndPan` fits the value axis to the samples in view, plus
+  any `referenceLine`. The off-screen live value no longer flattens older data or
+  moves the scale; it counts again once the live edge is back in view.
 
 ## 0.9.0 - 2026-12-22
 

@@ -77,6 +77,7 @@ extension LivelineRenderer {
         deltaTime: TimeInterval
     ) {
         guard alpha > 0.01 else { return }
+        let fadeEffects = fadeEffects && !state.cutsValueRange
         var layer = context
         layer.opacity *= alpha
 
