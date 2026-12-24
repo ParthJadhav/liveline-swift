@@ -591,9 +591,13 @@ enum LivelineAnnotationGeometry {
             )
 
         case .time:
-            let left = layout.x(for: bounds.lowerBound)
-            let right = layout.x(for: bounds.upperBound)
-            guard left.isFinite, right.isFinite else { return nil }
+            let startX = layout.x(for: bounds.lowerBound)
+            let endX = layout.x(for: bounds.upperBound)
+            guard startX.isFinite, endX.isFinite else { return nil }
+            // Right-to-left layouts mirror the time axis, so the start can lie
+            // to the right of the end.
+            let left = min(startX, endX)
+            let right = max(startX, endX)
             let plotLeft = layout.plotLeftX
             let plotRight = layout.rightX
             guard right >= plotLeft, left <= plotRight else { return nil }
