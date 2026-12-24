@@ -13,6 +13,12 @@ final class LivelineAnnotationTests: XCTestCase {
         rightEdge: 10
     )
 
+    private var rtlLayout: LivelineLayout {
+        var layout = layout
+        layout.isRTL = true
+        return layout
+    }
+
     // MARK: - Models
 
     func testValueReferenceLineKeepsTheOriginalInitializerBehavior() {
@@ -129,6 +135,54 @@ final class LivelineAnnotationTests: XCTestCase {
         XCTAssertNil(LivelineAnnotationGeometry.rect(
             for: LivelineReferenceBand(start: .nan, end: 2),
             layout: layout
+        ))
+    }
+
+    func testRightToLeftTimeBandKeepsItsFullWidth() throws {
+        let rect = try XCTUnwrap(LivelineAnnotationGeometry.rect(
+            for: LivelineReferenceBand(axis: .time, start: 3, end: 7),
+            layout: rtlLayout
+        ))
+
+        XCTAssertEqual(rect.minX, 104, accuracy: 0.001)
+        XCTAssertEqual(rect.maxX, 216, accuracy: 0.001)
+        XCTAssertEqual(rect.width, 112, accuracy: 0.001)
+        XCTAssertEqual(rect.minY, 20, accuracy: 0.001)
+        XCTAssertEqual(rect.height, 180, accuracy: 0.001)
+    }
+
+    func testRightToLeftTimeBandsCrossingTheWindowClampToThePlot() throws {
+        // The window's start is the plot's right edge, its end the left edge.
+        let crossing: [(start: Double, end: Double, minX: CGFloat, maxX: CGFloat)] = [
+            (-5, 4, 188, 300),
+            (6, 100, 20, 132),
+            (-5, 100, 20, 300),
+        ]
+
+        for band in crossing {
+            let rect = try XCTUnwrap(LivelineAnnotationGeometry.rect(
+                for: LivelineReferenceBand(axis: .time, start: band.start, end: band.end),
+                layout: rtlLayout
+            ), "\(band.start) to \(band.end)")
+            XCTAssertEqual(rect.minX, band.minX, accuracy: 0.001, "\(band.start) to \(band.end)")
+            XCTAssertEqual(rect.maxX, band.maxX, accuracy: 0.001, "\(band.start) to \(band.end)")
+        }
+    }
+
+    func testRightToLeftDegenerateAndOutOfRangeTimeBandsAreSafe() throws {
+        let degenerate = try XCTUnwrap(LivelineAnnotationGeometry.rect(
+            for: LivelineReferenceBand(axis: .time, start: 5, end: 5),
+            layout: rtlLayout
+        ))
+        XCTAssertEqual(degenerate.width, 0.5, accuracy: 0.001)
+
+        XCTAssertNil(LivelineAnnotationGeometry.rect(
+            for: LivelineReferenceBand(axis: .time, start: -200, end: -100),
+            layout: rtlLayout
+        ))
+        XCTAssertNil(LivelineAnnotationGeometry.rect(
+            for: LivelineReferenceBand(axis: .time, start: 100, end: 200),
+            layout: rtlLayout
         ))
     }
 
