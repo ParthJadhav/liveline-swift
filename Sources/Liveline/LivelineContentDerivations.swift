@@ -77,13 +77,19 @@ extension LivelineLayout {
     }
 }
 
+extension LivelineTimelineItem {
+    func livelineOverlaps(_ range: ClosedRange<TimeInterval>) -> Bool {
+        end >= range.lowerBound && start <= range.upperBound
+    }
+}
+
 extension Array where Element == LivelineTimelineItem {
     var livelineLaneCount: Int {
         Swift.max((map(\.lane).max() ?? 0) + 1, 1)
     }
 
     func livelineOverlapping(_ range: ClosedRange<TimeInterval>) -> [LivelineTimelineItem] {
-        filter { $0.end >= range.lowerBound && $0.start <= range.upperBound }
+        filter { $0.livelineOverlaps(range) }
     }
 }
 

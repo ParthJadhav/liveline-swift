@@ -220,8 +220,7 @@ enum LivelineInteractionBuilder {
 
         case let .timeline(items, style):
             let geometry = LivelineRenderer.timelineGeometry(
-                items: items.livelineOverlapping(layout.visibleRange),
-                totalLaneCount: items.livelineLaneCount,
+                items: items,
                 style: style,
                 layout: layout,
                 palette: palette,

@@ -261,10 +261,8 @@ extension LivelineRenderer {
             return .standard
 
         case let .timeline(data, style):
-            let visible = data.livelineOverlapping(layout.visibleRange)
             let geometry = timelineGeometry(
-                items: visible,
-                totalLaneCount: data.livelineLaneCount,
+                items: data,
                 style: style,
                 layout: layout,
                 palette: palette,
