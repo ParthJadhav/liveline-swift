@@ -43,6 +43,9 @@ public extension LivelineLegendItem {
     /// Colors are resolved exactly as the donut renderer resolves them: the
     /// style's palette when it supplies one, otherwise the chart accent for the
     /// first slice and the built-in categorical palette for the rest.
+    ///
+    /// Only the slices the chart draws get a row. Categories at zero are left
+    /// out, so rows come and go as live values reach and leave zero.
     static func items(
         donut categories: [LivelineCategoryValue],
         style: LivelineDonutStyle = LivelineDonutStyle(),
@@ -53,6 +56,9 @@ public extension LivelineLegendItem {
 
     /// Derives legend items from funnel chart content, resolving colors the way
     /// the funnel renderer does.
+    ///
+    /// Only the stages the chart draws get a row. Stages at zero are left out,
+    /// so rows come and go as live values reach and leave zero.
     static func items(
         funnel stages: [LivelineCategoryValue],
         style: LivelineFunnelStyle = LivelineFunnelStyle(),
@@ -83,7 +89,9 @@ public extension LivelineLegendItem {
         colors: [Color],
         accent: Color
     ) -> [LivelineLegendItem] {
-        categories.enumerated().map { index, category in
+        // The charts color by position among the categories they draw.
+        let drawn = LivelineInputNormalizer.categories(categories).livelinePositive
+        return drawn.enumerated().map { index, category in
             LivelineLegendItem(
                 id: category.id,
                 label: category.label,
@@ -170,6 +178,9 @@ public struct LivelineLegend: View {
     }
 
     /// Creates a legend from donut chart content.
+    ///
+    /// Categories at zero have no slice and no row, so rows come and go with
+    /// live values.
     public init(
         donut categories: [LivelineCategoryValue],
         style: LivelineDonutStyle = LivelineDonutStyle(),
@@ -187,6 +198,9 @@ public struct LivelineLegend: View {
     }
 
     /// Creates a legend from funnel chart content.
+    ///
+    /// Stages at zero are not drawn and have no row, so rows come and go with
+    /// live values.
     public init(
         funnel stages: [LivelineCategoryValue],
         style: LivelineFunnelStyle = LivelineFunnelStyle(),

@@ -62,6 +62,50 @@ final class LivelineLegendTests: XCTestCase {
         XCTAssertEqual(Set(stacked.map(\.id)).count, 2)
     }
 
+    func testRadialItemsMatchTheDrawnCategoriesWhenOneIsZero() {
+        assertLegendsMatchCharts(
+            [
+                LivelineCategoryValue(id: "a", label: "Alpha", value: 10),
+                LivelineCategoryValue(id: "b", label: "Beta", value: 0),
+                LivelineCategoryValue(id: "c", label: "Gamma", value: 5),
+            ],
+            drawn: ["a", "c"]
+        )
+    }
+
+    func testFirstDrawnRadialCategoryTakesTheAccentAfterALeadingZero() {
+        let categories = [
+            LivelineCategoryValue(id: "a", label: "Alpha", value: 0),
+            LivelineCategoryValue(id: "b", label: "Beta", value: 10),
+            LivelineCategoryValue(id: "c", label: "Gamma", value: 5),
+        ]
+        assertLegendsMatchCharts(categories, drawn: ["b", "c"])
+
+        XCTAssertEqual(LivelineLegendItem.items(donut: categories, accent: .purple).first?.color, .purple)
+        XCTAssertEqual(LivelineLegendItem.items(funnel: categories, accent: .purple).first?.color, .purple)
+    }
+
+    func testRadialItemsAreEmptyWhenEveryCategoryIsZero() {
+        assertLegendsMatchCharts(
+            [
+                LivelineCategoryValue(id: "a", label: "Alpha", value: 0),
+                LivelineCategoryValue(id: "b", label: "Beta", value: 0),
+            ],
+            drawn: []
+        )
+    }
+
+    func testRadialItemsSkipTheRepeatedIdentifiersChartsDrop() {
+        assertLegendsMatchCharts(
+            [
+                LivelineCategoryValue(id: "a", label: "Alpha", value: 10),
+                LivelineCategoryValue(id: "a", label: "Alpha again", value: 7),
+                LivelineCategoryValue(id: "b", label: "Beta", value: 5),
+            ],
+            drawn: ["a", "b"]
+        )
+    }
+
     func testItemIdentityDefaultsToTheLabel() {
         let item = LivelineLegendItem(label: "Alpha", color: .blue)
         XCTAssertEqual(item.id, "Alpha")
@@ -86,4 +130,48 @@ final class LivelineLegendTests: XCTestCase {
         }
     }
     #endif
+
+    /// Checks donut and funnel legends against the segments and stages those
+    /// charts draw, with the built-in palette and with a style's own.
+    private func assertLegendsMatchCharts(
+        _ categories: [LivelineCategoryValue],
+        drawn: [String],
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let accent = Color.purple
+        let palette = LivelinePalette.resolve(accent: accent, mode: .dark, lineWidth: 2)
+        let layout = LivelineLayout(
+            size: CGSize(width: 320, height: 220),
+            padding: LivelineResolvedPadding(top: 20, right: 54, bottom: 28, left: 12),
+            minValue: 0,
+            maxValue: 10,
+            leftEdge: 0,
+            rightEdge: 10
+        )
+        // Charts normalize their content before laying it out.
+        let data = LivelineInputNormalizer.categories(categories)
+
+        for colors in [[], [Color.red, .green, .orange]] {
+            let donutStyle = LivelineDonutStyle(colors: colors)
+            let donut = LivelineLegendItem.items(donut: categories, style: donutStyle, accent: accent)
+            let segments = LivelineRenderer.donutGeometry(
+                data: data, style: donutStyle, layout: layout, palette: palette, reveal: 1
+            ).segments
+            XCTAssertEqual(segments.map(\.entry.id), drawn, file: file, line: line)
+            XCTAssertEqual(donut.map(\.id), segments.map(\.entry.id), file: file, line: line)
+            XCTAssertEqual(donut.map(\.label), segments.map(\.entry.label), file: file, line: line)
+            XCTAssertEqual(donut.map(\.color), segments.map(\.color), file: file, line: line)
+
+            let funnelStyle = LivelineFunnelStyle(colors: colors)
+            let funnel = LivelineLegendItem.items(funnel: categories, style: funnelStyle, accent: accent)
+            let stages = LivelineRenderer.funnelGeometry(
+                data: data, style: funnelStyle, layout: layout, palette: palette, reveal: 1
+            ).stages
+            XCTAssertEqual(stages.map(\.entry.id), drawn, file: file, line: line)
+            XCTAssertEqual(funnel.map(\.id), stages.map(\.entry.id), file: file, line: line)
+            XCTAssertEqual(funnel.map(\.label), stages.map(\.entry.label), file: file, line: line)
+            XCTAssertEqual(funnel.map(\.color), stages.map(\.color), file: file, line: line)
+        }
+    }
 }
