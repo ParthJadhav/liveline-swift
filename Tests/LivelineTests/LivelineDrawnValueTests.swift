@@ -73,6 +73,17 @@ final class LivelineDrawnValueTests: XCTestCase {
         }
     }
 
+    /// Pixels that clearly differ in a strip down the plot, in red, the channel blue on white changes most.
+    /// Repeated renders can vary a little along antialiased edges, so faint changes don't count.
+    private func changedPixels(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Int {
+        func red(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) -> CGFloat {
+            image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.redComponent ?? 0
+        }
+        return (0..<lhs.pixelsHigh).reduce(0) { count, y in
+            count + (100..<148).filter { x in abs(red(lhs, x, y) - red(rhs, x, y)) > 0.1 }.count
+        }
+    }
+
     @MainActor
     func testPanningBackDoesNotDrawTheLiveValueOnOldSamples() throws {
         // 10 until t=90, then 100. Every sample in the panned window is 10.
@@ -305,13 +316,13 @@ final class LivelineDrawnValueTests: XCTestCase {
             { .series([LivelineSeries(id: "a", data: data, value: $0, color: .blue)]) },
         ]
         for content in contents {
-            func picture(_ value: Double) throws -> Data {
-                try XCTUnwrap(draw(content(value), frozenRightEdge: 58, now: 100).image.tiffRepresentation)
+            func picture(_ value: Double) throws -> NSBitmapImageRep {
+                try draw(content(value), frozenRightEdge: 58, now: 100).image
             }
             // A guide held at the plot's edge would sit at the top for 200 and the bottom for 0.
-            XCTAssertEqual(try picture(200), try picture(0))
+            XCTAssertLessThan(changedPixels(try picture(200), try picture(0)), 8)
             // A live price the scale reaches is still marked.
-            XCTAssertNotEqual(try picture(200), try picture(101))
+            XCTAssertGreaterThan(changedPixels(try picture(200), try picture(101)), 12)
         }
     }
 
