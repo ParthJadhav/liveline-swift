@@ -247,6 +247,9 @@ struct LivelineInteractionSnapshot {
     var isEnabled: Bool
     var targets: [LivelineInteractionTarget] = []
     var targetScope: TargetScope = .all
+    /// Layer bounds of a centered stack, whose total is not a height on the
+    /// chart. Empty for every other chart.
+    var centeredStackBounds: [LivelinePoint] = []
 
     // Only reuse a narrowed snapshot for the coordinates it was built for.
     // Input can move between frames, including within a single hit region.
@@ -377,11 +380,15 @@ enum LivelineHoverResolver {
             return nil
         case .discrete:
             guard let nearest = nearestPoint(to: time, in: snapshot.points) else { return nil }
+            let stackTop = snapshot.centeredStackBounds.lazy
+                .filter { $0.time == nearest.time }
+                .map(\.value)
+                .max()
             return LivelineHoverPoint(
                 time: nearest.time,
                 value: nearest.value,
                 x: snapshot.layout.x(for: nearest.time),
-                y: snapshot.layout.y(for: nearest.value)
+                y: stackTop.map { snapshot.layout.clampedY(for: $0) } ?? snapshot.layout.y(for: nearest.value)
             )
         case .interpolated:
             guard let value = LivelineMath.interpolateOrdered(points: snapshot.points, at: time) else {

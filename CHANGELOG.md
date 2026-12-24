@@ -9,7 +9,8 @@
 - Time reference bands draw at full width in right-to-left layouts, instead of
   shrinking to a hairline or disappearing at the edge of the window.
 - Stacked areas with `baseline: .centered` sit in the middle of the plot and fill
-  its height, instead of leaving a gap on one side.
+  its height, instead of leaving a gap on one side. Their `onHover` position is
+  now the top of the stack; its value is still the stack total.
 
 ## 0.9.0 - 2026-12-22
 
