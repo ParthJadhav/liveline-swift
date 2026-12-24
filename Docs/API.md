@@ -526,7 +526,9 @@ as one non-wrapping row instead.
 
 `LivelineLegendItem.items(donut:style:accent:)`,
 `items(funnel:style:accent:)`, and `items(stacked:colors:accent:)` derive rows
-that match the colors those renderers resolve.
+that match the colors those renderers resolve. Donut and funnel legends list only
+what the chart draws: a category at zero has no row, so rows come and go as live
+values reach and leave zero.
 
 ## Accessibility and localization
 
