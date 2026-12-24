@@ -327,6 +327,39 @@ final class LivelineDrawnValueTests: XCTestCase {
     }
 
     @MainActor
+    func testFollowingKeepsTheGuideWhileTheScaleCatchesUpWithAJump() throws {
+        // On a short window the eased edge trails the clock, but the chart never left live.
+        let charts: [(window: Double, content: ([LivelinePoint], Double) -> LivelineChartContent)] = [
+            (0.2, { .line(data: $0, value: $1) }),
+            (1, { .series([LivelineSeries(id: "a", data: $0, value: $1, color: .blue)]) }),
+        ]
+        for (index, chart) in charts.enumerated() {
+            let state = LivelineRenderState()
+            let jump = 640
+            for frame in 540..<(jump + 4) {
+                let data = (0...frame).map { LivelinePoint(time: Double($0) / 60, value: $0 < jump ? 100 : 200) }
+                let now = Double(frame) / 60
+                let (drawn, image) = try draw(
+                    chart.content(data, data[frame].value), now: now, window: chart.window, settles: false, state: state
+                )
+                guard frame >= jump else { continue }
+                let layout = try XCTUnwrap(drawn.layout)
+                XCTAssertLessThan(layout.rightEdge, now, "chart \(index)")
+                // A line's guide follows the eased price; a series draws it at its value.
+                let price = try index == 0 ? XCTUnwrap(state.smoothValue) : 200
+                XCTAssertLessThan(layout.maxValue, price, "chart \(index)")
+                // Until the scale reaches the price, its guide waits at the top of the plot.
+                let top = Int(layout.padding.top)
+                let dashes = (100..<148).filter { x in
+                    guard let color = image.colorAt(x: x, y: top)?.usingColorSpace(.deviceRGB) else { return false }
+                    return color.blueComponent - color.redComponent > 0.1
+                }
+                XCTAssertGreaterThan(dashes.count, 12, "chart \(index), \(frame - jump) frames after the jump")
+            }
+        }
+    }
+
+    @MainActor
     func testVerySmallValuesUseThePlotHeight() throws {
         let data = (0...30).map { LivelinePoint(time: Double($0), value: 0.00002 + 0.00001 * sin(Double($0) / 3)) }
         let layout = try XCTUnwrap(draw(.line(data: data, value: data[30].value), now: 30).drawn.layout)

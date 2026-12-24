@@ -44,8 +44,9 @@ final class LivelineRenderState: ObservableObject {
     /// The right edge actually drawn last frame, eased toward the viewport's
     /// target so returning to live glides instead of cutting.
     var displayRightEdge: TimeInterval?
-    /// Whether the last frame's value range included the live value, so a hover
-    /// between frames reuses that frame's prepared chart.
+    /// Whether the last frame's value range included the live value. Lines read
+    /// it to mark the live price, and a hover between frames reuses that
+    /// frame's prepared chart.
     var includesLiveValue = true
     var candleDisplayLive: LivelineCandle?
     var candleLiveBirthAlpha: Double = 1

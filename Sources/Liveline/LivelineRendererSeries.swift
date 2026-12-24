@@ -37,6 +37,7 @@ extension LivelineRenderer {
                 points: visible,
                 smoothValue: entry.value,
                 now: now,
+                includesLiveValue: state.includesLiveValue,
                 showFill: false,
                 hoverX: hover?.x,
                 scrubAmount: hover == nil ? 0 : 1,

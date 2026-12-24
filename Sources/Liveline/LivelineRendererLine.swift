@@ -10,6 +10,7 @@ extension LivelineRenderer {
         points: [LivelinePoint],
         smoothValue: Double,
         now: TimeInterval,
+        includesLiveValue: Bool,
         showFill: Bool,
         hoverX: CGFloat?,
         scrubAmount: Double,
@@ -131,9 +132,9 @@ extension LivelineRenderer {
             stroke(&clipped, opacity: lineAlpha)
         }
 
-        // With the live edge out of view, the scale may not reach the live price.
+        // A scale fitted to history may not reach the live price.
         let liveY = layout.clampedY(for: smoothValue)
-        if !skipDashLine, showsLiveEdge || liveY == layout.y(for: smoothValue) {
+        if !skipDashLine, includesLiveValue || liveY == layout.y(for: smoothValue) {
             let currentY = reveal < 1 ? centerY + (liveY - centerY) * CGFloat(reveal) : liveY
             var dash = Path()
             dash.move(to: CGPoint(x: layout.plotLeftX, y: currentY))
