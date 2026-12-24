@@ -16,7 +16,8 @@
   moves the scale; it counts again once the live edge is back in view.
 - Lines, multi-series lines, steps, range bands and stacked areas start at the
   edge of the plot however far apart their samples are, instead of at the first
-  sample in view. The value axis fits what they show there.
+  sample in view. The value axis fits what they show there, and tooltips select
+  only samples inside the plot.
 
 ## 0.9.0 - 2026-12-22
 

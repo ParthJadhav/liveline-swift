@@ -18,7 +18,9 @@ enum LivelineInteractionBuilder {
     ) -> LivelineInteractionSnapshot {
         LivelineInteractionSnapshot(
             layout: layout,
-            points: prepared.hoverPoints,
+            points: behavior == .discrete
+                ? prepared.hoverPoints.livelineVisible(in: selectableRange(for: content, in: layout))
+                : prepared.hoverPoints,
             behavior: behavior,
             isEnabled: configuration.resolvesTooltipSelection,
             targets: includeTargets ? targets(
@@ -43,6 +45,17 @@ enum LivelineInteractionBuilder {
     ) -> [LivelinePoint] {
         guard case let .stackedAreas(_, style) = content, style.baseline == .centered else { return [] }
         return prepared.rangePoints
+    }
+
+    /// The times of the samples hover can select. Charts that connect their
+    /// samples read the ones just before the plot only to draw what enters it.
+    private static func selectableRange(
+        for content: LivelineChartContent, in layout: LivelineLayout
+    ) -> ClosedRange<TimeInterval> {
+        switch content {
+        case .line, .series, .steps, .range, .stackedAreas: layout.visibleRange
+        default: layout.sampleRange
+        }
     }
 
     private static func targetScope(
@@ -73,11 +86,11 @@ enum LivelineInteractionBuilder {
     ) -> [LivelineInteractionTarget] {
         let value = configuration.formatValue
         let time = configuration.formatTime
-        let visibleRange = layout.sampleRange
+        let visibleRange = selectableRange(for: content, in: layout)
 
         switch content {
         case .line:
-            return interactionSlice(prepared.primaryVisible, nearestTo: targetLocation, layout: layout).map {
+            return interactionSlice(prepared.primaryVisible.livelineVisible(in: visibleRange), nearestTo: targetLocation, layout: layout).map {
                 xTarget(point: $0, anchorValue: $0.value, heading: time($0.time), rows: [
                     row(LivelineStrings.labelValue, value($0.value), palette.line),
                 ], layout: layout)
@@ -200,10 +213,10 @@ enum LivelineInteractionBuilder {
             }
 
         case let .stackedBars(data, style):
-            return stackedTargets(data: data, mode: style.mode, colors: style.colors, layout: layout, palette: palette, targetLocation: targetLocation, value: value, time: time)
+            return stackedTargets(data: data.livelineVisible(in: visibleRange), mode: style.mode, colors: style.colors, layout: layout, palette: palette, targetLocation: targetLocation, value: value, time: time)
 
         case let .stackedAreas(data, style):
-            return stackedTargets(data: data, mode: style.mode, baseline: style.baseline, colors: style.colors, layout: layout, palette: palette, targetLocation: targetLocation, value: value, time: time)
+            return stackedTargets(data: data.livelineVisible(in: visibleRange), mode: style.mode, baseline: style.baseline, colors: style.colors, layout: layout, palette: palette, targetLocation: targetLocation, value: value, time: time)
 
         case let .timeline(items, style):
             let geometry = LivelineRenderer.timelineGeometry(
@@ -577,10 +590,8 @@ enum LivelineInteractionBuilder {
                 rightEdge: layout.rightEdge,
                 includesLiveValue: state?.includesLiveValue ?? true
             ).filter(\.hasVisibleSlice)
-            guard let primary = lines.first else {
-                return []
-            }
-            return interactionSlice(primary.points, nearestTo: targetLocation, layout: layout).map { point in
+            let samples = lines.lazy.map { $0.points.livelineVisible(in: visibleRange) }.first { !$0.isEmpty } ?? []
+            return interactionSlice(samples, nearestTo: targetLocation, layout: layout).map { point in
                 let rows = lines.compactMap { entry -> LivelineTooltipRow? in
                     guard let interpolated = LivelineMath.interpolateOrdered(
                         points: entry.line,
@@ -656,8 +667,7 @@ enum LivelineInteractionBuilder {
         value: (Double) -> String,
         time: (TimeInterval) -> String
     ) -> [LivelineInteractionTarget] {
-        let visible = data.livelineVisible(in: layout.sampleRange)
-        return interactionSlice(visible, nearestTo: targetLocation, layout: layout).map { point in
+        return interactionSlice(data, nearestTo: targetLocation, layout: layout).map { point in
             let segments = LivelineMath.stackedSegments(values: point.values, mode: mode, baseline: baseline)
             let signedValues = LivelineMath.stackedLayerValues(values: point.values, segments: segments)
             var rows = signedValues.enumerated().map { index, signedValue in

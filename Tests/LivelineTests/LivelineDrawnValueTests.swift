@@ -592,18 +592,24 @@ final class LivelineDrawnValueTests: XCTestCase {
         }
     }
 
+    /// What `onHover` reports and the tooltip selects with the pointer at `time`.
+    @MainActor
+    private func hover(
+        _ content: LivelineChartContent, at time: Double, rightEdge: Double, window: Double, isRTL: Bool = false
+    ) throws -> (point: LivelineHoverPoint?, tooltip: LivelineTooltipSelection?, layout: LivelineLayout) {
+        let state = LivelineRenderState()
+        _ = try draw(content, frozenRightEdge: rightEdge, now: 3_000, hoverTime: time, window: window, isRTL: isRTL, state: state)
+        let snapshot = try XCTUnwrap(state.interactionSnapshot)
+        let location = CGPoint(x: snapshot.layout.x(for: time), y: 100)
+        return (
+            LivelineHoverResolver.resolve(location: location, snapshot: snapshot),
+            LivelineHoverResolver.resolveSelection(location: location, snapshot: snapshot),
+            snapshot.layout
+        )
+    }
+
     @MainActor
     func testHoverFollowsTheStretchCarriedInFromBeforeThePlot() throws {
-        func hover(_ content: LivelineChartContent, at time: Double, rightEdge: Double, window: Double) throws -> (point: LivelineHoverPoint?, tooltip: LivelineTooltipSelection?) {
-            let state = LivelineRenderState()
-            _ = try draw(content, frozenRightEdge: rightEdge, now: 3_000, hoverTime: time, window: window, state: state)
-            let snapshot = try XCTUnwrap(state.interactionSnapshot)
-            let location = CGPoint(x: snapshot.layout.x(for: time), y: 100)
-            return (
-                LivelineHoverResolver.resolve(location: location, snapshot: snapshot),
-                LivelineHoverResolver.resolveSelection(location: location, snapshot: snapshot)
-            )
-        }
         for (name, content) in connected(sparse, value: 300) {
             let opening = try hover(content, at: 612, rightEdge: 1_205, window: 600)
             XCTAssertEqual(opening.tooltip?.hover.time, 660, "\(name): the tooltip left the samples in view")
@@ -628,6 +634,58 @@ final class LivelineDrawnValueTests: XCTestCase {
         let rows = try XCTUnwrap(hover(mixed, at: 630, rightEdge: 1_205, window: 600).tooltip).rows
         XCTAssertEqual(rows.map(\.label), ["frequent", "sparse"])
         XCTAssertEqual(rows.last?.value, LivelineChartConfiguration().formatValue(63))
+    }
+
+    @MainActor
+    func testHoverNeverSelectsASampleJustBeforeThePlot() throws {
+        for isRTL in [false, true] {
+            for (name, content) in connected(sparse, value: 300) {
+                // The plot opens at 601, a second after a sample and 59 before the next.
+                let only = try hover(content, at: 603, rightEdge: 641, window: 40, isRTL: isRTL)
+                XCTAssertTrue(only.tooltip?.rows.isEmpty ?? true, "\(name) has no sample in view to select, RTL \(isRTL)")
+                if ["line", "series", "range"].contains(name) {
+                    let value = name == "range" ? 59.8 : 60.3
+                    for point in [only.point, only.tooltip?.hover] {
+                        XCTAssertEqual(try XCTUnwrap(point).time, 603, accuracy: 0.01, name)
+                        XCTAssertEqual(try XCTUnwrap(point).value, value, accuracy: 0.01, name)
+                    }
+                } else {
+                    XCTAssertNil(only.point, name)
+                    XCTAssertNil(only.tooltip, name)
+                }
+                // With one in view, that is the sample to select, however far the pointer is from it.
+                let next = try hover(content, at: 603, rightEdge: 671, window: 70, isRTL: isRTL)
+                XCTAssertEqual(next.tooltip?.hover.time, 660, "\(name), RTL \(isRTL)")
+            }
+
+            // Every 5 s, as the plot scrolls from one sample to the next.
+            let data = stride(from: 0.0, through: 300, by: 5).map { LivelinePoint(time: $0, value: $0 / 10) }
+            for (name, content) in connected(data, value: 30) {
+                for rightEdge in stride(from: 130.0, to: 135, by: 0.5) {
+                    let (point, tooltip, layout) = try hover(content, at: rightEdge - 29.9, rightEdge: rightEdge, window: 30, isRTL: isRTL)
+                    let selected = try XCTUnwrap(tooltip)
+                    XCTAssertFalse(selected.rows.isEmpty, name)
+                    for x in [selected.anchor.x, selected.hover.x, try XCTUnwrap(point).x] {
+                        XCTAssertGreaterThanOrEqual(x, layout.plotLeftX - 0.01, "\(name) up to \(rightEdge), RTL \(isRTL)")
+                        XCTAssertLessThanOrEqual(x, layout.rightX + 0.01, "\(name) up to \(rightEdge), RTL \(isRTL)")
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testATooltipSelectsFromTheFirstSeriesWithASampleInThePlot() throws {
+        // The first series has two samples just before the plot opens at 601, and none in it.
+        let paused = [599.5, 600.5, 900].map { LivelinePoint(time: $0, value: 5) }
+        let frequent = stride(from: 0.0, through: 3_000, by: 10).map { LivelinePoint(time: $0, value: 100) }
+        let content = LivelineChartContent.series([
+            LivelineSeries(id: "paused", data: paused, value: 5, color: .red),
+            LivelineSeries(id: "frequent", data: frequent, value: 100, color: .blue),
+        ])
+        let tooltip = try XCTUnwrap(hover(content, at: 603, rightEdge: 641, window: 40).tooltip)
+        XCTAssertEqual(tooltip.hover.time, 610)
+        XCTAssertEqual(tooltip.rows.map(\.label), ["paused", "frequent"])
     }
 
     @MainActor
