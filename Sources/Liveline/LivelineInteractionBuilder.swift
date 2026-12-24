@@ -33,8 +33,16 @@ enum LivelineInteractionBuilder {
                 displayScale: displayScale,
                 state: state
             ) : [],
-            targetScope: targetScope(for: content, at: targetLocation)
+            targetScope: targetScope(for: content, at: targetLocation),
+            centeredStackBounds: centeredStackBounds(for: content, prepared: prepared)
         )
+    }
+
+    private static func centeredStackBounds(
+        for content: LivelineChartContent, prepared: LivelinePreparedChart
+    ) -> [LivelinePoint] {
+        guard case let .stackedAreas(_, style) = content, style.baseline == .centered else { return [] }
+        return prepared.rangePoints
     }
 
     private static func targetScope(

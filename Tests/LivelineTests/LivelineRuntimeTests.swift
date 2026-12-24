@@ -903,6 +903,73 @@ final class LivelineRuntimeTests: XCTestCase {
         )
     }
 
+    func testStackedAreaHoverReportsTheTotalAtAPositionOnTheStack() throws {
+        func hover(
+            _ values: [[Double]],
+            _ style: LivelineStackedAreaStyle,
+            includeTargets: Bool
+        ) throws -> (point: LivelineHoverPoint, layout: LivelineLayout) {
+            let content = LivelineChartContent.stackedAreas(
+                data: values.enumerated().map {
+                    LivelineStackedPoint(time: TimeInterval($0.offset + 1), values: $0.element)
+                },
+                style: style
+            )
+            let configuration = LivelineChartConfiguration(window: 10, scrub: true, paused: true)
+            let prepared = LivelineChartPreparer.prepare(
+                for: content,
+                hiddenSeries: [],
+                leftEdge: 0,
+                rightEdge: 10,
+                config: configuration
+            )
+            let range = try XCTUnwrap(prepared.rangeOverride)
+            let layout = LivelineLayout(
+                size: CGSize(width: 320, height: 220),
+                padding: LivelineResolvedPadding(top: 12, right: 12, bottom: 28, left: 12),
+                minValue: range.lowerBound,
+                maxValue: range.upperBound,
+                leftEdge: 0,
+                rightEdge: 10
+            )
+            let snapshot = LivelineInteractionBuilder.snapshot(
+                content: content,
+                prepared: prepared,
+                layout: layout,
+                palette: LivelinePalette.resolve(accent: .blue, mode: .dark, lineWidth: 2),
+                configuration: configuration,
+                hiddenSeries: [],
+                behavior: content.semantics().capabilities.hoverBehavior,
+                includeTargets: includeTargets
+            )
+            let location = CGPoint(x: layout.x(for: 2), y: layout.y(for: 0))
+            return (try XCTUnwrap(LivelineHoverResolver.resolve(location: location, snapshot: snapshot)), layout)
+        }
+
+        // The first event resolves from an idle snapshot, later ones from a
+        // targeted snapshot. Both must agree.
+        for includeTargets in [false, true] {
+            // `top` is the upper edge of the second point's layers.
+            let centered: [(values: [[Double]], mode: LivelineStackMode, total: Double, top: Double)] = [
+                ([[2, 3], [4, 4]], .standard, 8, 4),
+                ([[2, 3], [4, 4]], .normalized, 1, 0.5),
+                ([[-2, -3], [-4, -4]], .standard, -8, 4),
+                ([[2, -3], [6, -2]], .standard, 4, 4),
+            ]
+            for (values, mode, total, top) in centered {
+                let style = LivelineStackedAreaStyle(mode: mode, baseline: .centered)
+                let (point, layout) = try hover(values, style, includeTargets: includeTargets)
+                XCTAssertEqual(point.time, 2)
+                XCTAssertEqual(point.value, total, accuracy: 1e-9)
+                XCTAssertEqual(point.y, layout.y(for: top), accuracy: 1e-6, "\(values) \(mode)")
+            }
+
+            let (zero, layout) = try hover([[2, 3], [4, 4]], LivelineStackedAreaStyle(), includeTargets: includeTargets)
+            XCTAssertEqual(zero.value, 8)
+            XCTAssertEqual(zero.y, layout.y(for: 8), accuracy: 1e-6)
+        }
+    }
+
     func testTargetedDenseSnapshotFormatsOnlyTheNearestPoint() {
         let points = (0..<100).map { LivelinePoint(time: Double($0), value: Double($0)) }
         let content = LivelineChartContent.line(data: points, value: 99)

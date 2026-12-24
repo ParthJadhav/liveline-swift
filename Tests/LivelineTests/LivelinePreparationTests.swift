@@ -691,6 +691,47 @@ final class LivelinePreparationTests: XCTestCase {
         )
     }
 
+    func testCenteredStackedAreaRangeIsSymmetricAroundTheMidline() throws {
+        func prepare(_ values: [[Double]], _ style: LivelineStackedAreaStyle) -> LivelinePreparedChart {
+            LivelineChartPreparer.prepare(
+                for: .stackedAreas(
+                    data: values.enumerated().map {
+                        LivelineStackedPoint(time: TimeInterval($0.offset + 1), values: $0.element)
+                    },
+                    style: style
+                ),
+                hiddenSeries: [],
+                leftEdge: 0,
+                rightEdge: 10,
+                config: LivelineChartConfiguration()
+            )
+        }
+        let values: [[Double]] = [[2, 3], [4, 4]]
+
+        // Layers span -4...4, plus the usual 12% margin. The total of 8 is still
+        // the reported value, but no layer reaches it.
+        let centered = prepare(values, LivelineStackedAreaStyle(baseline: .centered))
+        let centeredRange = try XCTUnwrap(centered.rangeOverride)
+        XCTAssertEqual(centeredRange.lowerBound, -4.96, accuracy: 1e-9)
+        XCTAssertEqual(centeredRange.upperBound, 4.96, accuracy: 1e-9)
+        XCTAssertEqual(centered.primaryValue, 8)
+
+        let zeroRange = try XCTUnwrap(prepare(values, LivelineStackedAreaStyle()).rangeOverride)
+        XCTAssertEqual(zeroRange.lowerBound, -0.96, accuracy: 1e-9)
+        XCTAssertEqual(zeroRange.upperBound, 8.96, accuracy: 1e-9)
+
+        let normalized = prepare(values, LivelineStackedAreaStyle(mode: .normalized, baseline: .centered))
+        let normalizedRange = try XCTUnwrap(normalized.rangeOverride)
+        XCTAssertEqual(normalizedRange.lowerBound, -0.62, accuracy: 1e-9)
+        XCTAssertEqual(normalizedRange.upperBound, 0.62, accuracy: 1e-9)
+        XCTAssertEqual(normalized.primaryValue, 1)
+
+        let negative = prepare([[-2, -3], [-4, -4]], LivelineStackedAreaStyle(baseline: .centered))
+        let negativeRange = try XCTUnwrap(negative.rangeOverride)
+        XCTAssertEqual(negativeRange.lowerBound, -4.96, accuracy: 1e-9)
+        XCTAssertEqual(negativeRange.upperBound, 4.96, accuracy: 1e-9)
+    }
+
     func testBulletPreparationUsesTheMeasureAxisAsItsValueRange() {
         let style = LivelineBulletStyle(
             measure: 72,
