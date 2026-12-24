@@ -1194,6 +1194,30 @@ final class LivelinePreparationTests: XCTestCase {
         )
     }
 
+    func testAFlatLineKeepsTheMarginOfAFlatAxis() {
+        func contents(_ values: [Double]) -> [(String, LivelineChartContent)] {
+            let data = values.enumerated().map { LivelinePoint(time: Double($0.offset) * 100, value: $0.element) }
+            return [
+                ("line", .line(data: data, value: values[0])),
+                ("series", .series([LivelineSeries(id: "a", data: data, value: values[0], color: .blue)])),
+                ("range", .range(data: data.map { .init(time: $0.time, lower: $0.value, upper: $0.value) }, style: .init())),
+            ]
+        }
+        // An edge value a rounding error off the samples would shrink the axis to that error.
+        for value in [50, 0.1, 1.7, 63_412.37] {
+            for (name, content) in contents([value, value, value]) {
+                for leftEdge in stride(from: 1.0, to: 100, by: 7) {
+                    assertEqual(fitted(content, leftEdge, 210), range(of: value), "\(name) at \(value) from \(leftEdge)")
+                    assertEqual(fitted(content, leftEdge, leftEdge + 0.5), range(of: value), "\(name) at \(value) across \(leftEdge)")
+                }
+            }
+        }
+        // The line comes in on a sample at the edge itself, so it is flat from there on.
+        for (name, content) in contents([0.4, 0.1, 0.1]) {
+            assertEqual(fitted(content, 100, 210), range(of: 0.1), name)
+        }
+    }
+
     func testTheAxisOfFrequentSamplesFitsTheSamplesAlone() {
         // Two samples sit just before the edge, falling fast enough to overshoot if the line were extended.
         let data = [100.0, 60, 50, 52, 51].enumerated().map { LivelinePoint(time: 98.5 + Double($0.offset), value: $0.element) }

@@ -227,7 +227,7 @@ enum LivelineChartPreparer {
                 switch style.position {
                 case .leading: [after.value]
                 case .center: [progress < 0.5 ? before.value : after.value]
-                case .trailing: [progress < 1 ? before.value : after.value]
+                case .trailing: [before.value]
                 }
             }
             let (visible, source) = window(data, range: sampleRange, edgeValues: edges)
@@ -605,14 +605,14 @@ enum LivelineChartPreparer {
     /// What `connected` samples show at the left edge on the way in from an
     /// earlier one, and at the right edge too when the plot lies between the
     /// two. `values` gets those two samples and how far the edge is from the
-    /// first to the second.
+    /// first to the second. A sample on the edge itself is in view already.
     private static func edgeValues<Element: LivelineTimedDatum>(
         _ connected: [Element],
         leftEdge: TimeInterval,
         rightEdge: TimeInterval,
         values: (_ before: Element, _ after: Element, _ progress: Double) -> [Double]
     ) -> [LivelinePoint] {
-        guard connected.count >= 2, connected[0].time < leftEdge, connected[1].time >= leftEdge else { return [] }
+        guard connected.count >= 2, connected[0].time < leftEdge, connected[1].time > leftEdge else { return [] }
         let before = connected[0], after = connected[1]
         return (after.time > rightEdge ? [leftEdge, rightEdge] : [leftEdge]).flatMap { edge in
             values(before, after, (edge - before.time) / (after.time - before.time))
@@ -633,7 +633,7 @@ enum LivelineChartPreparer {
         if line.count == 1, line[0].time == leftEdge { return line }
         let straight = edgeValues(line, leftEdge: leftEdge, rightEdge: rightEdge) { [mix($0.value, $1.value, $2)] }
         let curve = data.livelineCurve(across: leftEdge...rightEdge, liveValue: liveValue)
-        guard let entry = curve.firstIndex(where: { $0.time >= leftEdge }), entry > 0 else { return straight }
+        guard let entry = curve.firstIndex(where: { $0.time >= leftEdge }), entry > 0, curve[entry].time > leftEdge else { return straight }
         // Two samples past this stretch are the furthest that bend it.
         let points = curve.prefix(entry + 3).map { CGPoint(x: $0.time, y: $0.value) }
         let edges = curve[entry].time > rightEdge ? [leftEdge, rightEdge] : [leftEdge]

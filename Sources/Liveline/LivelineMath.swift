@@ -333,10 +333,13 @@ enum LivelineMath {
         let start = points[index], end = points[index + 1]
         let width = end.x - start.x
         let t = (x - start.x) / width
-        let control1 = start.y + tangents[index] * width / 3
-        let control2 = end.y - tangents[index + 1] * width / 3
+        // Heights over the start, so a flat stretch comes out exactly flat. Off by
+        // a rounding error, it would lose the margin a flat axis gets.
+        let rise = end.y - start.y
+        let control1 = tangents[index] * width / 3
+        let control2 = rise - tangents[index + 1] * width / 3
         let s = 1 - t
-        return s * s * s * start.y + 3 * s * s * t * control1 + 3 * s * t * t * control2 + t * t * t * end.y
+        return start.y + 3 * s * s * t * control1 + 3 * s * t * t * control2 + t * t * t * rise
     }
 
     private static func monotoneTangents(points: [CGPoint]) -> [CGFloat] {
