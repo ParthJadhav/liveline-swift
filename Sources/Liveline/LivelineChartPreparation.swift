@@ -316,7 +316,13 @@ enum LivelineChartPreparer {
                     LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode))
                 },
                 rangePoints: rangePoints,
-                rangeOverride: rangeOverride(bounds: rangePoints, primaryValue: primaryValue, config: config),
+                // A centered stack only reaches half its total either side of the
+                // midline, so fitting the total would push it off center.
+                rangeOverride: rangeOverride(
+                    bounds: rangePoints,
+                    primaryValue: style.baseline == .centered ? 0 : primaryValue,
+                    config: config
+                ),
                 primaryValue: primaryValue
             )
 
