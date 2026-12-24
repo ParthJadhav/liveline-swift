@@ -697,5 +697,99 @@ final class LivelineDrawnValueTests: XCTestCase {
         let brightness = try [hovered, idle].map { try XCTUnwrap($0.image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)).brightnessComponent }
         XCTAssertGreaterThan(abs(brightness[0] - brightness[1]), 0.03)
     }
+
+    /// Five bars in one lane, ten seconds apart and eight long.
+    private let timelineItems = (0..<5).map {
+        LivelineTimelineItem(id: "\($0)", label: "\($0)", start: Double($0) * 10, end: Double($0) * 10 + 8, lane: 0)
+    }
+
+    /// The default colors, one for each bar, and fewer than there are bars.
+    private let timelineColors: [[Color]] = [[], [.red, .green, .blue, .orange, .purple], [.red, .green]]
+
+    @MainActor
+    func testTimelineBarsKeepTheirColorsWhenTheOldestLeavesTheWindow() throws {
+        for colors in timelineColors {
+            func color(ofBar index: Int, rightEdge: Double, window: Double, items: [LivelineTimelineItem]) throws -> [CGFloat] {
+                let content = LivelineChartContent.timeline(data: items, style: .init(colors: colors, showsLabels: false))
+                let (drawn, image) = try draw(content, frozenRightEdge: rightEdge, now: 100, window: window, fadeEffects: false)
+                let x = Int(drawn.layout.x(for: Double(index) * 10 + 4))
+                let y = Int(drawn.layout.padding.top + drawn.layout.chartHeight / 2)
+                let pixel = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                return [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
+            }
+            func differs(_ lhs: [CGFloat], _ rhs: [CGFloat]) -> Bool {
+                zip(lhs, rhs).contains { abs($0 - $1) > 0.02 }
+            }
+            let oldest = Array(timelineItems.prefix(4))
+            let before = try (0..<4).map { try color(ofBar: $0, rightEdge: 39, window: 38, items: oldest) }
+            for index in 1..<4 {
+                XCTAssertTrue(differs(before[index - 1], before[index]), "bars \(index - 1) and \(index) look the same")
+            }
+            // Panned, on a shorter window, and with a newer bar pushing the oldest out.
+            for (rightEdge, window, items) in [(47.0, 38.0, oldest), (39, 30, oldest), (49, 40, timelineItems)] {
+                for index in 1..<4 {
+                    let after = try color(ofBar: index, rightEdge: rightEdge, window: window, items: items)
+                    XCTAssertFalse(
+                        differs(before[index], after),
+                        "bar \(index) went from \(before[index]) to \(after) at \(rightEdge), \(colors.count) colors"
+                    )
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testTimelineTooltipsKeepTheirColorsWhenTheOldestLeavesTheWindow() throws {
+        for colors in timelineColors {
+            let content = LivelineChartContent.timeline(data: timelineItems, style: .init(colors: colors))
+            func tooltips(rightEdge: Double) throws -> [String?: [LivelineTooltipRow]] {
+                let layout = try XCTUnwrap(draw(content, frozenRightEdge: rightEdge, now: 100, window: 38).drawn.layout)
+                let configuration = LivelineChartConfiguration()
+                let snapshot = LivelineInteractionBuilder.snapshot(
+                    content: content,
+                    prepared: LivelineChartPreparer.prepare(
+                        for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge, config: configuration
+                    ),
+                    layout: layout, palette: .resolve(accent: .blue, mode: .light, lineWidth: 2),
+                    configuration: configuration, hiddenSeries: [], behavior: .none
+                )
+                return Dictionary(uniqueKeysWithValues: snapshot.targets.map { ($0.selection.heading, $0.selection.rows) })
+            }
+            let before = try tooltips(rightEdge: 39), after = try tooltips(rightEdge: 47)
+            XCTAssertNotNil(before["0"])
+            XCTAssertNil(after["0"], "the oldest bar is still in view")
+            for label in ["1", "2", "3"] {
+                let rows = try (before: XCTUnwrap(before[label]), after: XCTUnwrap(after[label]))
+                XCTAssertEqual(rows.before.map(\.value), rows.after.map(\.value))
+                XCTAssertEqual(rows.before.map(\.color), rows.after.map(\.color), "bar \(label), \(colors.count) colors")
+            }
+        }
+    }
+
+    @MainActor
+    func testTimelineBarsOutOfViewDoNotDelayTheReveal() throws {
+        // One color throughout, so only the bars' widths can differ.
+        func shownPixels(_ items: [LivelineTimelineItem], frames: Int) throws -> Int {
+            let content = LivelineChartContent.timeline(data: items, style: .init(colors: [.blue], showsLabels: false))
+            let state = LivelineRenderState()
+            var shown = 0
+            for frame in 0..<frames {
+                let (drawn, image) = try draw(
+                    content, frozenRightEdge: 49, now: 100 + Double(frame) / 60, settles: false, state: state
+                )
+                let y = Int(drawn.layout.padding.top + drawn.layout.chartHeight / 2)
+                shown = (0..<image.pixelsWide).filter { x in
+                    guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
+                    return color.blueComponent - color.redComponent > 0.6
+                }.count
+            }
+            return shown
+        }
+        let inView = Array(timelineItems.suffix(3))
+        let partway = try shownPixels(inView, frames: 8)
+        XCTAssertGreaterThan(partway, 0)
+        XCTAssertLessThan(partway, try shownPixels(inView, frames: 60))
+        XCTAssertLessThan(abs(try shownPixels(timelineItems, frames: 8) - partway), 4)
+    }
 }
 #endif

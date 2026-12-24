@@ -127,21 +127,24 @@ struct LivelineBulletGeometry {
 }
 
 extension LivelineRenderer {
+    /// Marks for the items in view. `items` is the full list: an item's color is
+    /// its place there, so it stays the same as others leave the window.
     static func timelineGeometry(
         items: [LivelineTimelineItem],
-        totalLaneCount: Int? = nil,
         style: LivelineTimelineStyle,
         layout: LivelineLayout,
         palette: LivelinePalette,
         reveal: Double
     ) -> LivelineTimelineGeometry {
         let progress = LivelineMath.easedReveal(reveal)
-        let visibleLaneCount = (items.map(\.lane).max() ?? 0) + 1
-        let laneCount = max(totalLaneCount ?? visibleLaneCount, visibleLaneCount, 1)
+        let laneCount = items.livelineLaneCount
         let laneHeight = layout.chartHeight / CGFloat(laneCount)
         let barHeight = max(laneHeight * style.resolvedBarHeightRatio, 3)
-        let marks = items.enumerated().compactMap { index, item -> LivelineTimelineMark? in
-            let localReveal = LivelineMath.staggeredReveal(index: index, count: items.count, reveal: reveal)
+        let visibleRange = layout.visibleRange
+        let visible = items.enumerated().filter { $0.element.livelineOverlaps(visibleRange) }
+        let marks = visible.enumerated().compactMap { visibleIndex, entry -> LivelineTimelineMark? in
+            let (index, item) = entry
+            let localReveal = LivelineMath.staggeredReveal(index: visibleIndex, count: visible.count, reveal: reveal)
             guard localReveal > 0.001 else { return nil }
             let x1 = layout.x(for: item.start)
             let x2 = layout.x(for: item.end)

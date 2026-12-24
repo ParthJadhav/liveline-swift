@@ -18,6 +18,7 @@
   edge of the plot however far apart their samples are, instead of at the first
   sample in view. The value axis fits what they show there, and tooltips select
   only samples inside the plot.
+- Timeline items keep their color when older ones leave the window.
 
 ## 0.9.0 - 2026-12-22
 
