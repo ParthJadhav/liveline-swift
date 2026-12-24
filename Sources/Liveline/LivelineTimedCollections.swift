@@ -41,6 +41,21 @@ extension Array where Element: LivelineTimedDatum {
         return index < count ? self[index] : nil
     }
 
+    func livelineLast(before time: TimeInterval) -> Element? {
+        let index = lowerBound(for: time)
+        return index > 0 ? self[index - 1] : nil
+    }
+
+    /// What a chart that connects its samples draws of `range`: the samples in
+    /// it, carried in by the last one before it. A range between two samples is
+    /// crossed from one to the other.
+    func livelineConnected(across range: ClosedRange<TimeInterval>) -> [Element] {
+        let lower = lowerBound(for: range.lowerBound)
+        let upper = upperBound(for: range.upperBound)
+        if lower < upper { return Array(self[Swift.max(lower - 1, 0)..<upper]) }
+        return lower > 0 && upper < count ? [self[lower - 1], self[upper]] : []
+    }
+
     private func lowerBound(for time: TimeInterval) -> Int {
         var lower = 0
         var upper = count

@@ -1048,4 +1048,138 @@ final class LivelinePreparationTests: XCTestCase {
         XCTAssertEqual(prepared([4, 2, 3]).primaryValue, 9)
         XCTAssertEqual(prepared([4, 2, 3]).primaryValue, 9)
     }
+
+    /// 1,000 at t=0, then 10 at t=100 and t=200: from t=90 a straight line has 109 left to show.
+    private let drop = [
+        LivelinePoint(time: 0, value: 1_000), LivelinePoint(time: 100, value: 10), LivelinePoint(time: 200, value: 10),
+    ]
+
+    private func fitted(
+        _ content: LivelineChartContent, _ leftEdge: TimeInterval, _ rightEdge: TimeInterval, state: LivelineRenderState? = nil
+    ) -> ClosedRange<Double> {
+        let configuration = LivelineChartConfiguration()
+        let prepared = LivelineChartPreparer.prepare(
+            for: content.normalized(), hiddenSeries: [], leftEdge: leftEdge, rightEdge: rightEdge,
+            config: configuration, includesLiveValue: false, state: state
+        )
+        return LivelineRenderer.valueRange(
+            renderData: prepared, smoothValue: 10, includesLiveValue: false,
+            visibleTimeRange: leftEdge...rightEdge, config: configuration
+        )
+    }
+
+    /// The range a chart fits to these values, margin included.
+    private func range(of values: Double...) -> ClosedRange<Double> {
+        LivelineMath.computeRange(
+            points: values.map { LivelinePoint(time: 0, value: $0) }, currentValue: 0, includesCurrentValue: false,
+            referenceValue: nil, exaggerate: false
+        )
+    }
+
+    private func assertEqual(
+        _ lhs: ClosedRange<Double>, _ rhs: ClosedRange<Double>, _ message: String = "", file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertEqual(lhs.lowerBound, rhs.lowerBound, accuracy: 1e-6, message, file: file, line: line)
+        XCTAssertEqual(lhs.upperBound, rhs.upperBound, accuracy: 1e-6, message, file: file, line: line)
+    }
+
+    func testTheAxisFitsWhatEntersThePlotButNotTheSampleItComesFrom() {
+        let contents: [(String, LivelineChartContent)] = [
+            ("line", .line(data: drop, value: 10)),
+            ("series", .series([LivelineSeries(id: "a", data: drop, value: 10, color: .blue)])),
+            ("range", .range(data: drop.map { .init(time: $0.time, lower: $0.value, upper: $0.value) }, style: .init())),
+        ]
+        for (name, content) in contents {
+            assertEqual(fitted(content, 90, 210), range(of: 10, 109), name)
+            // Between two samples it fits both edges, and nothing else.
+            assertEqual(fitted(content, 80, 90), range(of: 208, 109), name)
+        }
+        let areas = LivelineChartContent.stackedAreas(data: drop.map { .init(time: $0.time, values: [$0.value]) }, style: .init())
+        assertEqual(fitted(areas, 90, 210), range(of: 0, 109))
+        assertEqual(fitted(areas, 80, 90), range(of: 0, 208))
+        let centered = LivelineChartContent.stackedAreas(
+            data: drop.map { .init(time: $0.time, values: [$0.value]) }, style: .init(baseline: .centered)
+        )
+        assertEqual(fitted(centered, 90, 210), range(of: -54.5, 54.5))
+    }
+
+    func testTheStepAxisFitsTheLevelHeldAtTheLeftEdge() {
+        func steps(_ position: LivelineStepPosition) -> LivelineChartContent {
+            .steps(data: drop, value: 10, style: .init(position: position))
+        }
+        // The level changes at t=100, halfway there, or at once.
+        assertEqual(fitted(steps(.trailing), 90, 210), range(of: 10, 1_000))
+        assertEqual(fitted(steps(.center), 90, 210), range(of: 10))
+        assertEqual(fitted(steps(.center), 40, 210), range(of: 10, 1_000))
+        assertEqual(fitted(steps(.leading), 90, 210), range(of: 10))
+        assertEqual(fitted(steps(.trailing), 40, 60), range(of: 1_000))
+        assertEqual(fitted(steps(.center), 40, 60), range(of: 10, 1_000))
+        assertEqual(fitted(steps(.leading), 40, 60), range(of: 10))
+
+        // The same data and window, so only the position can tell the cached charts apart.
+        let state = LivelineRenderState()
+        assertEqual(fitted(steps(.trailing), 90, 210, state: state), range(of: 10, 1_000))
+        assertEqual(fitted(steps(.leading), 90, 210, state: state), range(of: 10))
+    }
+
+    func testAxisFitsASeriesWithOneSampleInViewWithoutMakingItPrimary() {
+        let flat = stride(from: 0.0, through: 200, by: 10).map { LivelinePoint(time: $0, value: 50) }
+        let content = LivelineChartContent.series([
+            LivelineSeries(id: "sparse", data: drop, value: 7, color: .blue),
+            LivelineSeries(id: "frequent", data: flat, value: 50, color: .red),
+        ])
+        // Only the sparse series' sample at 100 is in view.
+        assertEqual(fitted(content, 90, 150), range(of: 10, 109))
+        let prepared = LivelineChartPreparer.prepare(
+            for: content, hiddenSeries: [], leftEdge: 90, rightEdge: 150, config: LivelineChartConfiguration()
+        )
+        XCTAssertEqual(prepared.primaryValue, 50)
+        XCTAssertEqual(prepared.primaryVisible.map(\.time), [90, 100, 110, 120, 130, 140, 150])
+        assertEqual(
+            LivelineRenderer.valueRange(
+                renderData: LivelineChartPreparer.prepare(
+                    for: content, hiddenSeries: ["sparse"], leftEdge: 90, rightEdge: 150,
+                    config: LivelineChartConfiguration(), includesLiveValue: false
+                ),
+                smoothValue: 50, includesLiveValue: false, visibleTimeRange: 90...150, config: LivelineChartConfiguration()
+            ),
+            range(of: 50), "a hidden series is left out"
+        )
+    }
+
+    func testTheAxisOfFrequentSamplesFitsTheSamplesAlone() {
+        // Two samples sit just before the edge, falling fast enough to overshoot if the line were extended.
+        let data = [100.0, 60, 50, 52, 51].enumerated().map { LivelinePoint(time: 98.5 + Double($0.offset), value: $0.element) }
+        for content in [
+            .line(data: data, value: 51), .series([LivelineSeries(id: "a", data: data, value: 51, color: .blue)]),
+        ] as [LivelineChartContent] {
+            assertEqual(fitted(content, 100, 110), range(of: 50, 100))
+        }
+    }
+
+    func testCarriedInSamplesKeepThePreparedChartCached() {
+        let contents: [LivelineChartContent] = [
+            .line(data: drop, value: 10),
+            .series([LivelineSeries(id: "a", data: drop, value: 10, color: .blue)]),
+            .steps(data: drop, value: 10, style: .init()),
+            .range(data: drop.map { .init(time: $0.time, lower: $0.value, upper: $0.value) }, style: .init()),
+            .stackedAreas(data: drop.map { .init(time: $0.time, values: [$0.value]) }, style: .init()),
+        ]
+        for content in contents {
+            // Windows a fraction of a pixel apart, with samples in view and with none.
+            for (left, right, step) in [(50.05, 210.05, 0.01), (50.005, 90.005, 0.005)] {
+                let state = LivelineRenderState()
+                let charts = [0, step].map { offset in
+                    LivelineChartPreparer.prepare(
+                        for: content, hiddenSeries: [], leftEdge: left + offset, rightEdge: right + offset,
+                        config: LivelineChartConfiguration(), includesLiveValue: false, state: state
+                    )
+                }
+                let name = "\(content.fingerprint.kind) up to \(right)"
+                XCTAssertTrue(charts[0].hasData, name)
+                XCTAssertTrue(charts[0].rangePointsFit(leftEdge: left + step, rightEdge: right + step), name)
+                XCTAssertTrue(charts[1].primaryVisible.livelineSharesStorage(with: charts[0].primaryVisible), name)
+            }
+        }
+    }
 }

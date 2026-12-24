@@ -607,7 +607,7 @@ extension LivelineRenderer {
     ) -> ClosedRange<Double> {
         guard let activePoint = config.activePoint,
               visibleTimeRange.contains(activePoint.time),
-              let value = activePoint.value ?? LivelineMath.interpolateOrdered(points: renderData.primaryVisible, at: activePoint.time)
+              let value = activePoint.value ?? LivelineMath.interpolateOrdered(points: renderData.hoverPoints, at: activePoint.time)
         else {
             return range
         }

@@ -2,25 +2,32 @@ import Foundation
 
 struct LivelinePreparedChart {
     let primaryVisible: [LivelinePoint]
+    /// The samples hover interpolates between. On a line that is `primaryVisible`
+    /// plus whatever carries it over the edges, which hover reads but never selects.
+    let hoverPoints: [LivelinePoint]
     let rangePoints: [LivelinePoint]
     let rangeOverride: ClosedRange<Double>?
     let primaryValue: Double
-    /// Min and max of `rangePoints`, scanned once when the chart is prepared so
-    /// each frame's value-range computation skips the O(visible) pass. Empty
-    /// range points leave the infinities, which the range computation already
-    /// treats as "no data".
+    let hasData: Bool
+    /// Min and max of `rangePoints` and the edge values, scanned once when the
+    /// chart is prepared so each frame's value-range computation skips the
+    /// O(visible) pass. Empty range points leave the infinities, which the range
+    /// computation already treats as "no data".
     let rangePointsMinimum: Double
     let rangePointsMaximum: Double
     /// Time bounds are cached alongside the value bounds so a chart prepared
     /// for a snapped, outward-rounded bucket can be checked against the exact
     /// caller window in O(1). This prevents a not-yet-visible outlier (or a
     /// just-expired point) from changing the current range on a cache hit.
+    /// Edge values stay out of them: they come from samples outside the window.
     let rangePointsEarliestTime: TimeInterval
     let rangePointsLatestTime: TimeInterval
 
     init(
         primaryVisible: [LivelinePoint],
+        hoverPoints: [LivelinePoint]? = nil,
         rangePoints: [LivelinePoint],
+        edgeValues: [LivelinePoint] = [],
         rangeOverride: ClosedRange<Double>?,
         primaryValue: Double
     ) {
@@ -34,19 +41,21 @@ struct LivelinePreparedChart {
             earliestTime = Swift.min(earliestTime, point.time)
             latestTime = Swift.max(latestTime, point.time)
         }
+        for edge in edgeValues {
+            minimum = Swift.min(minimum, edge.value)
+            maximum = Swift.max(maximum, edge.value)
+        }
 
         self.primaryVisible = primaryVisible
+        self.hoverPoints = hoverPoints ?? primaryVisible
         self.rangePoints = rangePoints
         self.rangeOverride = rangeOverride
         self.primaryValue = primaryValue
+        self.hasData = !rangePoints.isEmpty || !edgeValues.isEmpty
         self.rangePointsMinimum = minimum
         self.rangePointsMaximum = maximum
         self.rangePointsEarliestTime = earliestTime
         self.rangePointsLatestTime = latestTime
-    }
-
-    var hasData: Bool {
-        !rangePoints.isEmpty
     }
 
     func rangePointsFit(leftEdge: TimeInterval, rightEdge: TimeInterval) -> Bool {
@@ -151,10 +160,14 @@ enum LivelineChartPreparer {
         let sampleRange = LivelineRenderer.sampleRange(leftEdge: leftEdge, rightEdge: rightEdge)
         switch content {
         case let .line(data, value):
-            let (visible, source) = window(data, range: sampleRange)
+            let line = data.livelineLine(across: leftEdge...rightEdge, liveValue: includesLiveValue ? value : nil)
+            let edges = lineEdges(line, leftEdge: leftEdge, rightEdge: rightEdge)
+            let (visible, source) = window(data, range: sampleRange, edgeValues: edges)
             return LivelinePreparedChart(
                 primaryVisible: visible,
+                hoverPoints: line.isEmpty ? visible : line,
                 rangePoints: source,
+                edgeValues: edges,
                 rangeOverride: nil,
                 primaryValue: value
             )
@@ -170,8 +183,16 @@ enum LivelineChartPreparer {
             )
 
         case let .range(data, _):
-            let (_, source) = window(data, range: sampleRange)
+            let connected = data.livelineConnected(across: leftEdge...rightEdge)
+            let edges = edgeValues(connected, leftEdge: leftEdge, rightEdge: rightEdge) { before, after, progress in
+                [
+                    mix(min(before.lower, before.upper), min(after.lower, after.upper), progress),
+                    mix(max(before.lower, before.upper), max(after.lower, after.upper), progress),
+                ]
+            }
+            let (visible, source) = window(data, range: sampleRange)
             let midpoint = source.map { LivelinePoint(time: $0.time, value: $0.midpoint) }
+            let fitsEdgesOnly = visible.isEmpty && !edges.isEmpty
             let bounds = source.flatMap { point in
                 [
                     LivelinePoint(time: point.time, value: min(point.lower, point.upper)),
@@ -181,8 +202,10 @@ enum LivelineChartPreparer {
             let primaryValue = data.last?.midpoint ?? 0
             return LivelinePreparedChart(
                 primaryVisible: midpoint,
-                rangePoints: midpoint,
-                rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
+                hoverPoints: connected.isEmpty ? midpoint : connected.map { LivelinePoint(time: $0.time, value: $0.midpoint) },
+                rangePoints: fitsEdgesOnly ? [] : midpoint,
+                edgeValues: edges,
+                rangeOverride: rangeOverride(bounds: (fitsEdgesOnly ? [] : bounds) + edges, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
                 primaryValue: primaryValue
             )
 
@@ -195,11 +218,21 @@ enum LivelineChartPreparer {
                 primaryValue: value
             )
 
-        case let .steps(data, value, _):
-            let (visible, source) = window(data, range: sampleRange)
+        case let .steps(data, value, style):
+            let connected = data.livelineConnected(across: leftEdge...rightEdge)
+            let edges = edgeValues(connected, leftEdge: leftEdge, rightEdge: rightEdge) { before, after, progress in
+                // The level a step holds between two samples, not a point on the way.
+                switch style.position {
+                case .leading: [after.value]
+                case .center: [progress < 0.5 ? before.value : after.value]
+                case .trailing: [progress < 1 ? before.value : after.value]
+                }
+            }
+            let (visible, source) = window(data, range: sampleRange, edgeValues: edges)
             return LivelinePreparedChart(
                 primaryVisible: visible,
                 rangePoints: source,
+                edgeValues: edges,
                 rangeOverride: nil,
                 primaryValue: value
             )
@@ -312,7 +345,14 @@ enum LivelineChartPreparer {
             )
 
         case let .stackedAreas(data, style):
-            let (visible, source) = window(data, range: sampleRange)
+            let connected = data.livelineConnected(across: leftEdge...rightEdge)
+            let edges = edgeValues(connected, leftEdge: leftEdge, rightEdge: rightEdge) { before, after, progress in
+                let bounds = [before, after].map {
+                    LivelineMath.stackedRangePoints(points: [$0], mode: style.mode, baseline: style.baseline)
+                }
+                return zip(bounds[0], bounds[1]).map { mix($0.value, $1.value, progress) }
+            }
+            let (visible, source) = window(data, range: sampleRange, edgeValues: edges)
             let rangePoints = LivelineMath.stackedRangePoints(
                 points: source,
                 mode: style.mode,
@@ -324,10 +364,11 @@ enum LivelineChartPreparer {
                     LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode))
                 },
                 rangePoints: rangePoints,
+                edgeValues: edges,
                 // A centered stack only reaches half its total either side of the
                 // midline, so fitting the total would push it off center.
                 rangeOverride: rangeOverride(
-                    bounds: rangePoints,
+                    bounds: rangePoints + edges,
                     primaryValue: style.baseline == .centered ? 0 : primaryValue,
                     includesLiveValue: includesLiveValue,
                     config: config
@@ -493,10 +534,13 @@ enum LivelineChartPreparer {
 
         case let .series(series):
             let visibleSeries = series.filter { !hiddenSeries.contains($0.id) }
-            let renderableSlices = LivelineSeriesSelector.visibleSlices(
+            let lines = LivelineSeriesSelector.drawnLines(
                 series: visibleSeries,
-                visibleRange: sampleRange
+                leftEdge: leftEdge,
+                rightEdge: rightEdge,
+                includesLiveValue: includesLiveValue
             )
+            let renderableSlices = lines.filter(\.hasVisibleSlice)
             let globallyRenderableSeries = visibleSeries.filter(\.livelineIsRenderable)
             let visiblePoints = renderableSlices.flatMap { $0.points }
             let fallback = globallyRenderableSeries.flatMap { $0.data.livelineSuffix(LivelineRenderer.fallbackSampleCount) }
@@ -508,9 +552,12 @@ enum LivelineChartPreparer {
             let primaryVisible = renderableSlices.first?.points ?? []
             var lower = Double.infinity
             var upper = -Double.infinity
-            for slice in renderableSlices {
+            var edges: [LivelinePoint] = []
+            for slice in lines {
+                let entering = lineEdges(slice.line, leftEdge: leftEdge, rightEdge: rightEdge)
+                edges += entering
                 let range = LivelineMath.computeRange(
-                    points: slice.points,
+                    points: slice.points + entering,
                     currentValue: slice.series.value,
                     includesCurrentValue: includesLiveValue,
                     referenceValue: config.referenceLine?.value,
@@ -521,7 +568,9 @@ enum LivelineChartPreparer {
             }
             return LivelinePreparedChart(
                 primaryVisible: primaryVisible,
-                rangePoints: visiblePoints.isEmpty ? fallback : visiblePoints,
+                hoverPoints: (lines.first { $0.series.id == firstSeries?.id } ?? lines.first)?.line,
+                rangePoints: visiblePoints.isEmpty && edges.isEmpty ? fallback : visiblePoints,
+                edgeValues: edges,
                 rangeOverride: lower.isFinite && upper.isFinite ? lower...upper : nil,
                 primaryValue: firstSeries?.value ?? 0
             )
@@ -529,13 +578,48 @@ enum LivelineChartPreparer {
     }
 
     /// The samples in the window, and the ones the value range is fitted to:
-    /// the same samples, or the most recent few when none are in the window.
+    /// the same samples, or the most recent few when none are in the window and
+    /// nothing crosses it either.
     private static func window<Element: LivelineTimedDatum>(
         _ data: [Element],
-        range: ClosedRange<TimeInterval>
+        range: ClosedRange<TimeInterval>,
+        edgeValues: [LivelinePoint] = []
     ) -> (visible: [Element], source: [Element]) {
         let visible = data.livelineVisible(in: range)
-        return (visible, visible.isEmpty ? data.livelineSuffix(LivelineRenderer.fallbackSampleCount) : visible)
+        return (
+            visible,
+            visible.isEmpty && edgeValues.isEmpty ? data.livelineSuffix(LivelineRenderer.fallbackSampleCount) : visible
+        )
+    }
+
+    /// What `connected` samples show at the left edge on the way in from an
+    /// earlier one, and at the right edge too when the plot lies between the
+    /// two. `values` gets those two samples and how far the edge is from the
+    /// first to the second.
+    private static func edgeValues<Element: LivelineTimedDatum>(
+        _ connected: [Element],
+        leftEdge: TimeInterval,
+        rightEdge: TimeInterval,
+        values: (_ before: Element, _ after: Element, _ progress: Double) -> [Double]
+    ) -> [LivelinePoint] {
+        guard connected.count >= 2, connected[0].time < leftEdge, connected[1].time >= leftEdge else { return [] }
+        let before = connected[0], after = connected[1]
+        return (after.time > rightEdge ? [leftEdge, rightEdge] : [leftEdge]).flatMap { edge in
+            values(before, after, (edge - before.time) / (after.time - before.time))
+                .map { LivelinePoint(time: edge, value: $0) }
+        }
+    }
+
+    private static func lineEdges(
+        _ line: [LivelinePoint], leftEdge: TimeInterval, rightEdge: TimeInterval
+    ) -> [LivelinePoint] {
+        // A held live value is the whole line.
+        if line.count == 1, line[0].time == leftEdge { return line }
+        return edgeValues(line, leftEdge: leftEdge, rightEdge: rightEdge) { [mix($0.value, $1.value, $2)] }
+    }
+
+    private static func mix(_ start: Double, _ end: Double, _ progress: Double) -> Double {
+        start + (end - start) * progress
     }
 
     private static func rangeOverride(

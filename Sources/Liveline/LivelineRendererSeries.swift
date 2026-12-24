@@ -28,7 +28,9 @@ extension LivelineRenderer {
             var layer = context
             layer.opacity *= entryAlpha * alpha
             let visible = entry.data.livelineVisible(in: layout.sampleRange)
-            guard visible.count >= 2 else { continue }
+            guard visible.count >= 2
+                || entry.livelineCrosses(layout.leftEdge, includesLiveValue: layout.showsLiveEdge(now: now))
+            else { continue }
 
             let points = drawLine(
                 context: &layer,
@@ -44,10 +46,12 @@ extension LivelineRenderer {
                 reveal: alpha,
                 timestamp: timestamp,
                 fadeEffects: config.fadeEffects,
+                previous: entry.data.livelineCarriedIn(over: layout.leftEdge),
                 next: entry.data.livelineFirst(after: layout.rightEdge)
             )
 
-            if let last = points.last {
+            // A lone sample can sit just before the plot, where a dot doesn't belong.
+            if let last = points.last, visible.count >= 2 || layout.mirrored(last.x) >= layout.plotLeftX {
                 endpointPoints.append((last, palette, entry.label, entryAlpha))
             }
         }

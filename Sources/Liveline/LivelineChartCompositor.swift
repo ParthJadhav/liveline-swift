@@ -85,6 +85,7 @@ extension LivelineRenderer {
                 reveal: reveal,
                 timestamp: input.animationTimestamp,
                 fadeEffects: config.fadeEffects,
+                previous: data.livelineCarriedIn(over: layout.leftEdge),
                 next: data.livelineFirst(after: layout.rightEdge)
             )
             var decorationConfig = config
@@ -138,7 +139,7 @@ extension LivelineRenderer {
                 context: &context,
                 layout: layout,
                 palette: palette,
-                points: data.livelineVisible(in: layout.visibleRange),
+                points: data.livelineConnected(across: layout.visibleRange),
                 style: style,
                 reveal: reveal
             )
@@ -160,7 +161,7 @@ extension LivelineRenderer {
                 context: &context,
                 layout: layout,
                 palette: palette,
-                points: data.livelineVisible(in: layout.visibleRange),
+                points: data.livelineConnected(across: layout.visibleRange),
                 style: style,
                 reveal: reveal
             )
@@ -253,7 +254,7 @@ extension LivelineRenderer {
                 context: &context,
                 layout: layout,
                 palette: palette,
-                points: data.livelineVisible(in: layout.visibleRange),
+                points: data.livelineConnected(across: layout.visibleRange),
                 style: style,
                 reveal: reveal
             )
@@ -590,7 +591,7 @@ extension LivelineRenderer {
     ) {
         switch overlay.crosshair {
         case let .line(livePoint):
-            if let hover, let livePoint {
+            if let hover {
                 drawLineCrosshair(
                     context: &context,
                     layout: layout,
@@ -658,7 +659,7 @@ extension LivelineRenderer {
                 context: &context,
                 layout: layout,
                 palette: palette,
-                points: prepared.primaryVisible,
+                points: prepared.hoverPoints,
                 activePoint: configuration.activePoint,
                 alpha: reveal,
                 timestamp: animationTimestamp

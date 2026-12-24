@@ -18,7 +18,7 @@ enum LivelineInteractionBuilder {
     ) -> LivelineInteractionSnapshot {
         LivelineInteractionSnapshot(
             layout: layout,
-            points: prepared.primaryVisible,
+            points: prepared.hoverPoints,
             behavior: behavior,
             isEnabled: configuration.resolvesTooltipSelection,
             targets: includeTargets ? targets(
@@ -571,17 +571,19 @@ enum LivelineInteractionBuilder {
             }
 
         case let .series(series):
-            let visibleSeries = LivelineSeriesSelector.visibleSlices(
+            let lines = LivelineSeriesSelector.drawnLines(
                 series: series.filter { !hiddenSeries.contains($0.id) },
-                visibleRange: visibleRange
-            )
-            guard let primary = visibleSeries.first else {
+                leftEdge: layout.leftEdge,
+                rightEdge: layout.rightEdge,
+                includesLiveValue: state?.includesLiveValue ?? true
+            ).filter(\.hasVisibleSlice)
+            guard let primary = lines.first else {
                 return []
             }
             return interactionSlice(primary.points, nearestTo: targetLocation, layout: layout).map { point in
-                let rows = visibleSeries.compactMap { entry -> LivelineTooltipRow? in
+                let rows = lines.compactMap { entry -> LivelineTooltipRow? in
                     guard let interpolated = LivelineMath.interpolateOrdered(
-                        points: entry.points,
+                        points: entry.line,
                         at: point.time
                     ) else {
                         return nil
@@ -592,8 +594,8 @@ enum LivelineInteractionBuilder {
                         entry.series.color
                     )
                 }
-                let anchorValue = visibleSeries.compactMap {
-                    LivelineMath.interpolateOrdered(points: $0.points, at: point.time)
+                let anchorValue = lines.compactMap {
+                    LivelineMath.interpolateOrdered(points: $0.line, at: point.time)
                 }.max() ?? point.value
                 return xTarget(
                     point: point,
