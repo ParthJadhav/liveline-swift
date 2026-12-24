@@ -23,6 +23,7 @@ final class LivelineDrawnValueTests: XCTestCase {
         referenceValue: Double? = nil,
         window: Double = 30,
         settles: Bool = true,
+        paused: Bool = false,
         state: LivelineRenderState = .init()
     ) throws -> (drawn: Drawn, image: NSBitmapImageRep) {
         let drawn = Drawn()
@@ -33,7 +34,9 @@ final class LivelineDrawnValueTests: XCTestCase {
         config.lineMode = lineMode
         config.fadeEffects = true
         config.referenceLine = referenceValue.map { LivelineReferenceLine(value: $0) }
-        let motion = LivelineMotionPolicy(isPaused: false, requiresTimeline: !settles, settlesImmediately: settles)
+        let motion = LivelineMotionPolicy(
+            isPaused: paused, requiresTimeline: !settles && !paused, settlesImmediately: settles && !paused
+        )
         let view = Canvas { context, size in
             var hoverLocation: CGPoint?
             if let hoverTime {
@@ -357,6 +360,85 @@ final class LivelineDrawnValueTests: XCTestCase {
                 XCTAssertGreaterThan(dashes.count, 12, "chart \(index), \(frame - jump) frames after the jump")
             }
         }
+    }
+
+    /// Samples near 100 that reach 200 for the last ten seconds, so a live window holds both.
+    private func recentJump() -> [LivelinePoint] {
+        stride(from: 0.0, through: 100, by: 2).map { LivelinePoint(time: $0, value: $0 > 90 ? 200 : 100 + 2 * sin($0 / 3)) }
+    }
+
+    @MainActor
+    func testReturningToLiveWhilePausedBringsTheLiveValueBackIntoScale() throws {
+        let data = recentJump()
+        let contents: [(name: String, content: LivelineChartContent)] = [
+            ("line", .line(data: data, value: 200)),
+            ("series", series(data, value: 200)),
+            ("candle", candles(data, value: 200)),
+            ("range", ranges(data)),
+        ]
+        for (name, content) in contents {
+            let state = LivelineRenderState()
+            _ = try draw(content, now: 100, state: state)
+            XCTAssertLessThan(try draw(content, frozenRightEdge: 58, now: 100, state: state).drawn.layout.maxValue, 110, name)
+            let paused = try draw(content, frozenRightEdge: 58, now: 101, paused: true, state: state).drawn
+            XCTAssertLessThan(paused.layout.maxValue, 110, name)
+
+            let live = try draw(content, now: 102, paused: true, state: state).drawn
+            XCTAssertGreaterThan(live.layout.maxValue, 200, name)
+            // No later frame fades the grid in, so it has to arrive with the scale.
+            let spacing = try XCTUnwrap(zip(live.grid.dropFirst(), live.grid).map { $0 - $1 }.min())
+            XCTAssertGreaterThan(spacing, 4, "\(name): lines of the old scale are left")
+            XCTAssertEqual(state.gridLabelAlphas.values.max(), 1, name)
+        }
+    }
+
+    @MainActor
+    func testPausingWhileReturningToLiveStillReachesTheLiveValue() throws {
+        let data = recentJump()
+        for content in [.line(data: data, value: 200), series(data, value: 200)] {
+            let state = LivelineRenderState()
+            _ = try draw(content, now: 100, state: state)
+            _ = try draw(content, frozenRightEdge: 58, now: 100, state: state)
+            for frame in 1...2 {
+                let easing = try draw(content, now: 100 + Double(frame) / 60, settles: false, state: state).drawn
+                XCTAssertLessThan(easing.layout.maxValue, 200)
+            }
+            let live = try draw(content, now: 100.05, paused: true, state: state).drawn
+            XCTAssertGreaterThan(live.layout.maxValue, 200)
+        }
+    }
+
+    @MainActor
+    func testPanningAPausedChartFitsTheSamplesInView() throws {
+        // 100, then 150, then 200, each long enough to fill a window.
+        let data = stride(from: 0.0, through: 130, by: 2).map {
+            LivelinePoint(time: $0, value: ($0 <= 50 ? 100 : $0 <= 90 ? 150 : 200) + sin($0 / 3))
+        }
+        for content in [.line(data: data, value: 200), series(data, value: 200), ranges(data)] {
+            let state = LivelineRenderState()
+            _ = try draw(content, now: 130, state: state)
+            for (edge, expected) in [(48.0, 100.0), (88, 150), (48, 100)] {
+                let layout = try XCTUnwrap(draw(content, frozenRightEdge: edge, now: 130, paused: true, state: state).drawn.layout)
+                XCTAssertGreaterThan(layout.minValue, expected - 10, "right edge \(edge)")
+                XCTAssertLessThan(layout.maxValue, expected + 10, "right edge \(edge)")
+            }
+        }
+    }
+
+    @MainActor
+    func testPausingAtTheLiveEdgeHoldsTheScale() throws {
+        let data = recentJump()
+        let state = LivelineRenderState()
+        // Pan away and back first: once the scale has caught up, a pause freezes it as before.
+        for edge in [nil, 58.0, nil] {
+            _ = try draw(.line(data: data, value: 200), frozenRightEdge: edge, now: 100, state: state)
+        }
+        let jumped = LivelineChartContent.line(data: data, value: 400)
+        let easing = try XCTUnwrap(draw(jumped, now: 100 + 1 / 60, settles: false, state: state).drawn.layout)
+        let held = try XCTUnwrap(draw(jumped, now: 101, paused: true, state: state).drawn.layout)
+        // The next eased frame would move the top by several units.
+        XCTAssertEqual(held.maxValue, easing.maxValue, accuracy: 1)
+        XCTAssertEqual(held.minValue, easing.minValue, accuracy: 1)
     }
 
     @MainActor

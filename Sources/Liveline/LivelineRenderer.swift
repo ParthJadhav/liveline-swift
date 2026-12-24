@@ -113,6 +113,7 @@ enum LivelineRenderer {
         // always counts as live: the eased edge can trail a short window's clock.
         let includesLiveValue = input.frozenRightEdge == nil || anchor <= rightEdge
         state.includesLiveValue = includesLiveValue
+        if input.frozenRightEdge != nil { state.refitsValueRange = true }
 
         let renderData = LivelineChartPreparer.prepare(
             for: input.content,
@@ -165,7 +166,13 @@ enum LivelineRenderer {
             visibleTimeRange: leftEdge...rightEdge,
             config: config
         )
-        if state.displayMin == nil || state.displayMax == nil || input.motion.settlesImmediately {
+        // Cleared once this frame is drawn, because the grid reads it too.
+        defer {
+            if input.frozenRightEdge == nil, state.displayMin == range.lowerBound, state.displayMax == range.upperBound {
+                state.refitsValueRange = false
+            }
+        }
+        if state.displayMin == nil || state.displayMax == nil || input.motion.settlesImmediately || state.cutsValueRange {
             state.displayMin = range.lowerBound
             state.displayMax = range.upperBound
         } else {
