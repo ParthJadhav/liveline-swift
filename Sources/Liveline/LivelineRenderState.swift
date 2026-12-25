@@ -166,9 +166,9 @@ final class LivelineRenderState: ObservableObject {
         return width
     }
 
-    /// The accessibility model formats a string per datum. Hover state lives in
-    /// `@State`, so every pointer move re-evaluates the body: without this the
-    /// whole dataset would be reformatted on each move while VoiceOver runs.
+    /// Hover state lives in `@State`, so every pointer move re-evaluates the
+    /// body: without this the selected entry would be formatted again, and some
+    /// families would derive their shapes again, on each move.
     func accessibilityModel(
         for key: LivelineAccessibilityModelKey,
         retaining source: LivelineChartContent,
