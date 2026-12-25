@@ -165,9 +165,12 @@ enum LivelineInteractionBuilder {
             }
 
         case let .waterfall(data, style):
-            let segments = state?.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
-                ?? LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
-                .livelineVisible(in: visibleRange)
+            let segments = LivelineMath.waterfallSegments(
+                points: data,
+                initialValue: style.resolvedInitialValue,
+                state: state
+            )
+            .livelineVisible(in: visibleRange)
             return interactionSlice(segments, nearestTo: targetLocation, layout: layout)
                 .map { segment in
                     let color = segment.delta >= 0 ? (style.positiveColor ?? palette.line) : style.negativeColor
@@ -427,15 +430,17 @@ enum LivelineInteractionBuilder {
                 width: layout.chartWidth,
                 height: layout.chartHeight
             )
-            let geometry = LivelineRenderer.treemapGeometry(
-                nodes: nodes,
-                tiling: state?.treemapLayout(nodes: nodes, style: style, in: plotRect) ?? LivelineMath.treemapLayout(
+            let tiling = state?.treemapLayout(nodes: nodes, style: style, in: plotRect)
+                ?? LivelineMath.treemapLayout(
                     nodes: nodes,
                     in: plotRect,
                     padding: style.resolvedPadding,
                     groupPadding: style.resolvedGroupPadding,
                     groupHeaderHeight: style.resolvedGroupHeaderHeight
-                ),
+                )
+            let geometry = LivelineRenderer.treemapGeometry(
+                nodes: nodes,
+                tiling: tiling,
                 style: style,
                 layout: layout,
                 palette: palette,
@@ -628,20 +633,34 @@ enum LivelineInteractionBuilder {
         width: TimeInterval,
         nearestTo location: CGPoint?,
         layout: LivelineLayout
-    ) -> ArraySlice<LivelineCandle> {
-        guard let location else { return candles[...] }
+    ) -> [LivelineCandle] {
+        guard let location, candles.count > 1 else { return candles }
+        func centerX(_ index: Int) -> CGFloat {
+            layout.x(for: candles[index].time + width / 2)
+        }
+
         var lower = 0
         var upper = candles.count
         while lower < upper {
             let middle = (lower + upper) / 2
-            let x = layout.x(for: candles[middle].time + width / 2)
+            let x = centerX(middle)
             if layout.isRTL ? x > location.x : x < location.x {
                 lower = middle + 1
             } else {
                 upper = middle
             }
         }
-        return candles[max(0, lower - 1)..<min(candles.count, lower + 1)]
+        if lower == 0 { return [candles[0]] }
+
+        // Duplicate times or rounding can give several earlier candles the
+        // same distance. The full scan keeps the first of those too.
+        var before = lower - 1
+        let distance = abs(centerX(before) - location.x)
+        while before > 0, abs(centerX(before - 1) - location.x) == distance {
+            before -= 1
+        }
+        if lower == candles.count { return [candles[before]] }
+        return [candles[before], candles[lower]]
     }
 
     private static func interactionSlice<Element: LivelineTimedDatum>(

@@ -614,42 +614,71 @@ final class LivelineCoreRegressionTests: XCTestCase {
         }
     }
 
-    func testCandleHoverKeepsBothNeighboursAndLiveRevisions() {
-        let candles = (0..<10).map {
-            LivelineCandle(time: Double($0), open: 2, high: 10, low: 0, close: Double($0))
+    func testCandleHoverKeepsFirstTieAndFormatsOnlyNeighbours() {
+        func candle(_ time: Double, _ close: Double) -> LivelineCandle {
+            LivelineCandle(time: time, open: 2, high: 15, low: 0, close: close)
         }
-        let content = LivelineChartContent.candle(
-            data: [], value: 9, candles: candles, candleWidth: 1,
-            liveCandle: LivelineCandle(time: 4, open: 2, high: 15, low: 0, close: 14),
-            lineData: [], lineValue: nil
-        )
-        let config = LivelineChartConfiguration(scrub: true, paused: true)
-        let prepared = LivelineChartPreparer.prepare(
-            for: content, hiddenSeries: [], leftEdge: 0, rightEdge: 10, config: config
-        )
+
+        var configuration = LivelineChartConfiguration(scrub: true, paused: true)
+        var calls = 0
+        configuration.formatValue = { value in
+            calls += 1
+            return String(value)
+        }
+        let candles = [candle(0, 1), candle(3, 2), candle(3, 3), candle(5, 4), candle(8, 5)]
         for rtl in [false, true] {
             var layout = self.layout
             layout.isRTL = rtl
-            func snapshot(_ location: CGPoint?) -> LivelineInteractionSnapshot {
-                LivelineInteractionBuilder.snapshot(
+            func snapshot(
+                _ settled: [LivelineCandle], live: LivelineCandle?, at location: CGPoint?
+            ) -> LivelineInteractionSnapshot {
+                let content = LivelineChartContent.candle(
+                    data: [], value: 9, candles: settled, candleWidth: 2,
+                    liveCandle: live, lineData: [], lineValue: nil
+                )
+                let prepared = LivelineChartPreparer.prepare(
+                    for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
+                    config: configuration, includesLiveValue: false
+                )
+                return LivelineInteractionBuilder.snapshot(
                     content: content, prepared: prepared, layout: layout, palette: palette,
-                    configuration: config, hiddenSeries: [], behavior: content.semantics().capabilities.hoverBehavior,
+                    configuration: configuration, hiddenSeries: [], behavior: content.semantics().capabilities.hoverBehavior,
                     targetLocation: location
                 )
             }
-            let full = snapshot(nil)
-            XCTAssertEqual(full.targets.count, 10)
-            XCTAssertEqual(full.targets[4].selection.hover.value, 14)
-            for step in 0...40 {
-                let probe = CGPoint(x: layout.x(for: Double(step) / 4), y: 90)
-                let narrowed = snapshot(probe)
-                XCTAssertLessThanOrEqual(narrowed.targets.count, 2)
-                XCTAssertEqual(
-                    describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: narrowed)),
-                    describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: full))
-                )
-            }
+
+            let revision = candle(3, 14)
+            let full = snapshot(candles, live: revision, at: nil)
+            XCTAssertEqual(full.targets.map { $0.selection.hover.value }, [1, 14, 3, 4, 5])
+            let midpoint = CGPoint(x: layout.x(for: 5), y: 90)
+            calls = 0
+            let narrowed = snapshot(candles, live: revision, at: midpoint)
+            XCTAssertEqual(calls, 8)
+            let selection = LivelineHoverResolver.resolveSelection(location: midpoint, snapshot: narrowed)
+            XCTAssertEqual(selection?.hover.time, 4)
+            XCTAssertEqual(selection?.hover.value, 14)
+
+            // Panning back leaves one visible candle and the live update offscreen.
+            let single = snapshot([candle(3, 2), candle(20, 6)], live: candle(21, 7), at: midpoint)
+            XCTAssertEqual(single.targets.map { $0.selection.hover.value }, [2])
         }
+    }
+
+    func testCachedWaterfallHoverFiltersAfterComputingTheRunningTotal() {
+        let points = [-10.0, 2, 5, 15].map { LivelinePoint(time: $0, value: 1) }
+        let content = LivelineChartContent.waterfall(data: points, style: .init())
+        let configuration = LivelineChartConfiguration(scrub: true, paused: true)
+        let state = LivelineRenderState()
+        let prepared = LivelineChartPreparer.prepare(
+            for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
+            config: configuration, state: state
+        )
+        let snapshot = LivelineInteractionBuilder.snapshot(
+            content: content, prepared: prepared, layout: layout, palette: palette,
+            configuration: configuration, hiddenSeries: [], behavior: .discrete, state: state
+        )
+        XCTAssertEqual(snapshot.targets.map { $0.selection.hover.time }, [2, 5])
+        XCTAssertEqual(snapshot.targets.map { $0.selection.hover.value }, [2, 3])
     }
 
     func testHoverNarrowingKeepsTheSameResolvedSelection() {
@@ -658,6 +687,11 @@ final class LivelineCoreRegressionTests: XCTestCase {
 
         let points = (0..<24).map { LivelinePoint(time: Double($0) * 0.4, value: Double($0 % 7) - 3) }
         let contents: [LivelineChartContent] = [
+            .candle(
+                data: points, value: 0,
+                candles: points.map { LivelineCandle(time: $0.time, open: 0, high: 4, low: -4, close: $0.value) },
+                candleWidth: 0.4, liveCandle: nil, lineData: points, lineValue: nil
+            ),
             .bars(data: points, style: LivelineBarStyle()),
             .scatter(data: points, value: points.last?.value ?? 0, style: LivelineScatterStyle()),
             .lollipops(data: points, style: LivelineLollipopStyle()),
