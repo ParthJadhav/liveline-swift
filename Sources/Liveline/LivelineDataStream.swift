@@ -20,8 +20,8 @@ import SwiftUI
 /// }
 /// ```
 ///
-/// Appending a sample newer than the current last one is an O(1) amortized
-/// array append; only an out-of-order sample pays for a binary-search insert.
+/// In-order samples can append directly while there is room and no retention
+/// window. At capacity, publishing a trimmed array copies the retained samples.
 /// Because every published array holds finite, strictly increasing times, it
 /// satisfies the renderer's sorted-input fast path — the normalizer hands the
 /// caller's own buffer to the render pipeline instead of sorting and copying it
@@ -115,6 +115,11 @@ public final class LivelineDataStream: ObservableObject {
     /// sequence throws. Cancelling the surrounding task stops consumption and
     /// leaves the samples appended so far in place.
     ///
+    /// With Swift 6 or later, samples waiting for the main actor are appended
+    /// together, so subscribers can skip intermediate states during catch-up.
+    /// Before returning or throwing, the stream appends samples already read,
+    /// including those waiting when the task was cancelled.
+    ///
     /// ```swift
     /// .task { try? await stream.consume(priceTicks) }
     /// ```
@@ -131,14 +136,30 @@ public final class LivelineDataStream: ObservableObject {
     }
 
     #if compiler(>=6.0)
-    // Transfer the fresh iterator once, keeping publication on the main actor.
-    private func consumeIterator<I: AsyncIteratorProtocol>(_ iterator: sending I) async throws
+    /// Reads off the main actor into an inbox. The first sample schedules a
+    /// flush, and whatever arrives before the main actor runs it joins in.
+    private nonisolated func consumeIterator<I: AsyncIteratorProtocol>(_ iterator: sending I) async throws
     where I.Element == LivelinePoint {
         var iterator = iterator
-        while !Task.isCancelled, let point = try await iterator.next() {
-            guard !Task.isCancelled else { return }
-            append(point)
+        let inbox = LivelineDataStreamInbox()
+        var flush: Task<Void, Never>?
+        do {
+            while !Task.isCancelled, let point = try await iterator.next() {
+                guard !Task.isCancelled else { break }
+                let count = inbox.add(point)
+                if count == 1 {
+                    flush = Task { @MainActor in
+                        self.append(contentsOf: inbox.drain())
+                    }
+                } else if count == LivelineDataStreamInbox.limit {
+                    await flush?.value
+                }
+            }
+        } catch {
+            await flush?.value
+            throw error
         }
+        await flush?.value
     }
     #endif
 
@@ -225,3 +246,29 @@ public final class LivelineDataStream: ObservableObject {
         retention.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 }
+
+#if compiler(>=6.0)
+/// Samples read by ``LivelineDataStream/consume(_:)`` and not yet appended.
+private final class LivelineDataStreamInbox: @unchecked Sendable {
+    /// Reading waits for the main actor once this many samples are pending.
+    static let limit = 4_096
+
+    private let lock = NSLock()
+    private var samples: [LivelinePoint] = []
+
+    /// Returns the number of samples now pending.
+    func add(_ point: LivelinePoint) -> Int {
+        lock.withLock {
+            samples.append(point)
+            return samples.count
+        }
+    }
+
+    func drain() -> [LivelinePoint] {
+        lock.withLock {
+            defer { samples = [] }
+            return samples
+        }
+    }
+}
+#endif

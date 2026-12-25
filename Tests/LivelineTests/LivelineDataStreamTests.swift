@@ -196,6 +196,88 @@ final class LivelineDataStreamTests: XCTestCase {
         }
     }
 
+    #if compiler(>=6.0)
+    @MainActor
+    func testConsumePublishesABacklogTogether() async throws {
+        let source = GatedSamples((0..<1_000).map { point(TimeInterval($0)) })
+        let stream = LivelineDataStream(capacity: 600)
+        var updates: [[LivelinePoint]] = []
+        let token = stream.$points.dropFirst().sink { updates.append($0) }
+        defer { token.cancel() }
+
+        let consumer = Task { try await stream.consume(source) }
+        await source.readWhileMainActorIsBusy()
+        try await consumer.value
+
+        XCTAssertEqual(updates, [(400..<1_000).map { point(TimeInterval($0)) }])
+    }
+
+    @MainActor
+    func testConsumeAppliesABacklogOverChangesMadeMeanwhile() async throws {
+        let changes: [(@MainActor (LivelineDataStream) -> Void, [Double])] = [
+            ({ $0.removeAll() }, [1, 2, 3]),
+            ({ $0.replace([LivelinePoint(time: 2, value: 20), LivelinePoint(time: 9, value: 9)]) }, [1, 2, 3, 9]),
+            ({ $0.append(LivelinePoint(time: 4, value: 4)) }, [0, 1, 2, 3, 4]),
+        ]
+        for (change, expected) in changes {
+            let source = GatedSamples([point(3), point(1), point(2)])
+            let stream = LivelineDataStream()
+            stream.append(point(0))
+
+            let consumer = Task { try await stream.consume(source) }
+            await source.readWhileMainActorIsBusy()
+            change(stream)
+            try await consumer.value
+
+            XCTAssertEqual(stream.points.map(\.value), expected)
+        }
+    }
+
+    @MainActor
+    func testConsumeKeepsSamplesReadBeforeAnError() async throws {
+        let source = GatedSamples((1...3).map { point(TimeInterval($0)) }, ending: .failure)
+        let stream = LivelineDataStream()
+
+        let consumer = Task { try await stream.consume(source) }
+        await source.readWhileMainActorIsBusy()
+        do {
+            try await consumer.value
+            XCTFail("Expected the source's error")
+        } catch is GatedSamples.Failure {}
+
+        XCTAssertEqual(stream.points.map(\.time), [1, 2, 3])
+    }
+
+    @MainActor
+    func testCancellingConsumeFlushesSamplesAlreadyRead() async throws {
+        let stream = LivelineDataStream()
+        stream.append(point(0))
+        let source = GatedSamples((1...3).map { point(TimeInterval($0)) }, ending: .open)
+
+        let consumer = Task { try? await stream.consume(source) }
+        await source.readWhileMainActorIsBusy()
+        XCTAssertEqual(stream.points.map(\.time), [0])
+        consumer.cancel()
+        await consumer.value
+
+        XCTAssertEqual(stream.points.map(\.time), [0, 1, 2, 3])
+    }
+
+    @MainActor
+    func testConsumeStopsReadingWhenTooManySamplesWait() async throws {
+        let source = GatedSamples((0..<10_000).map { point(TimeInterval($0)) }, busyUntilRequest: 4_096)
+        let stream = LivelineDataStream(capacity: 9_000)
+
+        let consumer = Task { try await stream.consume(source) }
+        await source.readWhileMainActorIsBusy()
+        // The reader must wait for a flush before asking for sample 4,097.
+        XCTAssertEqual(source.requestCount, 4_096)
+        try await consumer.value
+
+        XCTAssertEqual(stream.points, (1_000..<10_000).map { point(TimeInterval($0)) })
+    }
+    #endif
+
     private func point(_ time: TimeInterval) -> LivelinePoint {
         LivelinePoint(time: time, value: time)
     }
@@ -210,3 +292,66 @@ final class LivelineDataStreamTests: XCTestCase {
         return updates
     }
 }
+
+#if compiler(>=6.0)
+/// Samples a test can have read while it keeps the main actor busy.
+private final class GatedSamples: AsyncSequence, AsyncIteratorProtocol, @unchecked Sendable {
+    typealias Element = LivelinePoint
+    struct Failure: Error {}
+    enum Ending { case finished, failure, open }
+
+    private let samples: [LivelinePoint]
+    private let ending: Ending
+    private let busyUntilRequest: Int
+    private let start = DispatchSemaphore(value: 0)
+    private let read = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var requests = 0
+
+    init(_ samples: [LivelinePoint], ending: Ending = .finished, busyUntilRequest: Int? = nil) {
+        self.samples = samples
+        self.ending = ending
+        self.busyUntilRequest = busyUntilRequest ?? (samples.count + 1)
+    }
+
+    var requestCount: Int { lock.withLock { requests } }
+
+    func makeAsyncIterator() -> GatedSamples { self }
+
+    func next() async throws -> LivelinePoint? {
+        let index = advance()
+        if index < samples.count { return samples[index] }
+        switch ending {
+        case .finished: return nil
+        case .failure: throw Failure()
+        case .open:
+            try await Task.sleep(nanoseconds: 60_000_000_000)
+            return nil
+        }
+    }
+
+    /// Hold the main actor until the specified call to next(), by default
+    /// the call after the last sample has been queued.
+    @MainActor
+    func readWhileMainActorIsBusy() async {
+        while requestCount == 0 { await Task.yield() }
+        waitForReads()
+    }
+
+    @MainActor
+    private func waitForReads() {
+        start.signal()
+        XCTAssertEqual(read.wait(timeout: .now() + 10), .success)
+    }
+
+    private func advance() -> Int {
+        let request = lock.withLock {
+            requests += 1
+            return requests
+        }
+        if request == 1 { start.wait() }
+        if request == busyUntilRequest { read.signal() }
+        return request - 1
+    }
+}
+#endif

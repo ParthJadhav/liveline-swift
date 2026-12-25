@@ -43,7 +43,7 @@ Both forms derive the current value from the newest valid timestamp. Times are
 Unix seconds. Nonfinite samples are discarded and the last valid observation
 at each timestamp wins. Pass `data:value:` to display a separate quote.
 For live ingestion, `LivelineDataStream.replace(_:)` and batch append publish
-one bounded update after ordering, duplicate resolution and retention.
+at most one bounded update after ordering, duplicate resolution and retention.
 
 ### Public initializer index
 
@@ -683,11 +683,17 @@ var body: some View {
 ```
 
 `append(_:)`, `append(contentsOf:)`, `replace(_:)`, and `removeAll()` keep the
-buffer sorted; appending a sample newer than the last is a plain array append,
-and only an out-of-order sample pays for an insert. Because every published
-array holds finite, strictly increasing times, it satisfies the renderer's
-sorted-input fast path, so preparation reuses the buffer instead of sorting a
-copy each frame.
+buffer sorted. Appends publish at most once, after trimming to the capacity and
+retention limits. A duplicate that changes nothing produces no update. Every
+published array has finite, strictly increasing times, so preparation can reuse
+the buffer without sorting it each frame.
+
+With Swift 6 or later, `consume(_:)` groups samples that arrive while the main
+actor is busy into one update. Subscribers may skip intermediate buffer states.
+The stream waits for the main actor after reading 4,096 pending samples and
+flushes them on completion, error or cancellation. When switching feeds, cancel
+the old task and await its completion before clearing the buffer. To process
+every tick individually, iterate the source and call `append(_:)` yourself.
 
 ## Image export
 
