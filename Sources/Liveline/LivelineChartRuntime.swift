@@ -403,7 +403,7 @@ enum LivelineHoverResolver {
         }
     }
 
-    private static func contains(_ location: CGPoint, region: LivelineInteractionRegion) -> Bool {
+    static func contains(_ location: CGPoint, region: LivelineInteractionRegion) -> Bool {
         switch region {
         case .x:
             return false
@@ -438,7 +438,7 @@ enum LivelineHoverResolver {
         }
     }
 
-    private static func distanceSquared(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
+    static func distanceSquared(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
         let dx = lhs.x - rhs.x
         let dy = lhs.y - rhs.y
         return dx * dx + dy * dy

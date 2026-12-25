@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Large ECDF, ternary, market depth, Renko, and parallel coordinates charts
+  respond faster to hovering and scrubbing by formatting only the selected tooltip.
 - Histograms of nearly constant samples with a spike no longer crash the app.
 - Renko and point-and-figure charts use any positive finite `brickSize` or
   `boxSize` as given, instead of limiting it to 0.000001–10,000. Decimal box
