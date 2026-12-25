@@ -109,6 +109,8 @@ override is supplied. Select them when intentionally updating those artifacts.
 | `Media/liveline-launch.mp4`, poster and GIF | `scripts/record-dither-showcase.sh` | Animated public showcase |
 | Release and advanced PR videos | Commands in [remotion/README.md](../remotion/README.md), run from `remotion/` | Native footage, generated sequences, and SVG scenes have separate provenance; advanced cut contract in [ADVANCED_PR_DEMO.md](../remotion/ADVANCED_PR_DEMO.md) |
 
+Before running `build-readme-media.py` or the Dither workflow, run `python3 -m pip install -r scripts/readme-media-requirements.txt` in a virtual environment.
+
 Capture scripts support `STORYBOOK_OUT_DIR` and `WEB_REFERENCE_OUT_DIR` for
 disposable destinations. Native snapshots use deterministic timing. Keep changes
 to public presentation media separate from acceptance of standard parity baselines.
