@@ -63,12 +63,13 @@ enum LivelineInteractionBuilder {
     ) -> LivelineInteractionSnapshot.TargetScope {
         guard let location else { return .all }
         switch content {
-        case .advanced(.contour), .advanced(.ecdf), .advanced(.parallelCoordinates),
-             .advanced(.marketDepth), .advanced(.renko), .advanced(.ternary),
-             .timeline, .heatmap, .histogram, .treemap:
+        case .advanced(.contour), .timeline, .heatmap, .histogram, .treemap:
             return .location(location)
         case .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
             return .x(location.x)
+        case .advanced(.ecdf), .advanced(.parallelCoordinates), .advanced(.marketDepth),
+             .advanced(.renko), .advanced(.ternary):
+            return .location(location)
         default:
             return .all
         }
