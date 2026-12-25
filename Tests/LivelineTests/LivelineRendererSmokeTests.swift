@@ -176,10 +176,10 @@ final class LivelineRendererSmokeTests: XCTestCase {
                 for width in theme == .automatic ? widths : [375] {
                     let size = CGSize(width: width, height: 220)
                     let tag = "\(name) \(styleName) \(theme) \(Int(width))pt"
-                    let light = try timedPixels(view, size: size, colorScheme: .light)
-                    let dark = try timedPixels(view, size: size, colorScheme: .dark)
+                    let light = try renderedPixels(view, size: size, colorScheme: .light)
+                    let dark = try renderedPixels(view, size: size, colorScheme: .dark)
                     for (scheme, pixels) in [("light", light), ("dark", dark)] {
-                        let drawn = checkedDrawnBounds(pixels, width: Int(width))
+                        let drawn = drawnBounds(pixels, width: Int(width))
                         XCTAssertGreaterThan(drawn.count, 50, "Nothing was drawn: \(tag) in \(scheme)")
                         XCTAssertTrue(
                             drawn.width > Int(width * 0.35) || drawn.height > 110,
@@ -192,22 +192,20 @@ final class LivelineRendererSmokeTests: XCTestCase {
                         defaults[key] = (light, dark)
                         if !themeIndependentKinds.contains(name) {
                             // Even one recolored label clears this; anti-aliasing noise stays under 5.
-                            XCTAssertGreaterThan(checkedDifferentPixels(light, dark), 20,
+                            XCTAssertGreaterThan(perceptiblyDifferentPixels(light, dark), 20,
                                                  "Default theme ignored the system appearance: \(tag)")
                         }
                     case .light, .dark:
-                        XCTAssertLessThanOrEqual(checkedDifferentPixels(light, dark), 4,
+                        XCTAssertLessThanOrEqual(perceptiblyDifferentPixels(light, dark), 4,
                                                  "Pinned theme followed the system appearance: \(tag)")
                         let reference = try XCTUnwrap(defaults[key])
                         let matching = theme == .light ? (light, reference.light) : (dark, reference.dark)
-                        XCTAssertLessThanOrEqual(checkedDifferentPixels(matching.0, matching.1), 4,
+                        XCTAssertLessThanOrEqual(perceptiblyDifferentPixels(matching.0, matching.1), 4,
                                                  "Pinned theme differs from the default in that appearance: \(tag)")
                     }
                 }
             }
         }
-        print("PIXELSCAN renders \(renders) in \(renderSeconds)s; scans \(scans), mismatches \(mismatches);",
-              "old bounds \(oldBounds)s diff \(oldDiff)s; new bounds \(newBounds)s diff \(newDiff)s")
     }
 
     /// A year of days at the narrowest phone width spans the plot in every
@@ -226,8 +224,8 @@ final class LivelineRendererSmokeTests: XCTestCase {
                 config.style = style
                 config.theme = theme
                 let chart = AnyView(LivelineChart(calendarHeatmap: year, configuration: config))
-                let drawn = checkedDrawnBounds(
-                    try timedPixels(chart, size: size, colorScheme: .light), width: Int(size.width))
+                let drawn = drawnBounds(
+                    try renderedPixels(chart, size: size, colorScheme: .light), width: Int(size.width))
                 XCTAssertGreaterThan(drawn.width, Int(size.width * 0.8), "\(theme) \(style)")
                 counts.append(drawn.count)
             }
@@ -260,73 +258,6 @@ final class LivelineRendererSmokeTests: XCTestCase {
         }
         XCTAssertTrue(drawn, "Could not read the rendered pixels")
         return pixels
-    }
-
-    // TEMPORARY: compares the old and new scans and times each.
-    private var renders = 0, scans = 0, mismatches = 0
-    private var renderSeconds = 0.0, oldBounds = 0.0, newBounds = 0.0, oldDiff = 0.0, newDiff = 0.0
-
-    @MainActor
-    private func timedPixels(_ view: AnyView, size: CGSize, colorScheme: ColorScheme) throws -> [UInt8] {
-        let start = ProcessInfo.processInfo.systemUptime
-        let pixels = try renderedPixels(view, size: size, colorScheme: colorScheme)
-        renderSeconds += ProcessInfo.processInfo.systemUptime - start
-        renders += 1
-        return pixels
-    }
-
-    private func checkedDrawnBounds(_ pixels: [UInt8], width: Int) -> (count: Int, width: Int, height: Int) {
-        let start = ProcessInfo.processInfo.systemUptime
-        let old = legacyDrawnBounds(pixels, width: width)
-        let middle = ProcessInfo.processInfo.systemUptime
-        let new = drawnBounds(pixels, width: width)
-        newBounds += ProcessInfo.processInfo.systemUptime - middle
-        oldBounds += middle - start
-        scans += 1
-        if old != new { mismatches += 1 }
-        XCTAssertTrue(old == new, "PIXELSCAN bounds differ: \(old) \(new)")
-        return new
-    }
-
-    private func checkedDifferentPixels(_ a: [UInt8], _ b: [UInt8]) -> Int {
-        let start = ProcessInfo.processInfo.systemUptime
-        let old = legacyDifferentPixels(a, b)
-        let middle = ProcessInfo.processInfo.systemUptime
-        let new = perceptiblyDifferentPixels(a, b)
-        newDiff += ProcessInfo.processInfo.systemUptime - middle
-        oldDiff += middle - start
-        scans += 1
-        if old != new { mismatches += 1 }
-        XCTAssertEqual(old, new, "PIXELSCAN differences differ")
-        return new
-    }
-
-    /// Pixels whose summed RGBA difference exceeds anti-aliasing noise.
-    private func legacyDifferentPixels(_ a: [UInt8], _ b: [UInt8]) -> Int {
-        guard a.count == b.count else { return max(a.count, b.count) / 4 }
-        var count = 0
-        for index in stride(from: 0, to: a.count, by: 4) where legacyPixelDistance(a, index, b, index) > 24 {
-            count += 1
-        }
-        return count
-    }
-
-    /// Counts pixels that differ from the top-left pixel and measures the
-    /// bounding box they cover.
-    private func legacyDrawnBounds(_ pixels: [UInt8], width: Int) -> (count: Int, width: Int, height: Int) {
-        var count = 0, minX = Int.max, maxX = Int.min, minY = Int.max, maxY = Int.min
-        for index in stride(from: 0, to: pixels.count, by: 4) where legacyPixelDistance(pixels, index, pixels, 0) > 12 {
-            let x = (index / 4) % width, y = (index / 4) / width
-            count += 1
-            minX = min(minX, x); maxX = max(maxX, x)
-            minY = min(minY, y); maxY = max(maxY, y)
-        }
-        return count == 0 ? (0, 0, 0) : (count, maxX - minX, maxY - minY)
-    }
-
-    private func legacyPixelDistance(_ a: [UInt8], _ i: Int, _ b: [UInt8], _ j: Int) -> Int {
-        abs(Int(a[i]) - Int(b[j])) + abs(Int(a[i + 1]) - Int(b[j + 1]))
-            + abs(Int(a[i + 2]) - Int(b[j + 2])) + abs(Int(a[i + 3]) - Int(b[j + 3]))
     }
 
     /// Pixels whose summed RGBA difference exceeds anti-aliasing noise.
