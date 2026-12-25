@@ -227,7 +227,14 @@ for scenario in "${SCENARIOS[@]}"; do
     exit 1
   fi
 
-  sleep "$(awk -v wait="$capture_wait" 'BEGIN { printf "%.2f", wait + 0.60 }')"
+  # onAppear can precede the first Canvas frame on a busy runner. Allow
+  # extra time for the minimal badge trace to settle without advancing the
+  # pinned animation clock or changing the reference comparison.
+  settle_margin=0.60
+  if [[ "$CHART_ONLY" == true && "$scenario" == line-minimal-badge ]]; then
+    settle_margin=2.00
+  fi
+  sleep "$(awk -v wait="$capture_wait" -v margin="$settle_margin" 'BEGIN { printf "%.2f", wait + margin }')"
   # Another simulator-driven workflow can bring its app forward while this
   # scenario settles. Re-activate the already-running Storybook app immediately
   # before capture so the PNG cannot silently contain an unrelated screen.

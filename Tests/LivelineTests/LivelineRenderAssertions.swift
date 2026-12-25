@@ -29,7 +29,10 @@ func XCTAssertDrawsContent(
                     + abs(color.blueComponent - $0.blueComponent)
                     + abs(color.alphaComponent - $0.alphaComponent) > 0.05
             } ?? true
-            if differs { drawn += 1 }
+            if differs {
+                drawn += 1
+                if drawn > minimumPixels { return }
+            }
         }
     }
     XCTAssertGreaterThan(drawn, minimumPixels, "Nothing was drawn. \(message())", file: file, line: line)

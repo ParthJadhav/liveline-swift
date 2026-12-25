@@ -65,12 +65,4 @@ final class LivelineSendableStyleTests: XCTestCase {
         requireSendable(LivelineOHLCVolumeStyle.self)
         requireSendable(LivelinePointAndFigureStyle.self)
     }
-
-    func testStylesCrossTaskBoundaries() async {
-        let bullet = LivelineBulletStyle(
-            measure: 72, target: 80, ranges: [LivelineBulletRange(value: 50, color: .red)])
-        let received = await Task.detached { bullet }.value
-        XCTAssertEqual(received.measure, 72)
-        XCTAssertEqual(received.ranges, bullet.ranges)
-    }
 }

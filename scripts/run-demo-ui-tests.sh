@@ -74,11 +74,11 @@ PY
 IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
 echo "Running LivelineDemoUITests on $device_name ($runtime_id)"
 
-# Start simulator migration before compilation and let the two expensive setup
-# operations overlap. The old workflow waited for a full boot, then compiled.
-if ! xcrun simctl list devices booted | grep -Fq "$device_id"; then
-  xcrun simctl boot "$device_id"
-fi
+# On a fresh runner even the initial boot request can block. Start it
+# alongside compilation and require both to succeed before testing.
+boot_log="$ARTIFACT_DIR/$ARTIFACT_NAME-boot.log"
+xcrun simctl bootstatus "$device_id" -b > "$boot_log" 2>&1 &
+boot_pid=$!
 
 build_log="$ARTIFACT_DIR/$ARTIFACT_NAME-build.log"
 test_log="$ARTIFACT_DIR/$ARTIFACT_NAME-test.log"
@@ -98,11 +98,15 @@ xcodebuild -quiet build-for-testing \
 build_status=${PIPESTATUS[0]}
 set -e
 
+boot_status=0
+wait "$boot_pid" || boot_status=$?
+if [[ $boot_status -ne 0 ]]; then
+  cat "$boot_log" >&2
+  exit "$boot_status"
+fi
 if [[ $build_status -ne 0 ]]; then
   exit "$build_status"
 fi
-
-xcrun simctl bootstatus "$device_id" -b
 
 set +e
 set -o pipefail

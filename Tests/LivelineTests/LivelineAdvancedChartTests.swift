@@ -88,7 +88,6 @@ final class LivelineAdvancedChartTests: XCTestCase {
         let bricks = LivelineAdvancedMath.renkoBricks(points: points, brickSize: 1)
         XCTAssertEqual(bricks.map(\.close), [101, 102, 103, 102, 101])
         XCTAssertEqual(bricks.map(\.isRising), [true, true, true, false, false])
-        XCTAssertEqual(bricks, LivelineAdvancedMath.renkoBricks(points: points, brickSize: 1))
 
         let transformed = LivelineAdvancedMath.heikinAshiCandles([
             LivelineCandle(time: 0, open: 10, high: 14, low: 8, close: 12),

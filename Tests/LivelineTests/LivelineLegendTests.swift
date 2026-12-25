@@ -36,19 +36,6 @@ final class LivelineLegendTests: XCTestCase {
         XCTAssertEqual(items.map(\.color), [.red, .green, .red])
     }
 
-    func testDonutItemsFallBackToAccentThenTheBuiltInPalette() {
-        let items = LivelineLegendItem.items(
-            donut: [
-                LivelineCategoryValue(id: "a", label: "Alpha", value: 6),
-                LivelineCategoryValue(id: "b", label: "Beta", value: 4),
-            ],
-            accent: .purple
-        )
-
-        XCTAssertEqual(items.first?.color, .purple)
-        XCTAssertEqual(items.last?.color, LivelineRenderer.extendedDefaultColors[1])
-    }
-
     func testFunnelAndStackedItemsDeriveLabels() {
         let funnel = LivelineLegendItem.items(funnel: [
             LivelineCategoryValue(id: "visit", label: "Visits", value: 100),
@@ -81,7 +68,8 @@ final class LivelineLegendTests: XCTestCase {
         ]
         assertLegendsMatchCharts(categories, drawn: ["b", "c"])
 
-        XCTAssertEqual(LivelineLegendItem.items(donut: categories, accent: .purple).first?.color, .purple)
+        let donut = LivelineLegendItem.items(donut: categories, accent: .purple)
+        XCTAssertEqual(donut.map(\.color), [.purple, LivelineRenderer.extendedDefaultColors[1]])
         XCTAssertEqual(LivelineLegendItem.items(funnel: categories, accent: .purple).first?.color, .purple)
     }
 
