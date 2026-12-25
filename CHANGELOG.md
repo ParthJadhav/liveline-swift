@@ -18,12 +18,12 @@
   edge of the plot however far apart their samples are, instead of at the first
   sample in view. The value axis fits what they show there, and tooltips select
   only samples inside the plot.
+- `liveline-render --chart timeline` spends less time preparing each frame of
+  timelines with thousands of values.
 - Timeline items keep their color when older ones leave the window.
 - Donut and funnel legends list only the categories the chart draws, so each row
   matches the color of its slice or stage. A category at zero no longer has a row
   or shifts the colors after it.
-- `liveline-render --chart timeline` spends less time preparing each frame of
-  timelines with thousands of values.
 
 ## 0.9.0 - 2026-12-22
 
