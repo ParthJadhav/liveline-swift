@@ -749,6 +749,104 @@ final class LivelineAccessibilityTests: XCTestCase {
         XCTAssertEqual(bulletModel.valueRange, 0...100)
     }
 
+    /// Slicing the history to the window first must describe exactly what
+    /// mapping all of it and then dropping the points outside would.
+    func testAudioGraphWindowMatchesFilteringTheWholeHistory() {
+        let times = (0..<60).map { TimeInterval($0) * 2.5 }
+        // Out of order, with every fifth sample repeated, as a feed may send it.
+        let feed = Array(times.reversed()) + times.enumerated().filter { $0.offset.isMultiple(of: 5) }.map(\.element)
+        func value(_ time: TimeInterval) -> Double { sin(time) * 10 }
+        let points = feed.map { LivelinePoint(time: $0, value: value($0)) }
+        // Later samples have more layers, so the depth depends on the window.
+        let stacked = feed.map { time in
+            LivelineStackedPoint(time: time, values: (0...Int(time / 50)).map { value(time) + Double($0) })
+        }
+        let candles = feed.map {
+            LivelineCandle(time: $0, open: value($0), high: value($0) + 2, low: value($0) - 2, close: value($0) + 1)
+        }
+        func candle(liveAt time: TimeInterval?) -> LivelineChartContent {
+            .candle(
+                data: [], value: 1, candles: candles, candleWidth: 2.5,
+                liveCandle: time.map { LivelineCandle(time: $0, open: 1, high: 3, low: 0, close: 2) },
+                lineData: [], lineValue: nil
+            )
+        }
+        let contents: [LivelineChartContent] = [
+            .line(data: points, value: 1),
+            .bars(data: points, style: .init()),
+            .range(data: feed.map { .init(time: $0, lower: value($0), upper: value($0) + 1) }, style: .init()),
+            .bubbles(data: feed.map { .init(time: $0, value: value($0), magnitude: 2) }, style: .init()),
+            .boxPlots(data: feed.map {
+                .init(time: $0, minimum: 0, lowerQuartile: 1, median: value($0), upperQuartile: 3, maximum: 4)
+            }, style: .init()),
+            .errorBars(data: feed.map { .init(time: $0, value: value($0), lower: 0, upper: 1) }, style: .init()),
+            .dumbbells(data: feed.map { .init(time: $0, start: value($0), end: 1) }, style: .init()),
+            .stackedBars(data: stacked, style: .init()),
+            .stackedAreas(data: stacked, style: .init()),
+            .heatmap(data: feed.map { .init(time: $0, row: Int($0) % 7, value: value($0)) }, style: .init()),
+            candle(liveAt: nil), candle(liveAt: 147.5), candle(liveAt: 20), candle(liveAt: 400),
+            .series([
+                LivelineSeries(id: "live", data: points, value: 1, color: .blue),
+                LivelineSeries(id: "stale", data: Array(points.filter { $0.time < 40 }), value: 1, color: .red),
+            ]),
+            .advanced(.horizon(points, .init())),
+            .advanced(.heikinAshi(.init(source: candles), .init())),
+        ]
+
+        for content in contents.map({ $0.normalized() }) {
+            let kind = content.semantics().identity.kind
+            let last = content.semantics().latestTime ?? 0
+            // A right edge on, between and far past the samples.
+            for latest in [last, last + 1, last - 51, last + 10_000] {
+                let everything = audioGraph(content, window: .infinity, latest: latest)
+                XCTAssertFalse(everything.isEmpty, "\(kind)")
+                for window in [0.5, 2.5, 20, 60, 1_000_000] as [TimeInterval] {
+                    let expected = everything.series.compactMap { series -> LivelineAudioGraphSeries? in
+                        var series = series
+                        series.points.removeAll { !((latest - window)...latest).contains($0.time ?? .nan) }
+                        return series.points.isEmpty ? nil : series
+                    }
+                    let windowed = audioGraph(content, window: window, latest: latest)
+                    XCTAssertEqual(windowed.series, expected, "\(kind), \(window) s to \(latest)")
+                    XCTAssertEqual(windowed.xAxis, .time((latest - window)...latest))
+                    let values = expected.flatMap { $0.points.map(\.value) }
+                    if let low = values.min(), let high = values.max(), low < high {
+                        XCTAssertEqual(windowed.valueRange, low...high)
+                    }
+                }
+            }
+        }
+    }
+
+    func testAudioGraphNamesHeatmapRowsByTheirIndexInTheWindow() {
+        let content = LivelineChartContent.heatmap(
+            data: [
+                LivelineHeatmapCell(time: 1, row: 1, value: 9),
+                LivelineHeatmapCell(time: 9, row: 3, value: 4),
+                LivelineHeatmapCell(time: 9, row: 0, value: 2),
+                LivelineHeatmapCell(time: 10, row: 0, value: 3),
+            ],
+            style: LivelineHeatmapStyle(rowLabels: ["Low", "Mid"])
+        ).normalized()
+
+        let windowed = audioGraph(content, window: 5, latest: 10)
+        XCTAssertEqual(windowed.series.map(\.name), ["Low", "Row 4"])
+        XCTAssertEqual(windowed.series.map { $0.points.map(\.value) }, [[2, 3], [4]])
+        XCTAssertEqual(audioGraph(content, window: .infinity, latest: 10).series.map(\.name), ["Low", "Mid", "Row 4"])
+        XCTAssertTrue(audioGraph(content, window: 5, latest: 100).isEmpty)
+    }
+
+    private func audioGraph(
+        _ content: LivelineChartContent, window: TimeInterval, latest: TimeInterval
+    ) -> LivelineAudioGraphModel {
+        var semantics = content.semantics(activeWindow: window)
+        semantics.latestTime = latest
+        return LivelineAudioGraphModel.make(
+            content: content, semantics: semantics, configuration: LivelineChartConfiguration(),
+            hiddenSeries: [], activeWindow: window, title: "", summary: ""
+        )
+    }
+
     #if canImport(Accessibility)
     @MainActor
     func testChartDescriptorBuildsAxesAndSeriesForVoiceOver() {

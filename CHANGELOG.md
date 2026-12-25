@@ -22,6 +22,8 @@
 - Donut and funnel legends list only the categories the chart draws, so each row
   matches the color of its slice or stage. A category at zero no longer has a row
   or shifts the colors after it.
+- VoiceOver's Audio Graph reads only the samples in the window, so charts with a
+  long history, stacked bars and areas above all, take less work to describe.
 
 ## 0.9.0 - 2026-12-22
 

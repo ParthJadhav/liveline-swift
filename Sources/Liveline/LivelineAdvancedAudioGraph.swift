@@ -181,6 +181,7 @@ enum LivelineAdvancedAudioGraph {
                     timed(entry.label, continuous: true, entry.points.map { ($0.time, $0.rank) })
                 })
         case .horizon(let points, _):
+            let points = visibleRange.map { points.livelineVisible(in: $0) } ?? points
             return time([
                 timed(LivelineStrings.labelValue, continuous: true, points.map { ($0.time, $0.value) })
             ])
@@ -293,7 +294,8 @@ enum LivelineAdvancedAudioGraph {
                 audioSeries,
                 order: order)
         case .heikinAshi(let series, _):
-            return time(candleSeries(series.candles, timed: timed))
+            let candles = visibleRange.map { series.candles.livelineVisible(in: $0) } ?? series.candles
+            return time(candleSeries(candles, timed: timed))
         case .marketDepth(let levels, _):
             let curve = LivelineAdvancedMath.marketDepthCurve(levels)
             let prices = Array(Set((curve.bids + curve.asks).map(\.time))).sorted()
