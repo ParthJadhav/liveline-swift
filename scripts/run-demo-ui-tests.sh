@@ -100,6 +100,7 @@ xcodebuild -quiet build-for-testing \
   2>&1 | tee "$build_log"
 build_status=${PIPESTATUS[0]}
 set -e
+echo "Build finished after ${SECONDS}s"
 
 boot_status=0
 wait "$boot_pid" || boot_status=$?
@@ -112,15 +113,22 @@ if [[ $build_status -ne 0 ]]; then
 fi
 
 IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
-echo "Running LivelineDemoUITests on $device_name ($runtime_id)"
+echo "Running LivelineDemoUITests on $device_name ($runtime_id) after ${SECONDS}s"
+
+# Use the test plan just built without loading the project and Swift package
+# again. Reused local build directories can contain plans for multiple SDKs.
+plans=("$DERIVED_DATA"/Build/Products/LivelineDemo*.xctestrun)
+if [[ ${#plans[@]} -eq 1 && -f "${plans[0]}" ]]; then
+  test_source=(-xctestrun "${plans[0]}")
+else
+  test_source=(-project "$PROJECT" -scheme LivelineDemo -derivedDataPath "$DERIVED_DATA")
+fi
 
 set +e
 set -o pipefail
 xcodebuild -quiet test-without-building \
-  -project "$PROJECT" \
-  -scheme LivelineDemo \
+  "${test_source[@]}" \
   -destination "platform=iOS Simulator,id=$device_id" \
-  -derivedDataPath "$DERIVED_DATA" \
   -resultBundlePath "$result_bundle" \
   -enableCodeCoverage NO \
   -parallel-testing-enabled NO \
