@@ -212,6 +212,15 @@ struct LivelineMotionPolicy: Equatable {
     var requiresTimeline: Bool
     var settlesImmediately: Bool
     var minimumInterval: TimeInterval = 1.0 / 60.0
+    /// The configuration asks for an effect that never settles.
+    var repeatsForever = false
+
+    /// Allow short transitions (including axis and series fades) to finish
+    /// after the last input or moving frame. Count rendered animation time.
+    static let settleTime: TimeInterval = 3
+    /// How often a resting chart with a time axis still draws, so a host's
+    /// relative labels ("2 min ago") and the device's time zone stay current.
+    static let restingInterval: TimeInterval = 1
 
     static func resolve(
         configuration: LivelineChartConfiguration,
@@ -220,14 +229,13 @@ struct LivelineMotionPolicy: Equatable {
         snapshotElapsedTime: TimeInterval? = nil,
         rendersSettledFrame: Bool = false
     ) -> LivelineMotionPolicy {
-        let wantsContinuousFrames = capabilities.isRealtime
-            || configuration.fadeEffects
-            || configuration.style.requiresContinuousFrames
+        let repeatsForever = configuration.style.requiresContinuousFrames
             || configuration.loading
             || configuration.degen != nil
             || configuration.orderbook != nil
             || configuration.activePoint?.pulse == true
             || snapshotElapsedTime != nil
+        let wantsContinuousFrames = capabilities.isRealtime || configuration.fadeEffects || repeatsForever
         let requiresTimeline = !configuration.paused && !reduceMotion && wantsContinuousFrames
         return LivelineMotionPolicy(
             isPaused: configuration.paused,
@@ -235,7 +243,8 @@ struct LivelineMotionPolicy: Equatable {
             // A still export draws one frame and stops, so every ramp has to be
             // shown at its destination rather than at its first millisecond.
             settlesImmediately: reduceMotion || rendersSettledFrame || (!requiresTimeline && !configuration.paused),
-            minimumInterval: configuration.style.preferredFrameInterval ?? 1.0 / 60.0
+            minimumInterval: configuration.style.preferredFrameInterval ?? 1.0 / 60.0,
+            repeatsForever: repeatsForever
         )
     }
 }

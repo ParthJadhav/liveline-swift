@@ -546,11 +546,13 @@ extension LivelineRenderer {
                 alpha: reveal
             )
             if drawDecorations {
+                let showPulse = config.pulse && reveal > 0.6 && !state.isPaused && layout.showsLiveEdge(now: input.anchor)
+                if showPulse, !endpoints.isEmpty { state.keepMoving() }
                 drawSeriesEndpoints(
                     context: &context, layout: layout,
                     endpoints: endpoints,
                     alpha: reveal,
-                    showPulse: config.pulse && reveal > 0.6 && !state.isPaused && layout.showsLiveEdge(now: input.anchor),
+                    showPulse: showPulse,
                     timestamp: input.animationTimestamp,
                     legendSide: config.seriesLegendSide.resolved(isRTL: layout.isRTL),
                     textScale: input.textScale,

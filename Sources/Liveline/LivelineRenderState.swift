@@ -13,6 +13,14 @@ final class LivelineRenderState: ObservableObject {
     var displayWindow: TimeInterval?
     var chartReveal: Double = 0
     var isPaused = false
+    /// Animation seconds since a frame last had a reason to differ from the
+    /// one before it. New input resets it, and so does every frame that eases,
+    /// follows the clock or draws a repeating effect; see ``keepMoving()``.
+    private(set) var stillTime: TimeInterval = 0
+    /// Set by the view once it stops asking for frames.
+    var isResting = false
+    private(set) var wakeCount = 0
+    private var wokeAt: TimeInterval = 0
     var previousMomentum: LivelineMomentum = .flat
     var arrowUp: Double = 0
     var arrowDown: Double = 0
@@ -374,7 +382,50 @@ final class LivelineRenderState: ObservableObject {
         }
         let effectiveDelta = isPaused ? 0 : deltaMilliseconds
         animationElapsed += effectiveDelta / 1000
+        stillTime += effectiveDelta / 1000
         return LivelineAnimationFrame(deltaMilliseconds: effectiveDelta, elapsed: animationElapsed)
+    }
+
+    /// Reports that the next frame can differ from this one with no new input.
+    /// Anything that draws from the animation clock must call this on every
+    /// frame it is visible, or the chart comes to rest in the middle of it.
+    func keepMoving() {
+        stillTime = 0
+    }
+
+    /// How long until the chart may rest, or 0 once it can.
+    var restDelay: TimeInterval {
+        max(LivelineMotionPolicy.settleTime - stillTime, 0)
+    }
+
+    /// Records that the chart's input may have changed. Returns a new token
+    /// each time, so whoever is resting on an older one starts drawing again.
+    func wake(at now: TimeInterval) -> Int {
+        wakeCount += 1
+        stillTime = 0
+        if isResting {
+            isResting = false
+            // The time spent resting is not animation time. Without this the
+            // first eased step would be as long as a dropped frame's.
+            lastTimestamp = nil
+            wokeAt = now
+        }
+        return wakeCount
+    }
+
+    /// The timeline still holds the date it rested at when a wake draws the
+    /// first frame, before its next tick.
+    func frameTimestamp(_ timelineTimestamp: TimeInterval) -> TimeInterval {
+        lastTimestamp == nil ? max(timelineTimestamp, wokeAt) : timelineTimestamp
+    }
+
+    /// A pan can start between resting ticks. Keep the drawn buffer but
+    /// advance its anchor just as the renderer would, even across a feed stall.
+    func gestureLiveEdge(latest: TimeInterval?, window: TimeInterval, now: TimeInterval) -> TimeInterval? {
+        guard isResting, let liveRightEdge, let lastTimestamp else { return liveRightEdge ?? latest }
+        let previous = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: lastTimestamp, window: window)
+        let current = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: now, window: window)
+        return liveRightEdge + (current - previous)
     }
 
     /// The delta ``frame(for:isPaused:)`` will report for this timestamp, read

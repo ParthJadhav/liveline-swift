@@ -1,5 +1,43 @@
 import SwiftUI
 
+/// Requests frames until the chart has settled, then rests until it is given a
+/// new `wake` token, which every update of the chart carries.
+///
+/// The rest is state of its own so that taking it does not re-evaluate the
+/// chart, which would count as an update and end it.
+private struct LivelineRestingTimeline<Content: View>: View {
+    let renderState: LivelineRenderState
+    let wake: Int
+    let motion: LivelineMotionPolicy
+    let keepsTimeAxisCurrent: Bool
+    @State var restedWake: Int?
+    @ViewBuilder let content: (TimeInterval) -> Content
+
+    var body: some View {
+        let isResting = restedWake == wake
+        TimelineView(.animation(
+            minimumInterval: isResting ? LivelineMotionPolicy.restingInterval : motion.minimumInterval,
+            paused: isResting && !keepsTimeAxisCurrent
+        )) { timeline in
+            content(renderState.frameTimestamp(timeline.date.timeIntervalSince1970))
+        }
+        .task(id: wake) { @MainActor in
+            guard !motion.repeatsForever else { return }
+            while !Task.isCancelled, renderState.wakeCount == wake {
+                if renderState.restDelay == 0 {
+                    renderState.isResting = true
+                    restedWake = wake
+                    return
+                }
+                // Frames may arrive slower than planned, or not at all while
+                // the chart is covered, so ask again instead of trusting this.
+                let delay = max(renderState.restDelay, 0.5)
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            }
+        }
+    }
+}
+
 extension LivelineChart {
     @ViewBuilder
     func chartSurface(
@@ -10,9 +48,15 @@ extension LivelineChart {
         accessibilityModel: LivelineChartAccessibilityModel
     ) -> some View {
         if motion.requiresTimeline {
-            TimelineView(.animation(minimumInterval: motion.minimumInterval)) { timeline in
+            // Also runs when only the size changed, which must wake the chart too.
+            LivelineRestingTimeline(
+                renderState: renderState,
+                wake: renderState.wake(at: Date().timeIntervalSince1970),
+                motion: motion,
+                keepsTimeAxisCurrent: semantics.capabilities.usesTimeAxis
+            ) { timestamp in
                 chartCanvas(
-                    wallTimestamp: timeline.date.timeIntervalSince1970,
+                    wallTimestamp: timestamp,
                     configuration: configuration,
                     semantics: semantics,
                     motion: motion,
@@ -336,7 +380,9 @@ extension LivelineChart {
         // The live edge is where the renderer would put the right edge if it
         // were following, which is slightly ahead of the newest sample. Reading
         // it back keeps freezing the viewport from nudging the plot.
-        guard let liveEdge = renderState.liveRightEdge ?? semantics.latestTime,
+        guard let liveEdge = renderState.gestureLiveEdge(
+            latest: semantics.latestTime, window: visibleSpan, now: Date().timeIntervalSince1970
+        ),
               liveEdge.isFinite
         else {
             return nil

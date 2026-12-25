@@ -448,6 +448,12 @@ public struct LivelineChart: View {
     }
 
     public var body: some View {
+        // Read here because the drawing below reads them outside of `body`: a
+        // resting chart is only drawn again when a change re-evaluates it.
+        let _ = (interactionSessions, accessibilityIndex)
+        #if os(tvOS)
+        let _ = (remoteInspectionActive, remoteChartHasFocus)
+        #endif
         let configuration = effectiveConfiguration
         let semantics = content.semantics(
             hiddenSeries: hiddenSeries,

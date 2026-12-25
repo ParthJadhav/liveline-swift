@@ -25,6 +25,8 @@ extension LivelineRenderer {
         textScale: LivelineTextScale,
         drawDecorations: Bool = true
     ) -> LivelineCandleOverlay {
+        // Live candles can glow even when endpoint pulses are disabled.
+        if liveCandle != nil { state.keepMoving() }
         let pausedDeltaTime = deltaTime * (state.isPaused ? 0 : 1)
         let lineModeTarget = config.lineMode ? 1.0 : 0.0
         state.candleLineModeProgress = state.transitionProgress(
@@ -201,6 +203,7 @@ extension LivelineRenderer {
             let lineFade = (lineModeProgress - 0.5) * 2
             let dotAlpha = config.fadeEffects ? lineFade * ((reveal - 0.3) / 0.7) : lineFade
             if config.endpointDecorations, dotAlpha > 0.01 {
+                if config.pulse { state.keepMoving() }
                 drawDot(
                     context: &context,
                     at: lastPoint,
