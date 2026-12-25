@@ -63,7 +63,7 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                 }
                 var hits = 0
                 for point in probes {
-                    let context = "\(content.kind) RTL=\(rtl) at \(point)"
+                    let context = "\(chart.kind) RTL=\(rtl) at \(point)"
                     let expected = LivelineHoverResolver.resolveSelection(location: point, snapshot: full)
                     valueCalls = 0
                     timeCalls = 0
@@ -85,7 +85,7 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                         XCTAssertNil(LivelineHoverResolver.resolve(location: moved, snapshot: narrowed), context)
                     }
                 }
-                XCTAssertGreaterThan(hits, 0, "\(content.kind)")
+                XCTAssertGreaterThan(hits, 0, "\(chart.kind)")
                 if case .ternary = chart {
                     XCTAssertEqual(full.targets.map(\.selection.heading), ["A", "B", "C"])
                     let tied = snapshot(full.targets[1].selection.anchor)
