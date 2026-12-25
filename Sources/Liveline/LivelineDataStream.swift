@@ -73,20 +73,23 @@ public final class LivelineDataStream: ObservableObject {
     /// A sample newer than the current last one takes the append fast path. A
     /// sample that repeats an existing time replaces that entry, which is how
     /// the renderer's own normalizer resolves duplicate timestamps. Samples
-    /// with a non-finite time or value are ignored.
+    /// with a non-finite time or value are ignored. Nothing is published when
+    /// the buffer would not change.
     public func append(_ point: LivelinePoint) {
-        guard insert(point) else { return }
-        trim()
+        guard let point = LivelineInputNormalizer.points([point]).first else { return }
+        if retention == nil, points.count < capacity, points.last.map({ $0.time < point.time }) ?? true {
+            points.append(point)
+        } else {
+            merge([point])
+        }
     }
 
     /// Appends a batch of samples, keeping the buffer sorted by time.
     ///
-    /// Trimming runs once for the whole batch rather than once per sample.
+    /// Trimming runs once for the whole batch rather than once per sample, and
+    /// nothing is published when the buffer would not change.
     public func append(contentsOf newPoints: some Sequence<LivelinePoint>) {
-        var batch = points
-        batch.append(contentsOf: newPoints)
-        guard batch.count > points.count else { return }
-        replace(batch)
+        merge(LivelineInputNormalizer.points(Array(newPoints)))
     }
 
     /// Sorts, resolves duplicate times and trims before publishing a single update.
@@ -141,38 +144,51 @@ public final class LivelineDataStream: ObservableObject {
 
     // MARK: - Internals
 
-    @discardableResult
-    private func insert(_ point: LivelinePoint) -> Bool {
-        guard point.time.isFinite, point.value.isFinite else { return false }
-        let normalized = LivelinePoint(
-            time: min(max(point.time, -LivelineScalar.maximumTimeMagnitude), LivelineScalar.maximumTimeMagnitude),
-            value: LivelineScalar.value(point.value)
-        )
+    /// Merges sorted, unique samples into the buffer, newer ones winning ties,
+    /// and publishes the trimmed result once.
+    private func merge(_ batch: [LivelinePoint]) {
+        let old = points
+        guard let last = batch.last else { return }
+        let newest = max(last.time, old.last?.time ?? last.time)
+        var oldest = retention.map { newest - $0 } ?? -.infinity
+        if old.count >= capacity, let first = old.first { oldest = max(oldest, first.time) }
+        // Samples behind the window or a full buffer would be trimmed on arrival.
+        let batch = batch.drop { $0.time < oldest }
+        guard let first = batch.first else { return }
 
-        guard let last = points.last else {
-            points.append(normalized)
-            return true
+        // Only the buffer from the first new sample onwards needs merging.
+        let split = insertionIndex(for: first.time, in: old)
+        var tail: [LivelinePoint] = []
+        tail.reserveCapacity(old.count - split + batch.count)
+        var index = split
+        var changed = false
+        for point in batch {
+            while index < old.count, old[index].time < point.time {
+                tail.append(old[index])
+                index += 1
+            }
+            if index < old.count, old[index].time == point.time {
+                changed = changed || old[index] != point
+                index += 1
+            } else {
+                changed = true
+            }
+            tail.append(point)
         }
-        if normalized.time > last.time {
-            points.append(normalized)
-            return true
-        }
-        if normalized.time == last.time {
-            points[points.count - 1] = normalized
-            return true
-        }
+        guard changed else { return }
+        tail.append(contentsOf: old[index...])
 
-        let index = insertionIndex(for: normalized.time)
-        if index < points.count, points[index].time == normalized.time {
-            points[index] = normalized
-        } else {
-            points.insert(normalized, at: index)
-        }
-        return true
+        let excess = split + tail.count - capacity
+        let start = max(excess, insertionIndex(for: oldest, in: old))
+        var merged: [LivelinePoint] = []
+        merged.reserveCapacity(split + tail.count - start)
+        merged.append(contentsOf: old[min(start, split)..<split])
+        merged.append(contentsOf: tail[max(start - split, 0)...])
+        points = merged
     }
 
     /// First index whose time is greater than or equal to `time`.
-    private func insertionIndex(for time: TimeInterval) -> Int {
+    private func insertionIndex(for time: TimeInterval, in points: [LivelinePoint]) -> Int {
         var lower = 0
         var upper = points.count
         while lower < upper {
@@ -190,7 +206,7 @@ public final class LivelineDataStream: ObservableObject {
         if let retention, let newest = points.last?.time {
             let oldest = newest - retention
             if let first = points.first, first.time < oldest {
-                let index = insertionIndex(for: oldest)
+                let index = insertionIndex(for: oldest, in: points)
                 if index > 0 {
                     points.removeFirst(index)
                 }

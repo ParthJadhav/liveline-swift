@@ -22,6 +22,10 @@
 - Donut and funnel legends list only the categories the chart draws, so each row
   matches the color of its slice or stage. A category at zero no longer has a row
   or shifts the colors after it.
+- `LivelineDataStream` publishes at most one update per append. A full buffer no
+  longer publishes an extra array one sample over `capacity` first, and a sample
+  that changes nothing (a repeat, or one older than the buffer keeps) publishes
+  nothing.
 
 ## 0.9.0 - 2026-12-22
 
