@@ -117,6 +117,24 @@ final class LivelineDataStreamTests: XCTestCase {
     }
 
     @MainActor
+    func testUnconstrainedSourceStillPublishesEachSample() async throws {
+        let stream = LivelineDataStream()
+        var counts: [Int] = []
+        let token = stream.$points.dropFirst().sink { counts.append($0.count) }
+        defer { token.cancel() }
+
+        @MainActor func read<S: AsyncSequence>(_ source: S) async throws where S.Element == LivelinePoint {
+            try await stream.consume(source)
+        }
+        let values = AsyncStream<LivelinePoint> { continuation in
+            for index in 1...4 { continuation.yield(point(TimeInterval(index))) }
+            continuation.finish()
+        }
+        try await read(values)
+        XCTAssertEqual(counts, [1, 2, 3, 4])
+    }
+
+    @MainActor
     func testAppendAtCapacityPublishesOnceAndNeverExceedsCapacity() {
         let stream = LivelineDataStream(capacity: 3)
         stream.append(contentsOf: [point(1), point(3), point(5)])

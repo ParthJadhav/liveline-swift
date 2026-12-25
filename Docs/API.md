@@ -688,8 +688,10 @@ retention limits. A duplicate that changes nothing produces no update. Every
 published array has finite, strictly increasing times, so preparation can reuse
 the buffer without sorting it each frame.
 
-With Swift 6 or later, `consume(_:)` groups samples that arrive while the main
-actor is busy into one update. Subscribers may skip intermediate buffer states.
+With Swift 6 or later, when the source is known to conform to `Sendable` at
+the call site, `consume(_:)` groups samples that arrive while the main actor
+is busy into one update. Subscribers may skip intermediate buffer states.
+Other sources still publish one sample at a time.
 The stream waits for the main actor after reading 4,096 pending samples and
 flushes them on completion, error or cancellation. When switching feeds, cancel
 the old task and await its completion before clearing the buffer. To process

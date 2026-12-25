@@ -115,10 +115,8 @@ public final class LivelineDataStream: ObservableObject {
     /// sequence throws. Cancelling the surrounding task stops consumption and
     /// leaves the samples appended so far in place.
     ///
-    /// With Swift 6 or later, samples waiting for the main actor are appended
-    /// together, so subscribers can skip intermediate states during catch-up.
-    /// Before returning or throwing, the stream appends samples already read,
-    /// including those waiting when the task was cancelled.
+    /// When the source is known to be `Sendable` at the call site, Swift 6
+    /// can group waiting samples into a single update during catch-up.
     ///
     /// ```swift
     /// .task { try? await stream.consume(priceTicks) }
@@ -136,11 +134,22 @@ public final class LivelineDataStream: ObservableObject {
     }
 
     #if compiler(>=6.0)
-    /// Reads off the main actor into an inbox. The first sample schedules a
-    /// flush, and whatever arrives before the main actor runs it joins in.
-    private nonisolated func consumeIterator<I: AsyncIteratorProtocol>(_ iterator: sending I) async throws
+    // Transfer the fresh iterator once, keeping publication on the main actor.
+    private func consumeIterator<I: AsyncIteratorProtocol>(_ iterator: sending I) async throws
     where I.Element == LivelinePoint {
         var iterator = iterator
+        while !Task.isCancelled, let point = try await iterator.next() {
+            guard !Task.isCancelled else { return }
+            append(point)
+        }
+    }
+
+    /// Consumes a transferable feed off the main actor. Subscribers can skip
+    /// intermediate states when samples arrive faster than they can be drawn.
+    /// Flushes queued samples on completion, error or cancellation.
+    public nonisolated func consume<Source: AsyncSequence & Sendable>(_ sequence: Source) async throws
+    where Source.Element == LivelinePoint {
+        var iterator = sequence.makeAsyncIterator()
         let inbox = LivelineDataStreamInbox()
         var flush: Task<Void, Never>?
         do {
@@ -248,7 +257,7 @@ public final class LivelineDataStream: ObservableObject {
 }
 
 #if compiler(>=6.0)
-/// Samples read by ``LivelineDataStream/consume(_:)`` and not yet appended.
+/// Samples read from a transferable feed and not yet appended.
 private final class LivelineDataStreamInbox: @unchecked Sendable {
     /// Reading waits for the main actor once this many samples are pending.
     static let limit = 4_096

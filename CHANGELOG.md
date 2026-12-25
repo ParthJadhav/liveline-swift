@@ -13,8 +13,8 @@
   now the top of the stack; its value is still the stack total.
 - `LivelineDataStream` publishes at most one update per append, after trimming
   to capacity. Repeated or stale samples that leave the buffer unchanged no
-  longer publish. With Swift 6 or later, `consume(_:)` groups waiting samples
-  into one update, so subscribers can skip intermediate states during catch-up.
+  longer publish. In Swift 6, `consume(_:)` batches waiting samples from
+  `Sendable` feeds, so subscribers can skip intermediate states during catch-up.
 - Panning back with `zoomAndPan` fits the value axis to the samples in view, plus
   any `referenceLine`. The off-screen live value no longer flattens older data or
   moves the scale; it counts again once the live edge is back in view.
