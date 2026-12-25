@@ -6,8 +6,18 @@ from __future__ import annotations
 from collections import deque
 import os
 from pathlib import Path
+import sys
 
-from PIL import Image
+try:
+    import imagequant
+    from PIL import Image
+except ImportError as error:
+    sys.exit(
+        f"build-readme-media.py needs {error.name}. From the repository root, run:\n"
+        "  python3 -m venv .build/readme-media-venv"
+        " && source .build/readme-media-venv/bin/activate"
+        " && python3 -m pip install -r scripts/readme-media-requirements.txt"
+    )
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,10 +115,16 @@ def build_tile(slug: str) -> None:
         (OUTPUT_WIDTH, round(panel.height * scale)),
         Image.Resampling.LANCZOS,
     )
+    # A 256-color palette cuts the tiles to about a third of their 32-bit size.
+    # Dithering stays off because it would add noise to flat fills.
+    tile = imagequant.quantize_pil_image(tile, dithering_level=0.0)
     tile.save(OUT_DIR / f"{slug}.png", optimize=True)
 
 
 def main() -> None:
+    # Lets the capture workflow confirm the imports above before it starts.
+    if sys.argv[1:] == ["--check"]:
+        return
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for slug, _ in CHARTS:
         build_tile(slug)

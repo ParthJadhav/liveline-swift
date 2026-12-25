@@ -84,6 +84,9 @@ ternary-basic=dotted waffle-basic=hatched volume-profile-basic=gradient \
 renko-basic=hatched heikin-ashi-basic=hatched market-depth-basic=gradient \
 ohlc-volume-basic=hatched point-figure-basic=dotted"
 
+# Stop before the long capture if the README tile dependencies are missing.
+python3 "$ROOT_DIR/scripts/build-readme-media.py" --check
+
 mkdir -p "$DITHER_DIR" "$ADVANCED_DIR" "$REVIEW_DIR"
 
 STORYBOOK_OUT_DIR="$DITHER_DIR" \
