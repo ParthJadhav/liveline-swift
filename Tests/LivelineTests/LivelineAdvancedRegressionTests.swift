@@ -352,7 +352,9 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(state.calendarPlanBuildCount, 4)
 
         let leadingOffset = try plan().leadingOffset
-        style.calendar.firstWeekday = 2
+        // The French locale can already start on Monday. Advance one day
+        // from the resolved weekday so the setting always changes.
+        style.calendar.firstWeekday = style.calendar.firstWeekday % 7 + 1
         XCTAssertEqual(try plan().leadingOffset, (leadingOffset + 6) % 7)
         XCTAssertEqual(state.calendarPlanBuildCount, 5)
 
