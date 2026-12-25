@@ -614,6 +614,44 @@ final class LivelineCoreRegressionTests: XCTestCase {
         }
     }
 
+    func testCandleHoverKeepsBothNeighboursAndLiveRevisions() {
+        let candles = (0..<10).map {
+            LivelineCandle(time: Double($0), open: 2, high: 10, low: 0, close: Double($0))
+        }
+        let content = LivelineChartContent.candle(
+            data: [], value: 9, candles: candles, candleWidth: 1,
+            liveCandle: LivelineCandle(time: 4, open: 2, high: 15, low: 0, close: 14),
+            lineData: [], lineValue: nil
+        )
+        let config = LivelineChartConfiguration(scrub: true, paused: true)
+        let prepared = LivelineChartPreparer.prepare(
+            for: content, hiddenSeries: [], leftEdge: 0, rightEdge: 10, config: config
+        )
+        for rtl in [false, true] {
+            var layout = self.layout
+            layout.isRTL = rtl
+            func snapshot(_ location: CGPoint?) -> LivelineInteractionSnapshot {
+                LivelineInteractionBuilder.snapshot(
+                    content: content, prepared: prepared, layout: layout, palette: palette,
+                    configuration: config, hiddenSeries: [], behavior: content.semantics().capabilities.hoverBehavior,
+                    targetLocation: location
+                )
+            }
+            let full = snapshot(nil)
+            XCTAssertEqual(full.targets.count, 10)
+            XCTAssertEqual(full.targets[4].selection.hover.value, 14)
+            for step in 0...40 {
+                let probe = CGPoint(x: layout.x(for: Double(step) / 4), y: 90)
+                let narrowed = snapshot(probe)
+                XCTAssertLessThanOrEqual(narrowed.targets.count, 2)
+                XCTAssertEqual(
+                    describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: narrowed)),
+                    describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: full))
+                )
+            }
+        }
+    }
+
     func testHoverNarrowingKeepsTheSameResolvedSelection() {
         var configuration = LivelineChartConfiguration(scrub: true, paused: true)
         configuration.formatValue = { String(format: "%.1f", $0) }

@@ -65,7 +65,7 @@ enum LivelineInteractionBuilder {
         switch content {
         case .advanced(.contour), .timeline, .heatmap, .histogram, .treemap:
             return .location(location)
-        case .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
+        case .candle, .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
             return .x(location.x)
         default:
             return .all
@@ -165,7 +165,8 @@ enum LivelineInteractionBuilder {
             }
 
         case let .waterfall(data, style):
-            let segments = LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
+            let segments = state?.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
+                ?? LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
                 .livelineVisible(in: visibleRange)
             return interactionSlice(segments, nearestTo: targetLocation, layout: layout)
                 .map { segment in
@@ -362,7 +363,8 @@ enum LivelineInteractionBuilder {
             }
 
         case let .histogram(values, style):
-            let bins = LivelineMath.histogramBins(values: values, binning: style.binning)
+            let bins = state?.histogramBins(values: values, binning: style.binning)
+                ?? LivelineMath.histogramBins(values: values, binning: style.binning)
             let geometry = LivelineRenderer.histogramGeometry(
                 bins: bins,
                 style: style,
@@ -427,7 +429,7 @@ enum LivelineInteractionBuilder {
             )
             let geometry = LivelineRenderer.treemapGeometry(
                 nodes: nodes,
-                tiling: LivelineMath.treemapLayout(
+                tiling: state?.treemapLayout(nodes: nodes, style: style, in: plotRect) ?? LivelineMath.treemapLayout(
                     nodes: nodes,
                     in: plotRect,
                     padding: style.resolvedPadding,
@@ -491,7 +493,7 @@ enum LivelineInteractionBuilder {
         case let .sankey(links, style):
             let geometry = LivelineRenderer.sankeyGeometry(
                 links: links,
-                graph: LivelineMath.sankeyGraph(links: links),
+                graph: state?.sankeyGraph(links: links) ?? LivelineMath.sankeyGraph(links: links),
                 style: style,
                 layout: layout,
                 palette: palette,
@@ -565,7 +567,8 @@ enum LivelineInteractionBuilder {
                     LivelineMath.candleIsVisible($0, width: candleWidth, in: visibleRange) ? $0 : nil
                 }
             )
-            return visible.map { candle in
+            let candidates = candleCandidates(visible, width: candleWidth, nearestTo: targetLocation, layout: layout)
+            return candidates.map { candle in
                 let color = LivelineRenderer.candleColor(isUp: candle.close >= candle.open).color
                 let centerTime = candle.time + candleWidth / 2
                 return xTarget(
@@ -616,6 +619,29 @@ enum LivelineInteractionBuilder {
                 )
             }
         }
+    }
+
+    /// Search the same projected centres the resolver compares. Keep both
+    /// neighbours in time order so an exact tie still selects the earlier one.
+    private static func candleCandidates(
+        _ candles: [LivelineCandle],
+        width: TimeInterval,
+        nearestTo location: CGPoint?,
+        layout: LivelineLayout
+    ) -> ArraySlice<LivelineCandle> {
+        guard let location else { return candles[...] }
+        var lower = 0
+        var upper = candles.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            let x = layout.x(for: candles[middle].time + width / 2)
+            if layout.isRTL ? x > location.x : x < location.x {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        return candles[max(0, lower - 1)..<min(candles.count, lower + 1)]
     }
 
     private static func interactionSlice<Element: LivelineTimedDatum>(
