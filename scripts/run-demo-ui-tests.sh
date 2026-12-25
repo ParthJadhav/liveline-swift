@@ -15,12 +15,13 @@ TEMP_ROOT="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 DERIVED_DATA="$TEMP_ROOT/LivelineDemoUITestDerivedData-$ARTIFACT_NAME"
 
 mkdir -p "$ARTIFACT_DIR"
-xcrun simctl list devices available -j > "$ARTIFACT_DIR/devices.json"
+boot_simulator() {
+  xcrun simctl list devices available -j > "$ARTIFACT_DIR/devices.json"
 
-python3 - \
-  "$ARTIFACT_DIR/devices.json" \
-  "$ARTIFACT_DIR/destination.txt" \
-  "$RUNTIME_VERSION" <<'PY'
+  python3 - \
+    "$ARTIFACT_DIR/devices.json" \
+    "$ARTIFACT_DIR/destination.txt" \
+    "$RUNTIME_VERSION" <<'PY'
 import json
 import pathlib
 import re
@@ -71,13 +72,14 @@ destination.write_text(
 )
 PY
 
-IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
-echo "Running LivelineDemoUITests on $device_name ($runtime_id)"
+  IFS='|' read -r device_id _ < "$ARTIFACT_DIR/destination.txt"
+  xcrun simctl bootstatus "$device_id" -b
+}
 
-# On a fresh runner even the initial boot request can block. Start it
-# alongside compilation and require both to succeed before testing.
+# A concrete build destination can block on simulator migration. Compile
+# for the host architecture while the requested runtime is found and booted.
 boot_log="$ARTIFACT_DIR/$ARTIFACT_NAME-boot.log"
-xcrun simctl bootstatus "$device_id" -b > "$boot_log" 2>&1 &
+boot_simulator > "$boot_log" 2>&1 &
 boot_pid=$!
 
 build_log="$ARTIFACT_DIR/$ARTIFACT_NAME-build.log"
@@ -89,7 +91,8 @@ set -o pipefail
 xcodebuild -quiet build-for-testing \
   -project "$PROJECT" \
   -scheme LivelineDemo \
-  -destination "platform=iOS Simulator,id=$device_id" \
+  -destination 'generic/platform=iOS Simulator' \
+  ARCHS="$(uname -m)" \
   -derivedDataPath "$DERIVED_DATA" \
   -enableCodeCoverage NO \
   -parallel-testing-enabled NO \
@@ -107,6 +110,9 @@ fi
 if [[ $build_status -ne 0 ]]; then
   exit "$build_status"
 fi
+
+IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
+echo "Running LivelineDemoUITests on $device_name ($runtime_id)"
 
 set +e
 set -o pipefail

@@ -58,7 +58,9 @@ final class DemoRegressionUITests: XCTestCase {
             predicate: NSPredicate { _, _ in toggle.exists && toggle.isHittable }, object: nil
         )
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
-        toggle.tap()
+        // XCTest can choose a point in the switch's rectangular frame
+        // outside its rounded track. Tap the center of the visible control.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // The accessibility value can lag the tap. Verify the switch and the
         // actual animation state before using the counter as a baseline.
         let animated = app.staticTexts["storybook-dither-animated"]
