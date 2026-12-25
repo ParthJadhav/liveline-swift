@@ -263,29 +263,55 @@ final class LivelineRendererSmokeTests: XCTestCase {
     /// Pixels whose summed RGBA difference exceeds anti-aliasing noise.
     private func perceptiblyDifferentPixels(_ a: [UInt8], _ b: [UInt8]) -> Int {
         guard a.count == b.count else { return max(a.count, b.count) / 4 }
-        var count = 0
-        for index in stride(from: 0, to: a.count, by: 4) where pixelDistance(a, index, b, index) > 24 {
-            count += 1
+        if memcmp(a, b, a.count) == 0 { return 0 }
+        return a.withUnsafeBytes { aBytes in
+            b.withUnsafeBytes { bBytes in
+                guard let aBase = aBytes.baseAddress, let bBase = bBytes.baseAddress else { return 0 }
+                let end = aBytes.count
+                var count = 0, offset = 0
+                while offset < end {
+                    let aPixel = aBase.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+                    let bPixel = bBase.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+                    if aPixel != bPixel, pixelDistance(aPixel, bPixel) > 24 { count += 1 }
+                    offset += 4
+                }
+                return count
+            }
         }
-        return count
     }
 
     /// Counts pixels that differ from the top-left pixel and measures the
     /// bounding box they cover.
     private func drawnBounds(_ pixels: [UInt8], width: Int) -> (count: Int, width: Int, height: Int) {
-        var count = 0, minX = Int.max, maxX = Int.min, minY = Int.max, maxY = Int.min
-        for index in stride(from: 0, to: pixels.count, by: 4) where pixelDistance(pixels, index, pixels, 0) > 12 {
-            let x = (index / 4) % width, y = (index / 4) / width
-            count += 1
-            minX = min(minX, x); maxX = max(maxX, x)
-            minY = min(minY, y); maxY = max(maxY, y)
+        pixels.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress, !bytes.isEmpty else { return (0, 0, 0) }
+            let background = base.loadUnaligned(as: UInt32.self)
+            let end = bytes.count / 4
+            var count = 0, minX = Int.max, maxX = Int.min, minY = Int.max, maxY = Int.min
+            var index = 0
+            while index < end {
+                let pixel = base.loadUnaligned(fromByteOffset: index * 4, as: UInt32.self)
+                if pixel != background, pixelDistance(pixel, background) > 12 {
+                    let x = index % width, y = index / width
+                    count += 1
+                    minX = min(minX, x); maxX = max(maxX, x)
+                    minY = min(minY, y); maxY = max(maxY, y)
+                }
+                index += 1
+            }
+            return count == 0 ? (0, 0, 0) : (count, maxX - minX, maxY - minY)
         }
-        return count == 0 ? (0, 0, 0) : (count, maxX - minX, maxY - minY)
     }
 
-    private func pixelDistance(_ a: [UInt8], _ i: Int, _ b: [UInt8], _ j: Int) -> Int {
-        abs(Int(a[i]) - Int(b[j])) + abs(Int(a[i + 1]) - Int(b[j + 1]))
-            + abs(Int(a[i + 2]) - Int(b[j + 2])) + abs(Int(a[i + 3]) - Int(b[j + 3]))
+    /// Summed per-channel difference. Scans call this only for unequal pixels:
+    /// debug builds don't inline it, and most pixels are background.
+    private func pixelDistance(_ a: UInt32, _ b: UInt32) -> Int {
+        var distance = 0, shift: UInt32 = 0
+        while shift < 32 {
+            distance += abs(Int(a &>> shift & 0xff) - Int(b &>> shift & 0xff))
+            shift += 8
+        }
+        return distance
     }
 
     /// The streamgraph baseline is opt-in: a default stacked-area chart must
