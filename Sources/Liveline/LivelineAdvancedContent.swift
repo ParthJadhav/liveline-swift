@@ -98,8 +98,7 @@ extension LivelineAdvancedChartContent {
         case .calendarHeatmap(let data, let style):
             let values = LivelineAdvancedLayout.calendarValuesInSupportedSpan(data.map {
                 LivelineCalendarValue(date: $0.date, value: $0.value, label: $0.label)
-            }
-            .sorted { $0.date < $1.date }, calendar: style.calendar)
+            }, calendar: style.calendar)
             return .calendarHeatmap(values, style)
         case .gantt(let data, let style):
             let tasks = data.map {

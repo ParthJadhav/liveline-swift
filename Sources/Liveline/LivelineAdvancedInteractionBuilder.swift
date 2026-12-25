@@ -99,18 +99,15 @@ enum LivelineAdvancedInteractionBuilder {
         case .calendarHeatmap(let values, let style):
             guard
                 let geometry = LivelineAdvancedLayout.calendar(
-                    values: values, style: style, layout: layout, textScale: textScale)
+                    values: values, style: style, layout: layout, textScale: textScale, state: state)
             else { return [] }
-            let collapsed = LivelineAdvancedLayout.calendarValuesByDay(
-                LivelineAdvancedLayout.calendarValuesInSupportedSpan(
-                    values, calendar: geometry.calendar),
-                calendar: geometry.calendar).values.sorted { $0.date < $1.date }
-            return collapsed.compactMap { entry in
-                let day = LivelineAdvancedLayout.calendarDayOffset(
-                    from: geometry.firstDay, to: entry.date, calendar: geometry.calendar)
-                guard day >= 0, day < geometry.totalDays else { return nil }
-                let rect = geometry.rect(dayOffset: day)
-                return target(
+            let marks = geometry.plan.days.compactMap { day in
+                day.entry.map { (entry: $0, rect: geometry.rect(dayOffset: day.offset)) }
+            }
+            return LivelineInteractionBuilder.interactionMarks(
+                marks, nearestTo: targetLocation, rect: { $0.rect }
+            ).map { entry, rect in
+                target(
                     time: entry.date.timeIntervalSince1970, value: entry.value,
                     anchor: CGPoint(x: rect.midX, y: rect.midY),
                     heading: entry.label ?? configuration.formatTime(entry.date.timeIntervalSince1970),

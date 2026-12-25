@@ -22,6 +22,8 @@
 - Donut and funnel legends list only the categories the chart draws, so each row
   matches the color of its slice or stage. A category at zero no longer has a row
   or shifts the colors after it.
+- Calendar heatmaps draw and respond to hover much faster. The chart works out
+  its days once, instead of again on every frame.
 
 ## 0.9.0 - 2026-12-22
 

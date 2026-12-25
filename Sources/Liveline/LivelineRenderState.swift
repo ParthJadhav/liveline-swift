@@ -72,6 +72,7 @@ final class LivelineRenderState: ObservableObject {
     var accessibilityModelBuildCount = 0
     var contourGeometryBuildCount = 0
     var distributionProfileBuildCount = 0
+    var calendarPlanBuildCount = 0
     /// Every cached text measurement was taken at this scale; a Dynamic Type
     /// change invalidates them all.
     private(set) var textScale: LivelineTextScale = .standard
@@ -102,6 +103,8 @@ final class LivelineRenderState: ObservableObject {
     private var ecdfCache: [LivelineECDFSeries] = []
     private var distributionProfileKey: LivelineDistributionProfileKey?
     private var distributionProfileCache: [LivelineDistributionProfile] = []
+    private var calendarPlanKey: LivelineCalendarPlanKey?
+    private var calendarPlanCache: LivelineCalendarPlan?
     private var paletteCache: [LivelinePaletteKey: LivelinePalette] = [:]
     private var legendGutterCache: [LivelineLegendGutterKey: CGFloat] = [:]
     private var badgeTemplateSizeCache: [String: CGSize] = [:]
@@ -364,6 +367,23 @@ final class LivelineRenderState: ObservableObject {
         return profiles
     }
 
+    /// Placing a year of values on civil days takes thousands of calendar
+    /// operations. Drawing, Dither's separate passes and hover all read the same
+    /// plan, so retain it until the values or the calendar change.
+    func calendarPlan(
+        values: [LivelineCalendarValue],
+        style: LivelineCalendarHeatmapStyle
+    ) -> LivelineCalendarPlan? {
+        let key = LivelineCalendarPlanKey(values: values, style: style)
+        if key == calendarPlanKey { return calendarPlanCache }
+        let plan = LivelineAdvancedLayout.calendarPlan(
+            values: values, calendar: style.calendar, showsMonthLabels: style.showsMonthLabels)
+        calendarPlanBuildCount += 1
+        calendarPlanKey = key
+        calendarPlanCache = plan
+        return plan
+    }
+
     func frame(for timestamp: TimeInterval, isPaused: Bool) -> LivelineAnimationFrame {
         defer { lastTimestamp = timestamp }
         let deltaMilliseconds: TimeInterval
@@ -502,6 +522,8 @@ final class LivelineRenderState: ObservableObject {
         rankDomain = nil
         contourKey = nil
         contourCache = nil
+        calendarPlanKey = nil
+        calendarPlanCache = nil
         paletteCache.removeAll(keepingCapacity: true)
         legendGutterCache.removeAll(keepingCapacity: true)
         accessibilityModelKey = nil
@@ -620,6 +642,28 @@ struct LivelineContourKey: Equatable {
 struct LivelineDistributionProfileKey: Hashable {
     var series: [LivelineDistributionSeries]
     var bandwidth: Double?
+}
+
+/// Holds the values themselves: comparing an unchanged array is one buffer check,
+/// and a buffer the key keeps alive can neither be edited in place nor reused.
+struct LivelineCalendarPlanKey: Equatable {
+    var values: [LivelineCalendarValue]
+    var showsMonthLabels: Bool
+    // Two autoupdating calendars, zones or locales compare equal even after the
+    // user changes the setting behind them, so compare what each resolves to.
+    var calendar: Calendar.Identifier
+    var locale: String
+    var timeZone: String
+    var firstWeekday: Int
+
+    init(values: [LivelineCalendarValue], style: LivelineCalendarHeatmapStyle) {
+        self.values = values
+        showsMonthLabels = style.showsMonthLabels
+        calendar = style.calendar.identifier
+        locale = (style.calendar.locale ?? .current).identifier
+        timeZone = style.calendar.timeZone.identifier
+        firstWeekday = style.calendar.firstWeekday
+    }
 }
 
 struct LivelineLegendGutterKey: Hashable {

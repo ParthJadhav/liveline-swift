@@ -286,6 +286,125 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(flush.cell * 53, flush.body.width, accuracy: 0.000_1)
     }
 
+    /// Every frame used to redo the year's calendar arithmetic, and hover repeated it.
+    func testCalendarPlanSurvivesFramesResizesAndHover() throws {
+        let style = LivelineCalendarHeatmapStyle(calendar: try calendar("GMT"))
+        let year = (0..<365).map {
+            LivelineCalendarValue(date: Date(timeIntervalSince1970: 1_767_225_600 + Double($0) * 86_400), value: 1)
+        }
+        let state = LivelineRenderState()
+        for (width, isRTL) in [(320.0, false), (320.0, false), (700.0, false), (700.0, true)] {
+            for scale in [1, 1.6] {
+                var layout = self.layout
+                layout.size.width = width
+                layout.isRTL = isRTL
+                let textScale = LivelineTextScale(factor: scale)
+                let cached = try XCTUnwrap(LivelineAdvancedLayout.calendar(
+                    values: year, style: style, layout: layout, textScale: textScale, state: state))
+                let fresh = try XCTUnwrap(LivelineAdvancedLayout.calendar(
+                    values: year, style: style, layout: layout, textScale: textScale))
+                for day in [0, 200, 364] {
+                    XCTAssertEqual(cached.rect(dayOffset: day), fresh.rect(dayOffset: day))
+                }
+                let rect = cached.rect(dayOffset: 200)
+                func targets(at location: CGPoint?) -> [LivelineInteractionTarget] {
+                    LivelineAdvancedInteractionBuilder.targets(
+                        content: .calendarHeatmap(year, style), layout: layout,
+                        palette: .resolve(accent: .green, mode: .dark, lineWidth: 2), configuration: .init(),
+                        targetLocation: location, textScale: textScale, state: state)
+                }
+                XCTAssertEqual(targets(at: nil).count, 365)
+                // Only the days under the pointer are worth formatting.
+                let hovered = targets(at: CGPoint(x: rect.midX, y: rect.midY))
+                XCTAssertTrue(hovered.contains { $0.selection.hover.time == year[200].date.timeIntervalSince1970 })
+                XCTAssertLessThan(hovered.count, 60)
+            }
+        }
+        XCTAssertEqual(state.calendarPlanBuildCount, 1)
+    }
+
+    func testCalendarPlanFollowsValuesAndCalendarSettings() throws {
+        var values = (0..<40).map {
+            LivelineCalendarValue(date: Date(timeIntervalSince1970: 1_767_225_600 + Double($0) * 86_400), value: 1)
+        }
+        var style = LivelineCalendarHeatmapStyle(calendar: try calendar("GMT"))
+        let state = LivelineRenderState()
+        func plan() throws -> LivelineCalendarPlan { try XCTUnwrap(state.calendarPlan(values: values, style: style)) }
+        let first = try plan()
+        XCTAssertEqual(first.days.compactMap(\.monthLabel), ["Jan", "Feb"])
+
+        // Equal values in a new array, as a parent redraw passes, need no new plan.
+        values = values.map { $0 }
+        XCTAssertEqual(try plan().maximumValue, 1)
+        XCTAssertEqual(state.calendarPlanBuildCount, 1)
+
+        values[20].value = 5
+        XCTAssertEqual(try plan().days[20].entry?.value, 5)
+        XCTAssertEqual(try plan().maximumValue, 5)
+        XCTAssertEqual(state.calendarPlanBuildCount, 2)
+
+        style.calendar.locale = Locale(identifier: "fr_FR")
+        XCTAssertNotEqual(try plan().days.compactMap(\.monthLabel), first.days.compactMap(\.monthLabel))
+        XCTAssertEqual(state.calendarPlanBuildCount, 3)
+
+        style.calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        XCTAssertEqual(style.calendar.component(.day, from: try plan().firstDay), 31, "still 31 December there")
+        XCTAssertEqual(state.calendarPlanBuildCount, 4)
+
+        let leadingOffset = try plan().leadingOffset
+        style.calendar.firstWeekday = 2
+        XCTAssertEqual(try plan().leadingOffset, (leadingOffset + 6) % 7)
+        XCTAssertEqual(state.calendarPlanBuildCount, 5)
+
+        style.showsMonthLabels = false
+        XCTAssertTrue(try plan().days.allSatisfy { $0.monthLabel == nil })
+        XCTAssertEqual(state.calendarPlanBuildCount, 6)
+    }
+
+    func testCalendarPlanKeepsSkippedShortAndRepeatedDaysInPlace() throws {
+        func plan(_ zone: String, from start: Date, days: ClosedRange<Int>) throws -> LivelineCalendarPlan {
+            let values = days.map {
+                LivelineCalendarValue(date: start.addingTimeInterval(Double($0) * 86_400), value: Double($0 + 1))
+            }
+            return try XCTUnwrap(LivelineAdvancedLayout.calendarPlan(
+                values: values, calendar: try calendar(zone), showsMonthLabels: true))
+        }
+        // Samoa had no 30 December 2011, so the third square stays blank.
+        let apia = try calendar("Pacific/Apia")
+        let samoa = try plan(
+            "Pacific/Apia",
+            from: try XCTUnwrap(apia.date(from: DateComponents(year: 2011, month: 12, day: 28, hour: 9))), days: 0...3)
+        XCTAssertEqual(samoa.totalDays, 5)
+        XCTAssertEqual(samoa.days.map(\.offset), [0, 1, 3, 4])
+        XCTAssertEqual(samoa.days.map { $0.entry?.value }, [1, 2, 3, 4])
+
+        // Cairo's 24 April 2026 starts at 01:00.
+        let egypt = try calendar("Africa/Cairo")
+        let cairo = try plan(
+            "Africa/Cairo",
+            from: try XCTUnwrap(egypt.date(from: DateComponents(year: 2026, month: 4, day: 22, hour: 12))), days: 0...9)
+        XCTAssertEqual(cairo.days.map(\.offset), Array(0...9))
+        XCTAssertEqual(cairo.days.map { $0.entry?.value }, (1...10).map(Double.init))
+        XCTAssertEqual(cairo.days.map { $0.monthLabel != nil }, (0...9).map { $0 == 0 || $0 == 9 })
+
+        // The later of two readings wins its day, whatever order they arrive in.
+        let noon = Date(timeIntervalSince1970: 1_767_268_800)
+        let repeated = try XCTUnwrap(LivelineAdvancedLayout.calendarPlan(
+            values: [
+                .init(date: noon.addingTimeInterval(3_600), value: 2), .init(date: noon, value: 9),
+                .init(date: noon.addingTimeInterval(-400 * 86_400), value: 50),
+            ], calendar: try calendar("GMT"), showsMonthLabels: false))
+        XCTAssertEqual(repeated.days.map { $0.entry?.value }, [2])
+        XCTAssertEqual(repeated.maximumValue, 2)
+    }
+
+    private func calendar(_ zone: String) throws -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US")
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+        return calendar
+    }
+
     #if os(macOS)
     /// Some zones move their clocks at midnight, so one day a year starts at 01:00.
     @MainActor
@@ -377,8 +496,8 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
 
         let renderer = ImageRenderer(content: Canvas { context, _ in
             LivelineRenderer.drawCalendarHeatmap(
-                context: &context, values: values, style: style, layout: layout, palette: palette,
-                reveal: 1, textScale: .standard, drawMarks: true, drawLabels: false)
+                context: &context, state: LivelineRenderState(), values: values, style: style, layout: layout,
+                palette: palette, reveal: 1, textScale: .standard, drawMarks: true, drawLabels: false)
         }.frame(width: size.width, height: size.height).background(Color.white))
         renderer.scale = 1
         let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
