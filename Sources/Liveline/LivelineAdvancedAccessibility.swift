@@ -1,11 +1,5 @@
 import Foundation
 
-struct LivelineAdvancedAccessibilityCacheDescriptor {
-    var shapes: [LivelineDataShape]
-    var identifiers: [String]
-    var variants: [Double]
-}
-
 extension LivelineAdvancedChartContent {
     var accessibilityEntryCount: Int {
         switch self {
@@ -405,13 +399,13 @@ extension LivelineAdvancedChartContent {
         }
     }
 
-    var accessibilityCacheDescriptor: LivelineAdvancedAccessibilityCacheDescriptor {
+    var accessibilityCacheDescriptor: LivelineContentFingerprint {
         let identifiers: [String]
         let variants: [Double]
         let count: Int
         switch self {
         case .ecdf(let series, _), .stripPlot(let series, _), .violin(let series, _), .ridgeline(let series, _):
-            return .init(shapes: series.map { LivelineDataShape($0.values) },
+            return .init(kind: kind, shapes: series.map { LivelineDataShape($0.values) },
                          identifiers: series.flatMap { [$0.id, $0.label] }, variants: [])
         case .calendarHeatmap(let values, let style):
             identifiers = [
@@ -443,12 +437,10 @@ extension LivelineAdvancedChartContent {
                 + points.flatMap { [$0.x, $0.y, $0.weight] }
             count = points.count
         case .bump(let series, _):
-            return .init(shapes: series.map { LivelineDataShape($0.points) },
+            return .init(kind: kind, shapes: series.map { LivelineDataShape($0.points) },
                          identifiers: series.flatMap { [$0.id, $0.label] }, variants: [])
         case .horizon(let points, _):
-            identifiers = []
-            variants = points.flatMap { [$0.time, $0.value] }
-            count = points.count
+            return .init(kind: kind, samples: .points(points))
         case .marimekko(let columns, _):
             identifiers = columns.flatMap { [$0.id, $0.label] + $0.segments.map(\.label) }
             variants = columns.flatMap { [$0.width, Double($0.segments.count)] + $0.segments.map(\.value) }
@@ -478,35 +470,26 @@ extension LivelineAdvancedChartContent {
             variants = points.flatMap { [$0.a, $0.b, $0.c, $0.magnitude] }
             count = points.count
         case .volumeProfile(let levels, _):
-            identifiers = []
-            variants = levels.flatMap { [$0.price, $0.volume] }
-            count = levels.count
+            return .init(kind: kind, samples: .priceLevels(levels))
         case .renko(let series, let style):
-            identifiers = []
-            variants = [style.resolvedBrickSize, style.showsWicks ? 1 : 0]
-                + series.points.flatMap { [$0.time, $0.value] }
-            count = series.points.count
+            return .init(
+                kind: kind, variants: [style.resolvedBrickSize, style.showsWicks ? 1 : 0],
+                samples: .points(series.points)
+            )
         case .heikinAshi(let series, _):
-            identifiers = []
-            variants = series.source.flatMap { [$0.time, $0.open, $0.high, $0.low, $0.close] }
-            count = series.source.count
+            return .init(kind: kind, samples: .candles(series.source))
         case .marketDepth(let levels, _):
-            identifiers = []
-            variants = levels.flatMap { [$0.price, $0.bidSize, $0.askSize] }
-            count = levels.count
+            return .init(kind: kind, samples: .orderBook(levels))
         case .ohlcVolume(let values, _):
-            identifiers = []
-            variants = values.flatMap { [$0.time, $0.open, $0.high, $0.low, $0.close, $0.volume] }
-            count = values.count
+            return .init(kind: kind, samples: .candlesWithVolume(values))
         case .pointAndFigure(let series, let style):
-            identifiers = []
-            variants =
-                [style.resolvedBoxSize, Double(style.resolvedReversalBoxes)]
-                + series.points.flatMap { [$0.time, $0.value] }
-            count = series.points.count
+            return .init(
+                kind: kind, variants: [style.resolvedBoxSize, Double(style.resolvedReversalBoxes)],
+                samples: .points(series.points)
+            )
         }
-        return LivelineAdvancedAccessibilityCacheDescriptor(
-            shapes: [],
+        return .init(
+            kind: kind,
             identifiers: identifiers,
             variants: [Double(count)] + variants
         )
