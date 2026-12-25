@@ -15,13 +15,12 @@ TEMP_ROOT="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 DERIVED_DATA="$TEMP_ROOT/LivelineDemoUITestDerivedData-$ARTIFACT_NAME"
 
 mkdir -p "$ARTIFACT_DIR"
-boot_simulator() {
-  xcrun simctl list devices available -j > "$ARTIFACT_DIR/devices.json"
+xcrun simctl list devices available -j > "$ARTIFACT_DIR/devices.json"
 
-  python3 - \
-    "$ARTIFACT_DIR/devices.json" \
-    "$ARTIFACT_DIR/destination.txt" \
-    "$RUNTIME_VERSION" <<'PY'
+python3 - \
+  "$ARTIFACT_DIR/devices.json" \
+  "$ARTIFACT_DIR/destination.txt" \
+  "$RUNTIME_VERSION" <<'PY'
 import json
 import pathlib
 import re
@@ -72,35 +71,32 @@ destination.write_text(
 )
 PY
 
-  IFS='|' read -r device_id _ < "$ARTIFACT_DIR/destination.txt"
-  xcrun simctl bootstatus "$device_id" -b
-}
+IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
+echo "Running LivelineDemoUITests on $device_name ($runtime_id)"
 
-# A concrete build destination can block on simulator migration. Compile
-# for the host architecture while the requested runtime is found and booted.
+# Begin migration while Xcode loads the project. A single test action builds
+# and runs the suite, so we only resolve the destination and package once.
 boot_log="$ARTIFACT_DIR/$ARTIFACT_NAME-boot.log"
-boot_simulator > "$boot_log" 2>&1 &
+xcrun simctl bootstatus "$device_id" -b > "$boot_log" 2>&1 &
 boot_pid=$!
 
-build_log="$ARTIFACT_DIR/$ARTIFACT_NAME-build.log"
 test_log="$ARTIFACT_DIR/$ARTIFACT_NAME-test.log"
 result_bundle="$ARTIFACT_DIR/$ARTIFACT_NAME.xcresult"
 
 set +e
-set -o pipefail
-xcodebuild -quiet build-for-testing \
+xcodebuild -quiet test \
   -project "$PROJECT" \
   -scheme LivelineDemo \
-  -destination 'generic/platform=iOS Simulator' \
-  ARCHS="$(uname -m)" \
+  -destination "platform=iOS Simulator,id=$device_id" \
   -derivedDataPath "$DERIVED_DATA" \
+  -resultBundlePath "$result_bundle" \
   -enableCodeCoverage NO \
   -parallel-testing-enabled NO \
   COMPILER_INDEX_STORE_ENABLE=NO \
-  2>&1 | tee "$build_log"
-build_status=${PIPESTATUS[0]}
+  -only-testing:LivelineDemoUITests \
+  2>&1 | tee "$test_log"
+test_status=$?
 set -e
-echo "Build finished after ${SECONDS}s"
 
 boot_status=0
 wait "$boot_pid" || boot_status=$?
@@ -108,35 +104,6 @@ if [[ $boot_status -ne 0 ]]; then
   cat "$boot_log" >&2
   exit "$boot_status"
 fi
-if [[ $build_status -ne 0 ]]; then
-  exit "$build_status"
-fi
-
-IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
-echo "Running LivelineDemoUITests on $device_name ($runtime_id) after ${SECONDS}s"
-
-# Use the test plan just built without loading the project and Swift package
-# again. Reused local build directories can contain plans for multiple SDKs.
-plans=("$DERIVED_DATA"/Build/Products/LivelineDemo*.xctestrun)
-if [[ ${#plans[@]} -eq 1 && -f "${plans[0]}" ]]; then
-  test_source=(-xctestrun "${plans[0]}")
-else
-  test_source=(-project "$PROJECT" -scheme LivelineDemo -derivedDataPath "$DERIVED_DATA")
-fi
-
-set +e
-set -o pipefail
-xcodebuild -quiet test-without-building \
-  "${test_source[@]}" \
-  -destination "platform=iOS Simulator,id=$device_id" \
-  -resultBundlePath "$result_bundle" \
-  -enableCodeCoverage NO \
-  -parallel-testing-enabled NO \
-  -only-testing:LivelineDemoUITests \
-  2>&1 | tee "$test_log"
-test_status=${PIPESTATUS[0]}
-set -e
-
 if [[ $test_status -ne 0 ]]; then
   xcrun simctl io "$device_id" screenshot \
     "$ARTIFACT_DIR/$ARTIFACT_NAME-failure.png" || true
