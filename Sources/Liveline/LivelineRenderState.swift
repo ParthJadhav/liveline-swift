@@ -419,7 +419,7 @@ final class LivelineRenderState: ObservableObject {
         lastTimestamp == nil ? max(timelineTimestamp, wokeAt) : timelineTimestamp
     }
 
-    /// A pan can start between resting ticks. Keep the drawn buffer but
+    /// A pan can start long after the last frame. Keep the drawn buffer but
     /// advance its anchor just as the renderer would, even across a feed stall.
     func gestureLiveEdge(latest: TimeInterval?, window: TimeInterval, now: TimeInterval) -> TimeInterval? {
         guard isResting, let liveRightEdge, let lastTimestamp else { return liveRightEdge ?? latest }

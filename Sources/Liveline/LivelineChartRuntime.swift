@@ -218,9 +218,6 @@ struct LivelineMotionPolicy: Equatable {
     /// Allow short transitions (including axis and series fades) to finish
     /// after the last input or moving frame. Count rendered animation time.
     static let settleTime: TimeInterval = 3
-    /// How often a resting chart with a time axis still draws, so a host's
-    /// relative labels ("2 min ago") and the device's time zone stay current.
-    static let restingInterval: TimeInterval = 1
 
     static func resolve(
         configuration: LivelineChartConfiguration,

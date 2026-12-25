@@ -164,7 +164,7 @@ enum LivelineRenderer {
             || effectiveWindow != input.activeWindow
             || rightEdge != (input.frozenRightEdge ?? liveRightEdge)
             || state.chartReveal != targetReveal
-            || abs(currentValue - smoothValue) > rangeForSpeed * 0.001
+            || previousSmooth != smoothValue
         {
             state.keepMoving()
         }

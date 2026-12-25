@@ -9,16 +9,11 @@ private struct LivelineRestingTimeline<Content: View>: View {
     let renderState: LivelineRenderState
     let wake: Int
     let motion: LivelineMotionPolicy
-    let keepsTimeAxisCurrent: Bool
     @State var restedWake: Int?
     @ViewBuilder let content: (TimeInterval) -> Content
 
     var body: some View {
-        let isResting = restedWake == wake
-        TimelineView(.animation(
-            minimumInterval: isResting ? LivelineMotionPolicy.restingInterval : motion.minimumInterval,
-            paused: isResting && !keepsTimeAxisCurrent
-        )) { timeline in
+        TimelineView(.animation(minimumInterval: motion.minimumInterval, paused: restedWake == wake)) { timeline in
             content(renderState.frameTimestamp(timeline.date.timeIntervalSince1970))
         }
         .task(id: wake) { @MainActor in
@@ -52,8 +47,7 @@ extension LivelineChart {
             LivelineRestingTimeline(
                 renderState: renderState,
                 wake: renderState.wake(at: Date().timeIntervalSince1970),
-                motion: motion,
-                keepsTimeAxisCurrent: semantics.capabilities.usesTimeAxis
+                motion: motion
             ) { timestamp in
                 chartCanvas(
                     wallTimestamp: timestamp,
@@ -380,13 +374,10 @@ extension LivelineChart {
         // The live edge is where the renderer would put the right edge if it
         // were following, which is slightly ahead of the newest sample. Reading
         // it back keeps freezing the viewport from nudging the plot.
-        guard let liveEdge = renderState.gestureLiveEdge(
+        let edge = renderState.gestureLiveEdge(
             latest: semantics.latestTime, window: visibleSpan, now: Date().timeIntervalSince1970
-        ),
-              liveEdge.isFinite
-        else {
-            return nil
-        }
+        )
+        guard let liveEdge = edge, liveEdge.isFinite else { return nil }
         let earliest = semantics.earliestTime ?? (liveEdge - activeWindow)
         guard earliest.isFinite, earliest <= liveEdge else { return nil }
         return LivelineViewportLimits.resolve(

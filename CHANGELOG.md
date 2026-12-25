@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Charts stop redrawing once the data, viewport and animations have settled.
+  New data or interaction starts drawing again.
 - Histograms of nearly constant samples with a spike no longer crash the app.
 - Renko and point-and-figure charts use any positive finite `brickSize` or
   `boxSize` as given, instead of limiting it to 0.000001–10,000. Decimal box

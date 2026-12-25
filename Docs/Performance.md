@@ -123,7 +123,10 @@ Simulator. The gallery now flattens group headers and cards into direct
 `LazyVStack` children, allowing off-screen charts to leave the view hierarchy.
 Animated dither defaults to 30 FPS, and Storybook uses 20 FPS because several
 charts animate simultaneously. Standard-style realtime line and candle data
-retains its 60 FPS rendering policy.
+still requests up to 60 FPS while moving. After three seconds of rendered
+animation time with no new input or movement, settled charts pause their
+timeline. A scrolling time axis, live candle, pulse or momentum animation keeps
+it running. Updates to data, layout, appearance or interaction resume it.
 
 For the same five-card viewport, sampled with `top` after warm-up:
 
