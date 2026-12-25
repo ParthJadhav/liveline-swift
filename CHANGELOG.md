@@ -8,6 +8,8 @@
   sizes no longer lose a column's top box, and tiny price moves fill the plot.
 - Time reference bands draw at full width in right-to-left layouts, instead of
   shrinking to a hairline or disappearing at the edge of the window.
+- VoiceOver's Audio Graph reads only the samples in the window, so charts with a
+  long history, stacked bars and areas above all, take less work to describe.
 - Stacked areas with `baseline: .centered` sit in the middle of the plot and fill
   its height, instead of leaving a gap on one side. Their `onHover` position is
   now the top of the stack; its value is still the stack total.
@@ -22,8 +24,6 @@
 - Donut and funnel legends list only the categories the chart draws, so each row
   matches the color of its slice or stage. A category at zero no longer has a row
   or shifts the colors after it.
-- VoiceOver's Audio Graph reads only the samples in the window, so charts with a
-  long history, stacked bars and areas above all, take less work to describe.
 
 ## 0.9.0 - 2026-12-22
 
