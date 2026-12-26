@@ -269,7 +269,9 @@ enum LivelineMath {
         return left.value + (right.value - left.value) * t
     }
 
-    static func detectMomentum(points: [LivelinePoint], lookback: Int = 20) -> LivelineMomentum {
+    static let momentumLookback = 20
+
+    static func detectMomentum(points: [LivelinePoint], lookback: Int = momentumLookback) -> LivelineMomentum {
         guard points.count >= 5 else { return .flat }
 
         let start = max(0, points.count - lookback)
