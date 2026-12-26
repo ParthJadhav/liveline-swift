@@ -602,6 +602,44 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(renko(size: 1), renko(size: 1))
     }
 
+    func testGanttAccessibilityCacheTracksTaskEditsAndDependencyVisibility() {
+        let state = LivelineRenderState()
+        let config = LivelineChartConfiguration()
+        func read(_ tasks: [LivelineGanttTask], showsDependencies: Bool = true) -> [LivelineAccessibilityEntry] {
+            let content = LivelineChartContent.advanced(.gantt(tasks, .init(showsDependencies: showsDependencies)))
+            let semantics = content.semantics()
+            let key = LivelineAccessibilityModelKey.make(
+                content: content, semantics: semantics, configuration: config,
+                hiddenSeries: [], includeEntries: true
+            )
+            return state.accessibilityModel(for: key, retaining: content) {
+                LivelineChartAccessibilityModel.make(
+                    content: content, semantics: semantics, configuration: config, hiddenSeries: []
+                )
+            }.entries
+        }
+
+        var tasks = [
+            LivelineGanttTask(id: "plan", label: "Plan", start: 0, end: 1, lane: 0),
+            LivelineGanttTask(id: "build", label: "Build", start: 1, end: 2, lane: 1, dependencyIDs: ["plan"]),
+            LivelineGanttTask(id: "ship", label: "Ship", start: 2, end: 3, lane: 2, dependencyIDs: ["build"]),
+        ]
+        let original = read(tasks)
+        XCTAssertEqual(read(tasks.map { $0 }), original)
+        XCTAssertEqual(state.accessibilityModelBuildCount, 1)
+
+        tasks[1].progress = 0.5
+        XCTAssertNotEqual(read(tasks)[1].value, original[1].value)
+        tasks[1].label = "Compile"
+        let renamed = read(tasks)
+        XCTAssertEqual(renamed[1].label, "Compile")
+        XCTAssertTrue(renamed[2].value.contains("Compile"))
+
+        tasks[2].dependencyIDs = ["plan"]
+        XCTAssertTrue(read(tasks)[2].value.contains("Plan"))
+        XCTAssertFalse(read(tasks, showsDependencies: false)[2].value.contains("Plan"))
+    }
+
     func testFingerprintPreservesNestedRecordBoundaries() {
         func parallel(_ a: [Double], _ b: [Double]) -> LivelineContentFingerprint {
             LivelineChartContent.advanced(.parallelCoordinates([

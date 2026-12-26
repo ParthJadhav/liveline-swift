@@ -34,9 +34,10 @@ extension Array where Element: LivelineTimedDatum {
 /// it can read: data, the values beside it, and the style fields that change
 /// what is derived. Equal fingerprints mean derived results can be reused.
 struct LivelineContentFingerprint: Equatable {
-    /// Keep numeric histories in their original arrays. Array equality can
+    /// Keep samples in their original arrays. Array equality can
     /// skip shared storage and still compare separately allocated copies by value.
     enum Samples: Equatable {
+        case ganttTasks([LivelineGanttTask])
         case points([LivelinePoint])
         case candles([LivelineCandle])
         case candlesWithVolume([LivelineCandleVolume])
