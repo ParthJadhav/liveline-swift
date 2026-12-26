@@ -415,8 +415,7 @@ final class LivelinePreparationTests: XCTestCase {
             let state = LivelineRenderState()
             let configuration = LivelineChartConfiguration()
 
-            func model(for points: [LivelinePoint]) -> LivelineChartAccessibilityModel {
-                let content = LivelineChartContent.line(data: points, value: points.last?.value ?? 0)
+            func model(for content: LivelineChartContent) -> LivelineChartAccessibilityModel {
                 let semantics = content.semantics()
                 let key = LivelineAccessibilityModelKey.make(
                     content: content,
@@ -435,13 +434,32 @@ final class LivelinePreparationTests: XCTestCase {
                 }
             }
 
-            let first = model(for: points)
+            let first = model(for: .line(data: points, value: points.last?.value ?? 0))
             let storage = points.livelineStorageIdentity
             points[1].value = 9_999
             XCTAssertNotEqual(points.livelineStorageIdentity, storage)
-            let updated = model(for: points)
+            let updated = model(for: .line(data: points, value: points.last?.value ?? 0))
             XCTAssertEqual(updated.entries[1].value, configuration.formatValue(9_999))
             XCTAssertNotEqual(updated, first)
+
+            var candles = (0..<50).map {
+                LivelineCandleVolume(time: Double($0), open: 3, high: 5, low: 2, close: 4, volume: 10)
+            }
+            state.reconcile(identity: .init(kind: .ohlcVolume), anchorValue: 4, window: 60)
+            _ = model(for: .advanced(.ohlcVolume(candles, .init())))
+            let builds = state.accessibilityModelBuildCount
+            _ = model(for: .advanced(.ohlcVolume(candles.map { $0 }, .init())))
+            XCTAssertEqual(state.accessibilityModelBuildCount, builds)
+
+            // An edit outside the momentum window leaves the latest price unchanged.
+            candles[10].volume += 1
+            _ = model(for: .advanced(.ohlcVolume(candles, .init())))
+            XCTAssertEqual(state.accessibilityModelBuildCount, builds + 1)
+
+            state.reconcile(identity: .init(kind: .line), anchorValue: 4, window: 60)
+            let released = candles.livelineStorageIdentity
+            candles[10].volume += 1
+            XCTAssertEqual(candles.livelineStorageIdentity, released, "A reset must release the cached history")
         }
     }
 
