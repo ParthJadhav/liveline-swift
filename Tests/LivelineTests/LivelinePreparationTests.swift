@@ -667,6 +667,70 @@ final class LivelinePreparationTests: XCTestCase {
         XCTAssertEqual(repaired, [1, 3])
     }
 
+    func testProjectedSemanticsMatchFullHistory() {
+        // At 20 samples the outlier suppresses movement. At 21 it leaves the lookback.
+        let outlier = [1e100] + (1...19).map(Double.init)
+        let histories: [[Double]] = [
+            [], [1], [1, 2, 3, 4], [1, 2, 3, 4, 5], [2, 1, 0, -1, -2],
+            [100, 0, 1, 2, 3, 12], Array(outlier.dropLast()), outlier, outlier + [20],
+            Array(repeating: -1e100, count: 500) + (1...20).map { -Double($0) },
+        ]
+        for values in histories {
+            let points = values.enumerated().map { LivelinePoint(time: 10 + Double($0.offset), value: $0.element) }
+            func check(
+                _ content: LivelineChartContent,
+                _ kind: LivelineChartKind,
+                _ capabilities: LivelineChartCapabilities = .discreteCartesian,
+                reference: [LivelinePoint] = points
+            ) {
+                let actual = content.semantics(activeWindow: 2)
+                let context = "\(kind), \(values.count) samples"
+                XCTAssertEqual(actual.identity, LivelineChartIdentity(kind: kind), context)
+                XCTAssertEqual(actual.capabilities, capabilities, context)
+                XCTAssertEqual(actual.currentValue, reference.last?.value ?? 0, context)
+                XCTAssertEqual(actual.momentum, LivelineMath.detectMomentum(points: reference, lookback: 20), context)
+                XCTAssertEqual(actual.earliestTime, reference.first?.time, context)
+                XCTAssertEqual(actual.latestTime, reference.last?.time, context)
+                XCTAssertEqual(actual.sampleCount, reference.count, context)
+            }
+
+            check(.range(data: points.map {
+                .init(time: $0.time, lower: $0.value - 2, upper: $0.value + 2)
+            }, style: .init()), .range, .interpolatedCartesian)
+            check(.bubbles(data: points.map {
+                .init(time: $0.time, value: $0.value, magnitude: 7)
+            }, style: .init()), .bubbles)
+            check(.boxPlots(data: points.map {
+                .init(time: $0.time, minimum: $0.value - 2, lowerQuartile: $0.value - 1,
+                      median: $0.value, upperQuartile: $0.value + 1, maximum: $0.value + 2)
+            }, style: .init()), .boxPlots)
+            check(.errorBars(data: points.map {
+                .init(time: $0.time, value: $0.value, lower: $0.value - 1, upper: $0.value + 2)
+            }, style: .init()), .errorBars)
+            check(.dumbbells(data: points.map {
+                .init(time: $0.time, start: -$0.value, end: $0.value)
+            }, style: .init()), .dumbbells)
+
+            let cells = values.enumerated().map {
+                LivelineHeatmapCell(time: Double($0.offset / 2), row: $0.offset % 2, value: $0.element)
+            }
+            check(.heatmap(data: cells, style: .init()), .heatmap, .timeline,
+                  reference: cells.map { LivelinePoint(time: $0.time, value: $0.value) })
+
+            let stacks = points.map { LivelineStackedPoint(time: $0.time, values: [$0.value, -1]) }
+            for mode in LivelineStackMode.allCases {
+                let primary = stacks.map {
+                    LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: mode))
+                }
+                check(.stackedBars(data: stacks, style: .init(mode: mode)), .stackedBars, reference: primary)
+                for baseline in LivelineStackBaseline.allCases {
+                    check(.stackedAreas(data: stacks, style: .init(mode: mode, baseline: baseline)),
+                          .stackedAreas, baseline == .centered ? .stream : .discreteCartesian, reference: primary)
+                }
+            }
+        }
+    }
+
     func testCenteredStackedAreaPreparationCoversTheOffsetStackAndDropsTheValueAxis() {
         let points = [
             LivelineStackedPoint(time: 1, values: [2, 3]),
