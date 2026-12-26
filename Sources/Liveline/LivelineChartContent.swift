@@ -819,7 +819,21 @@ enum LivelineInputNormalizer {
     }
 
     static func stacked(_ source: [LivelineStackedPoint]) -> [LivelineStackedPoint] {
-        timed(source) { point in
+        // Check the scalar bounds in place so ordered stacks don't rebuild every values array.
+        func isNormalized() -> Bool {
+            var previousTime = -TimeInterval.infinity
+            for point in source {
+                guard point.time > previousTime,
+                      abs(point.time) <= LivelineScalar.maximumTimeMagnitude,
+                      point.values.allSatisfy({ abs($0) <= LivelineScalar.maximumValueMagnitude })
+                else { return false }
+                previousTime = point.time
+            }
+            return true
+        }
+
+        if isNormalized() { return source }
+        return timed(source) { point in
             guard let time = LivelineScalar.time(point.time) else { return nil }
             return LivelineStackedPoint(
                 time: time,
