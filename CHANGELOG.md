@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Histograms of nearly constant samples with a spike no longer crash the app.
+- Scrubbing a candle chart formats at most two nearby tooltips. Histogram
+  tooltips reuse the chart’s bins until the samples or binning rule change.
 - Renko and point-and-figure charts use any positive finite `brickSize` or
   `boxSize` as given, instead of limiting it to 0.000001–10,000. Decimal box
   sizes no longer lose a column's top box, and tiny price moves fill the plot.

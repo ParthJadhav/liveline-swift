@@ -69,7 +69,7 @@ enum LivelineInteractionBuilder {
         switch content {
         case .advanced(.contour), .timeline, .heatmap, .histogram, .treemap:
             return .location(location)
-        case .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
+        case .candle, .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
             return .x(location.x)
         case .advanced(.ecdf), .advanced(.parallelCoordinates), .advanced(.marketDepth),
              .advanced(.renko), .advanced(.ternary):
@@ -370,7 +370,8 @@ enum LivelineInteractionBuilder {
             }
 
         case let .histogram(values, style):
-            let bins = LivelineMath.histogramBins(values: values, binning: style.binning)
+            let bins = state?.histogramBins(values: values, binning: style.binning)
+                ?? LivelineMath.histogramBins(values: values, binning: style.binning)
             let geometry = LivelineRenderer.histogramGeometry(
                 bins: bins,
                 style: style,
@@ -574,7 +575,8 @@ enum LivelineInteractionBuilder {
                     LivelineMath.candleIsVisible($0, width: candleWidth, in: visibleRange) ? $0 : nil
                 }
             )
-            return visible.map { candle in
+            let candidates = candleCandidates(visible, width: candleWidth, nearestTo: targetLocation, layout: layout)
+            return candidates.map { candle in
                 let color = LivelineRenderer.candleColor(isUp: candle.close >= candle.open).color
                 let centerTime = candle.time + candleWidth / 2
                 return xTarget(
@@ -625,6 +627,43 @@ enum LivelineInteractionBuilder {
                 )
             }
         }
+    }
+
+    /// Search the same projected centres the resolver compares. Keep both
+    /// neighbours in time order so an exact tie still selects the earlier one.
+    private static func candleCandidates(
+        _ candles: [LivelineCandle],
+        width: TimeInterval,
+        nearestTo location: CGPoint?,
+        layout: LivelineLayout
+    ) -> [LivelineCandle] {
+        guard let location, candles.count > 1 else { return candles }
+        func centerX(_ index: Int) -> CGFloat {
+            layout.x(for: candles[index].time + width / 2)
+        }
+
+        var lower = 0
+        var upper = candles.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            let x = centerX(middle)
+            if layout.isRTL ? x > location.x : x < location.x {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        if lower == 0 { return [candles[0]] }
+
+        // Duplicate times or rounding can give several earlier candles the
+        // same distance. The full scan keeps the first of those too.
+        var before = lower - 1
+        let distance = abs(centerX(before) - location.x)
+        while before > 0, abs(centerX(before - 1) - location.x) == distance {
+            before -= 1
+        }
+        if lower == candles.count { return [candles[before]] }
+        return [candles[before], candles[lower]]
     }
 
     private static func interactionSlice<Element: LivelineTimedDatum>(

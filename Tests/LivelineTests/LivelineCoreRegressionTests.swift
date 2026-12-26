@@ -614,12 +614,114 @@ final class LivelineCoreRegressionTests: XCTestCase {
         }
     }
 
+    func testCandleHoverKeepsFirstTieAndFormatsOnlyNeighbours() {
+        func candle(_ time: Double, _ close: Double) -> LivelineCandle {
+            LivelineCandle(time: time, open: 2, high: 15, low: 0, close: close)
+        }
+
+        var configuration = LivelineChartConfiguration(scrub: true, paused: true)
+        var calls = 0
+        configuration.formatValue = { value in
+            calls += 1
+            return String(value)
+        }
+        let candles = [candle(0, 1), candle(3, 2), candle(3, 3), candle(5, 4), candle(8, 5)]
+        for rtl in [false, true] {
+            var layout = self.layout
+            layout.isRTL = rtl
+            let state = LivelineRenderState()
+            func snapshot(
+                _ settled: [LivelineCandle], live: LivelineCandle?, at location: CGPoint?
+            ) -> LivelineInteractionSnapshot {
+                let content = LivelineChartContent.candle(
+                    data: [], value: 9, candles: settled, candleWidth: 2,
+                    liveCandle: live, lineData: [], lineValue: nil
+                )
+                let prepared = LivelineChartPreparer.prepare(
+                    for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
+                    config: configuration, includesLiveValue: false, state: state
+                )
+                return LivelineInteractionBuilder.snapshot(
+                    content: content, prepared: prepared, layout: layout, palette: palette,
+                    configuration: configuration, hiddenSeries: [], behavior: content.semantics().capabilities.hoverBehavior,
+                    targetLocation: location, state: state
+                )
+            }
+
+            let revision = candle(3, 14)
+            let full = snapshot(candles, live: revision, at: nil)
+            XCTAssertEqual(full.targets.map { $0.selection.hover.value }, [1, 14, 3, 4, 5])
+            let midpoint = CGPoint(x: layout.x(for: 5), y: 90)
+            calls = 0
+            let narrowed = snapshot(candles, live: revision, at: midpoint)
+            XCTAssertEqual(calls, 8)
+            let selection = LivelineHoverResolver.resolveSelection(location: midpoint, snapshot: narrowed)
+            XCTAssertEqual(selection?.hover.time, 4)
+            XCTAssertEqual(selection?.hover.value, 14)
+
+            // Check the nearest representable positions on either side of the
+            // tie, then revise the close and insert a new candle between them.
+            for live in [revision, candle(3, 12), candle(4, 13)] {
+                let reference = snapshot(candles, live: live, at: nil)
+                XCTAssertEqual(
+                    LivelineHoverResolver.resolveSelection(location: midpoint, snapshot: reference)?.hover.value,
+                    live.close
+                )
+                for x in [midpoint.x.nextDown, midpoint.x, midpoint.x.nextUp] {
+                    let probe = CGPoint(x: x, y: midpoint.y)
+                    let targeted = snapshot(candles, live: live, at: probe)
+                    XCTAssertEqual(
+                        describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: targeted)),
+                        describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: reference))
+                    )
+                }
+            }
+
+            // Panning back leaves one visible candle and the live update offscreen.
+            let single = snapshot([candle(3, 2), candle(20, 6)], live: candle(21, 7), at: midpoint)
+            XCTAssertEqual(single.targets.map { $0.selection.hover.value }, [2])
+        }
+    }
+
+    func testHistogramHoverInvalidatesBinsForInteriorEditsAndRuleChanges() {
+        let configuration = LivelineChartConfiguration(scrub: true, paused: true)
+        let state = LivelineRenderState()
+        var samples = [0.0, 2, 3, 7, 8]
+        let probe = CGPoint(x: layout.plotLeftX + layout.chartWidth / 8, y: layout.y(for: 0.5))
+        func hover(binCount: Int) -> LivelineHoverPoint? {
+            let content = LivelineChartContent.histogram(values: samples, style: .init(binning: .count(binCount)))
+            // Leave the previous bins in state until the pointer requests them.
+            let prepared = LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
+                config: configuration
+            )
+            let snapshot = LivelineInteractionBuilder.snapshot(
+                content: content, prepared: prepared, layout: layout, palette: palette,
+                configuration: configuration, hiddenSeries: [], behavior: content.semantics().capabilities.hoverBehavior,
+                targetLocation: probe, state: state
+            )
+            return LivelineHoverResolver.resolve(location: probe, snapshot: snapshot)
+        }
+
+        XCTAssertEqual(hover(binCount: 2)?.value, 3)
+        samples[2] = 6 // Same count and endpoints, different first bin.
+        XCTAssertEqual(hover(binCount: 2)?.value, 2)
+        let rebinned = hover(binCount: 4)
+        XCTAssertEqual(rebinned?.time, 1)
+        XCTAssertEqual(rebinned?.value, 1)
+    }
+
     func testHoverNarrowingKeepsTheSameResolvedSelection() {
         var configuration = LivelineChartConfiguration(scrub: true, paused: true)
         configuration.formatValue = { String(format: "%.1f", $0) }
 
         let points = (0..<24).map { LivelinePoint(time: Double($0) * 0.4, value: Double($0 % 7) - 3) }
         let contents: [LivelineChartContent] = [
+            .candle(
+                data: points, value: 0,
+                candles: points.map { LivelineCandle(time: $0.time, open: 0, high: 4, low: -4, close: $0.value) },
+                candleWidth: 0.4, liveCandle: nil, lineData: points, lineValue: nil
+            ),
             .bars(data: points, style: LivelineBarStyle()),
             .scatter(data: points, value: points.last?.value ?? 0, style: LivelineScatterStyle()),
             .lollipops(data: points, style: LivelineLollipopStyle()),
