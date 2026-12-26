@@ -158,14 +158,14 @@ enum LivelineRenderer {
             state.smoothValue = LivelineMath.lerp(previousSmooth, currentValue, speed: adaptiveSpeed, deltaTime: dt)
         }
         let smoothValue = state.smoothValue ?? currentValue
-        if input.motion.repeatsForever
-            || !hasRenderableData
+        if input.motion.canRest && (
+            !hasRenderableData
             || followsClock(input: input, timestamp: presentationTimestamp, window: effectiveWindow, rightEdge: rightEdge)
             || effectiveWindow != input.activeWindow
             || rightEdge != (input.frozenRightEdge ?? liveRightEdge)
             || state.chartReveal != targetReveal
             || previousSmooth != smoothValue
-        {
+        ) {
             state.keepMoving()
         }
 

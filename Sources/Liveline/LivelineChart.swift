@@ -18,6 +18,7 @@ public struct LivelineChart: View {
     @Environment(\.accessibilityReduceMotion) var accessibilityReduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) var accessibilityVoiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) var accessibilitySwitchControlEnabled
+    @Environment(\.scenePhase) var scenePhase
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.layoutDirection) var layoutDirection
     @Environment(\.colorScheme) var colorScheme
@@ -448,12 +449,6 @@ public struct LivelineChart: View {
     }
 
     public var body: some View {
-        // Read here because the drawing below reads them outside of `body`: a
-        // resting chart is only drawn again when a change re-evaluates it.
-        let _ = (interactionSessions, accessibilityIndex)
-        #if os(tvOS)
-        let _ = (remoteInspectionActive, remoteChartHasFocus)
-        #endif
         let configuration = effectiveConfiguration
         let semantics = content.semantics(
             hiddenSeries: hiddenSeries,
@@ -493,6 +488,12 @@ public struct LivelineChart: View {
             rendersSettledFrame: rendersSettledFrame
         )
 
+        // Read interaction state here so entering inspection wakes a paused
+        // timeline even when the location is otherwise read only by Canvas.
+        let canRest = motion.canRest && scenePhase == .active
+            && !includeAccessibilityEntries && !isInspectingChart
+        let timelineInput = canRest ? renderState.nextTimelineInput() : nil
+
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 6) {
                 if configuration.showValue {
@@ -521,6 +522,8 @@ public struct LivelineChart: View {
                 }
 
                 chartSurface(
+                    timelineInput: timelineInput,
+                    size: proxy.size,
                     configuration: configuration,
                     semantics: semantics,
                     motion: motion,

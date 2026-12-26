@@ -7,20 +7,22 @@ import SwiftUI
 /// chart, which would count as an update and end it.
 private struct LivelineRestingTimeline<Content: View>: View {
     let renderState: LivelineRenderState
-    let wake: Int
+    let wake: Int?
     let motion: LivelineMotionPolicy
     @State var restedWake: Int?
     @ViewBuilder let content: (TimeInterval) -> Content
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: motion.minimumInterval, paused: restedWake == wake)) { timeline in
-            content(renderState.frameTimestamp(timeline.date.timeIntervalSince1970))
+        let paused = wake != nil && restedWake == wake
+        TimelineView(.animation(minimumInterval: motion.minimumInterval, paused: paused)) { timeline in
+            content(renderState.frameTimestamp(
+                timeline.date.timeIntervalSince1970, now: Date().timeIntervalSince1970
+            ))
         }
         .task(id: wake) { @MainActor in
-            guard !motion.repeatsForever else { return }
-            while !Task.isCancelled, renderState.wakeCount == wake {
-                if renderState.restDelay == 0 {
-                    renderState.isResting = true
+            guard let wake else { return }
+            while !Task.isCancelled, renderState.pendingWake == wake {
+                if renderState.rest(ifCurrent: wake) {
                     restedWake = wake
                     return
                 }
@@ -34,39 +36,47 @@ private struct LivelineRestingTimeline<Content: View>: View {
 }
 
 extension LivelineChart {
+    var isInspectingChart: Bool {
+        #if os(tvOS)
+        if remoteInspectionActive || remoteChartHasFocus { return true }
+        #endif
+        return interactionSessions.activeLocation != nil || accessibilityIndex != nil
+            || zoomBaseline != nil || panBaseline != nil
+    }
+
     @ViewBuilder
     func chartSurface(
+        timelineInput: Int?,
+        size: CGSize,
         configuration: LivelineChartConfiguration,
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
         accessibilityModel: LivelineChartAccessibilityModel
     ) -> some View {
-        if motion.requiresTimeline {
-            // Also runs when only the size changed, which must wake the chart too.
-            LivelineRestingTimeline(
-                renderState: renderState,
-                wake: renderState.wake(at: Date().timeIntervalSince1970),
-                motion: motion
-            ) { timestamp in
-                chartCanvas(
-                    wallTimestamp: timestamp,
-                    configuration: configuration,
-                    semantics: semantics,
-                    motion: motion,
-                    snapshotElapsedTime: snapshotElapsedTime,
-                    accessibilityModel: accessibilityModel
-                )
-            }
-        } else {
-            chartCanvas(
-                wallTimestamp: Date().timeIntervalSince1970,
+        let wake = renderState.updateTimeline(
+            input: timelineInput, size: size, at: Date().timeIntervalSince1970
+        )
+        let canvas = { (timestamp: TimeInterval) in
+            self.chartCanvas(
+                wallTimestamp: timestamp,
                 configuration: configuration,
                 semantics: semantics,
                 motion: motion,
                 snapshotElapsedTime: snapshotElapsedTime,
                 accessibilityModel: accessibilityModel
             )
+        }
+        if motion.requiresTimeline {
+            if configuration.motion.pausesWhenSettled {
+                LivelineRestingTimeline(renderState: renderState, wake: wake, motion: motion, content: canvas)
+            } else {
+                TimelineView(.animation(minimumInterval: motion.minimumInterval)) { timeline in
+                    canvas(timeline.date.timeIntervalSince1970)
+                }
+            }
+        } else {
+            canvas(Date().timeIntervalSince1970)
         }
     }
 

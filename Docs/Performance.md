@@ -116,6 +116,18 @@ and rejected: constructing the path was faster, but filling a CGPath-backed
 `Path` in `GraphicsContext` cost far more per frame than native `addRect`
 construction saves. Keep rect paths native.
 
+## Pausing settled charts
+
+Set `configuration.motion.pausesWhenSettled = true` for charts that spend long
+periods showing the same data. After three seconds of rendered animation time
+without movement or new input, the chart can pause its timeline. A scrolling
+time axis, live candle, pulse or momentum animation keeps it running. So do
+gestures, pointer inspection, VoiceOver and Switch Control. Updates to data,
+layout, appearance or interaction resume drawing.
+
+The default is `false`. Leave it off if a formatter depends on wall time or
+other state that can change without updating the chart.
+
 ## Multi-chart Storybook workload
 
 The Storybook gallery is also sampled as a whole-process workload in the iOS
@@ -123,10 +135,7 @@ Simulator. The gallery now flattens group headers and cards into direct
 `LazyVStack` children, allowing off-screen charts to leave the view hierarchy.
 Animated dither defaults to 30 FPS, and Storybook uses 20 FPS because several
 charts animate simultaneously. Standard-style realtime line and candle data
-still requests up to 60 FPS while moving. After three seconds of rendered
-animation time with no new input or movement, settled charts pause their
-timeline. A scrolling time axis, live candle, pulse or momentum animation keeps
-it running. Updates to data, layout, appearance or interaction resume it.
+retains its 60 FPS rendering policy.
 
 For the same five-card viewport, sampled with `top` after warm-up:
 

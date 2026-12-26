@@ -212,8 +212,8 @@ struct LivelineMotionPolicy: Equatable {
     var requiresTimeline: Bool
     var settlesImmediately: Bool
     var minimumInterval: TimeInterval = 1.0 / 60.0
-    /// The configuration asks for an effect that never settles.
-    var repeatsForever = false
+    /// A candidate still needs three quiet seconds of rendered frames.
+    var canRest = false
 
     /// Allow short transitions (including axis and series fades) to finish
     /// after the last input or moving frame. Count rendered animation time.
@@ -241,7 +241,8 @@ struct LivelineMotionPolicy: Equatable {
             // shown at its destination rather than at its first millisecond.
             settlesImmediately: reduceMotion || rendersSettledFrame || (!requiresTimeline && !configuration.paused),
             minimumInterval: configuration.style.preferredFrameInterval ?? 1.0 / 60.0,
-            repeatsForever: repeatsForever
+            canRest: configuration.motion.pausesWhenSettled && requiresTimeline
+                && !repeatsForever && !rendersSettledFrame
         )
     }
 }
