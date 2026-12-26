@@ -1,6 +1,42 @@
 import Foundation
 import SwiftUI
 
+/// One cursor per visible point keeps temporary storage independent of band count.
+struct LivelineStackedAreaColumn {
+    private var values: [Double].Iterator
+    private var stack: LivelineStackAccumulator
+    private let offset: Double?
+    private var collapsed = 0.0
+
+    init(values: [Double], mode: LivelineStackMode, baseline: LivelineStackBaseline) {
+        self.values = values.makeIterator()
+        stack = LivelineStackAccumulator(values: values, mode: mode)
+        if baseline == .centered {
+            // Sum the actual normalized segments in order to preserve rounding.
+            var complete = stack
+            for value in values { _ = complete.append(value) }
+            offset = complete.centeredOffset
+        } else {
+            offset = nil
+        }
+    }
+
+    mutating func nextSegment() -> LivelineStackSegment {
+        guard let value = values.next() else {
+            return LivelineStackSegment(lower: collapsed, upper: collapsed)
+        }
+        var segment = stack.append(value)
+        if let offset {
+            segment.lower += offset
+            segment.upper += offset
+            // Missing centered bands follow the last upper edge, even for a
+            // negative final value or a centered stack with zero offset.
+            collapsed = segment.upper
+        }
+        return segment
+    }
+}
+
 extension LivelineRenderer {
     static func drawErrorBars(
         context: inout GraphicsContext,
@@ -199,23 +235,20 @@ extension LivelineRenderer {
             drawBaseline(context: &baselineLayer, layout: layout, palette: palette, value: 0)
         }
 
+        var columns = sorted.map {
+            LivelineStackedAreaColumn(values: $0.values, mode: style.mode, baseline: style.baseline)
+        }
         for index in 0..<maximumSegments {
-            let bounds = sorted.map { point -> (time: TimeInterval, segment: LivelineStackSegment) in
-                let segments = LivelineMath.stackedSegments(
-                    values: point.values,
-                    mode: style.mode,
-                    baseline: style.baseline
-                )
-                // A point with fewer slots than the widest one contributes a
-                // zero-height sliver. Under `.zero` that is the axis' zero
-                // line, exactly as before; a centered stack has no zero line,
-                // so the sliver rides on top of that point's own stack.
-                let collapsed = style.baseline == .centered ? (segments.last?.upper ?? 0) : 0
-                let empty = LivelineStackSegment(lower: collapsed, upper: collapsed)
-                return (point.time, index < segments.count ? segments[index] : empty)
+            var upperPoints = [CGPoint]()
+            var lowerPoints = [CGPoint]()
+            upperPoints.reserveCapacity(sorted.count)
+            lowerPoints.reserveCapacity(sorted.count)
+            for i in columns.indices {
+                let segment = columns[i].nextSegment()
+                let x = layout.x(for: sorted[i].time)
+                upperPoints.append(CGPoint(x: x, y: layout.y(for: segment.upper)))
+                lowerPoints.append(CGPoint(x: x, y: layout.y(for: segment.lower)))
             }
-            let upperPoints = bounds.map { CGPoint(x: layout.x(for: $0.time), y: layout.y(for: $0.segment.upper)) }
-            let lowerPoints = bounds.map { CGPoint(x: layout.x(for: $0.time), y: layout.y(for: $0.segment.lower)) }
             let visibleUpper = LivelineMath.revealedPoints(upperPoints, reveal: progress)
             let visibleLower = LivelineMath.revealedPoints(lowerPoints, reveal: progress)
             guard !visibleUpper.isEmpty else { continue }

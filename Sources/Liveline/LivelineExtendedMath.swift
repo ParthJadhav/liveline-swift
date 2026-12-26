@@ -6,6 +6,45 @@ struct LivelineStackSegment: Equatable {
     var upper: Double
 }
 
+/// The same signed stack can be built all at once or one area band at a time.
+struct LivelineStackAccumulator {
+    private let mode: LivelineStackMode
+    private var positiveTotal = 0.0
+    private var negativeTotal = 0.0
+    private var positive = 0.0
+    private var negative = 0.0
+
+    init(values: [Double], mode: LivelineStackMode) {
+        self.mode = mode
+        if mode == .normalized {
+            for value in values where value.isFinite {
+                if value > 0 { positiveTotal += value }
+                if value < 0 { negativeTotal -= value }
+            }
+        }
+    }
+
+    mutating func append(_ rawValue: Double) -> LivelineStackSegment {
+        var value = rawValue.isFinite ? rawValue : 0
+        if mode == .normalized {
+            if value > 0 { value /= positiveTotal }
+            if value < 0 { value /= negativeTotal }
+        }
+
+        if value >= 0 {
+            let lower = positive
+            positive += value
+            return LivelineStackSegment(lower: lower, upper: positive)
+        }
+
+        let upper = negative
+        negative += value
+        return LivelineStackSegment(lower: negative, upper: upper)
+    }
+
+    var centeredOffset: Double { -(positive + negative) / 2 }
+}
+
 struct LivelineGaugeGeometry: Equatable {
     var center: CGPoint
     var radius: CGFloat
@@ -146,37 +185,8 @@ extension LivelineMath {
     }
 
     static func stackedSegments(values: [Double], mode: LivelineStackMode) -> [LivelineStackSegment] {
-        let finite = values.map { $0.isFinite ? $0 : 0 }
-        let positiveTotal = finite.filter { $0 > 0 }.reduce(0, +)
-        let negativeTotal = abs(finite.filter { $0 < 0 }.reduce(0, +))
-        var positive = 0.0
-        var negative = 0.0
-
-        return finite.map { rawValue in
-            let value: Double
-            switch mode {
-            case .standard:
-                value = rawValue
-            case .normalized:
-                if rawValue > 0 {
-                    value = positiveTotal > 0 ? rawValue / positiveTotal : 0
-                } else if rawValue < 0 {
-                    value = negativeTotal > 0 ? rawValue / negativeTotal : 0
-                } else {
-                    value = 0
-                }
-            }
-
-            if value >= 0 {
-                let lower = positive
-                positive += value
-                return LivelineStackSegment(lower: lower, upper: positive)
-            }
-
-            let upper = negative
-            negative += value
-            return LivelineStackSegment(lower: negative, upper: upper)
-        }
+        var stack = LivelineStackAccumulator(values: values, mode: mode)
+        return values.map { stack.append($0) }
     }
 
     static func stackedRangePoints(
