@@ -695,12 +695,23 @@ extension LivelineRenderer {
                 reveal: localReveal
             )
         }
+        var geometry = LivelineTreemapGeometry(progress: progress, plotRect: plotRect, total: total, cells: cells)
+        guard !tiling.groups.isEmpty, !cells.isEmpty else { return geometry }
+
+        // Frames use top-level node indices, which can skip flat siblings.
+        // Only visible children contribute to their group's reveal.
+        var groupReveals = Array(repeating: 0.0, count: nodes.count)
+        for cell in cells {
+            if let parent = cell.parentIndex {
+                groupReveals[parent] = max(groupReveals[parent], cell.reveal)
+            }
+        }
         // A group appears once its first child does, so the header never floats
         // over an empty frame mid-reveal.
-        let groups = tiling.groups.compactMap { frame -> LivelineTreemapGroupMark? in
+        geometry.groups = tiling.groups.compactMap { frame -> LivelineTreemapGroupMark? in
             guard nodes.indices.contains(frame.index) else { return nil }
             let node = nodes[frame.index]
-            let childReveal = cells.filter { $0.parentIndex == frame.index }.map(\.reveal).max() ?? 0
+            let childReveal = groupReveals[frame.index]
             guard childReveal > 0.001 else { return nil }
             return LivelineTreemapGroupMark(
                 node: node,
@@ -711,13 +722,7 @@ extension LivelineRenderer {
                 reveal: childReveal
             )
         }
-        return LivelineTreemapGeometry(
-            progress: progress,
-            plotRect: plotRect,
-            total: total,
-            cells: cells,
-            groups: groups
-        )
+        return geometry
     }
 
     /// Two concentric rings of annular segments. Radial kinds are never

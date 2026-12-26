@@ -475,6 +475,46 @@ final class LivelineMathTests: XCTestCase {
         }
     }
 
+    func testTreemapGroupsUseTheMaximumRevealOfTheirVisibleChildren() {
+        let nodes: [LivelineTreemapNode] = [
+            .init(label: "First", children: [
+                .init(label: "A", value: 3), .init(label: "B", value: 2), .init(label: "C", value: 1),
+            ]),
+            .init(label: "Flat", value: 2),
+            .init(label: "Second", children: [.init(label: "D", value: 3), .init(label: "E", value: 1)]),
+            .init(label: "Last", children: [.init(label: "F", value: 2)]),
+        ]
+        let rect = CGRect(x: 10, y: 10, width: 400, height: 240)
+        let tiling = LivelineMath.treemapLayout(nodes: nodes, in: rect, groupHeaderHeight: 16)
+        for isRTL in [false, true] {
+            let layout = LivelineLayout(
+                size: CGSize(width: 420, height: 260),
+                padding: .init(top: 10, right: 10, bottom: 10, left: 10),
+                minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1, isRTL: isRTL
+            )
+            func geometry(_ reveal: Double) -> LivelineTreemapGeometry {
+                LivelineRenderer.treemapGeometry(
+                    nodes: nodes, tiling: tiling, style: .init(groupHeaderHeight: 16), layout: layout,
+                    palette: LivelinePalette.resolve(accent: .blue, mode: .dark, lineWidth: 2),
+                    reveal: reveal
+                )
+            }
+
+            XCTAssertTrue(geometry(0).groups.isEmpty)
+            // The stagger has reached D, leaving E and the entire last group hidden.
+            let partial = geometry(0.27)
+            XCTAssertEqual(partial.cells.map(\.node.label), ["A", "B", "C", "Flat", "D"])
+            XCTAssertEqual(partial.groups.map(\.node.label), ["First", "Second"])
+            XCTAssertEqual(geometry(1).groups.map(\.node.label), ["First", "Second", "Last"])
+            for (group, frame) in zip(partial.groups, tiling.groups) {
+                let children = partial.cells.filter { $0.parentIndex == frame.index }
+                XCTAssertEqual(group.reveal, children.map(\.reveal).max())
+                XCTAssertEqual(group.rect, layout.mirrored(frame.rect))
+                XCTAssertEqual(group.headerRect, frame.headerRect.map { layout.mirrored($0) })
+            }
+        }
+    }
+
     func testSunburstGeometryIsNeverMirroredAndStacksItsTwoRings() {
         let nodes = [
             LivelineSunburstNode(label: "Alpha", value: 3),
