@@ -275,10 +275,11 @@ final class LivelineCoreRegressionTests: XCTestCase {
         // An outlier just outside the lookback must not flatten the rising tail.
         let cases: [(Int, LivelineMomentum)] = [(4, .flat), (5, .up), (20, .flat), (21, .up)]
         for (count, expected) in cases {
-            let recent = (0..<count).map { index in
-                LivelinePoint(time: Double(100 + index), value: count >= 20 && index == 0 ? 1000 : Double(index))
+            var data = [LivelinePoint(time: 0, value: 1000)]
+            for index in 0..<count {
+                let value: Double = count >= 20 && index == 0 ? 1000 : Double(index)
+                data.append(LivelinePoint(time: Double(100 + index), value: value))
             }
-            let data = [LivelinePoint(time: 0, value: 1000)] + recent
             let content = LivelineChartContent.series([
                 LivelineSeries(id: "primary", data: data, value: 42, color: .blue),
                 LivelineSeries(id: "other", data: [
