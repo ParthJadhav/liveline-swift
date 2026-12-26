@@ -393,7 +393,8 @@ extension LivelineAdvancedChartContent {
     func prepared(
         leftEdge: TimeInterval,
         rightEdge: TimeInterval,
-        configuration: LivelineChartConfiguration
+        configuration: LivelineChartConfiguration,
+        state: LivelineRenderState? = nil
     ) -> LivelinePreparedChart {
         guard !isEmpty else {
             return LivelinePreparedChart(
@@ -406,12 +407,10 @@ extension LivelineAdvancedChartContent {
             // endpoints seed the fixed axis without treating sample values as dates.
             let bounds = [LivelinePoint(time: 0, value: 0), LivelinePoint(time: 1, value: 1)]
             return LivelinePreparedChart(primaryVisible: bounds, rangePoints: bounds, rangeOverride: 0...1, primaryValue: 1)
-        case .stripPlot(let series, _):
+        case .stripPlot(let series, _), .violin(let series, _), .ridgeline(let series, _):
             let values = series.flatMap(\.values)
-            return untimedPrepared(values: values, primaryValue: LivelineAdvancedMath.median(values))
-        case .violin(let series, _), .ridgeline(let series, _):
-            let values = series.flatMap(\.values)
-            return untimedPrepared(values: values, primaryValue: LivelineAdvancedMath.median(values))
+            let median = state?.cachedSemantics(for: self)?.currentValue ?? LivelineAdvancedMath.median(values)
+            return untimedPrepared(values: values, primaryValue: median)
 
         case .calendarHeatmap(let values, _):
             return untimedPrepared(values: values.map(\.value), primaryValue: values.last?.value ?? 0)

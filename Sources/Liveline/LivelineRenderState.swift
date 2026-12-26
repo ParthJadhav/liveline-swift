@@ -108,6 +108,7 @@ final class LivelineRenderState: ObservableObject {
     private var accessibilityModelKey: LivelineAccessibilityModelKey?
     private var accessibilityModelCache: LivelineChartAccessibilityModel?
     private var accessibilityModelSource: LivelineChartContent?
+    private var semanticsCache: (source: LivelineAdvancedChartContent, result: LivelineChartSemantics)?
 
     /// Resolving a palette bridges the accent through `UIColor`/`NSColor` and
     /// rebuilds every derived shade. That happens for the chart and for each
@@ -164,6 +165,35 @@ final class LivelineRenderState: ObservableObject {
         legendGutterMeasureCount += 1
         legendGutterCache[key] = width
         return width
+    }
+
+    /// Hover re-evaluates the body. These families sort all samples or collect
+    /// distinct timestamps, independent of style, hidden series and window.
+    func semantics(for content: LivelineAdvancedChartContent) -> LivelineChartSemantics {
+        switch content {
+        case .stripPlot, .violin, .ridgeline, .bump:
+            if let cached = cachedSemantics(for: content) { return cached }
+            let result = content.semantics()
+            semanticsCache = (content, result)
+            return result
+        default:
+            return content.semantics()
+        }
+    }
+
+    /// Retaining the outer series array forces copy-on-write for nested edits
+    /// and ID changes alike. A newly normalized array is a conservative miss.
+    func cachedSemantics(for content: LivelineAdvancedChartContent) -> LivelineChartSemantics? {
+        guard let cache = semanticsCache else { return nil }
+        switch (content, cache.source) {
+        case let (.stripPlot(series, _), .stripPlot(source, _)),
+             let (.violin(series, _), .violin(source, _)),
+             let (.ridgeline(series, _), .ridgeline(source, _)):
+            return series.livelineSharesStorage(with: source) ? cache.result : nil
+        case let (.bump(series, _), .bump(source, _)):
+            return series.livelineSharesStorage(with: source) ? cache.result : nil
+        default: return nil
+        }
     }
 
     /// The accessibility model formats a string per datum. Hover state lives in
@@ -486,6 +516,8 @@ final class LivelineRenderState: ObservableObject {
         preparedChartKey = nil
         preparedChartCache = nil
         preparedChartSource = nil
+        // The body may already have computed the incoming chart's semantics.
+        if semanticsCache?.result.identity != identity { semanticsCache = nil }
         waterfallKey = nil
         waterfallCache.removeAll(keepingCapacity: true)
         waterfallSource = nil
