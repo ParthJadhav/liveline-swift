@@ -530,7 +530,8 @@ final class LivelineAccessibilityTests: XCTestCase {
                     hiddenSeries: [],
                     includeEntries: includeEntries
                 ),
-                retaining: content
+                retaining: content,
+                formatting: configuration.formatting
             ) {
                 LivelineChartAccessibilityModel.make(
                     content: content,

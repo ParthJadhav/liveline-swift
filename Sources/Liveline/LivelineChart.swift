@@ -457,8 +457,8 @@ public struct LivelineChart: View {
             || accessibilitySwitchControlEnabled
             || accessibilityInspectionRequested
         // Hover lives in view state, so every pointer move re-evaluates the
-        // body. Formatting an entry per datum on each of those moves is the
-        // dominant cost while VoiceOver is inspecting the chart.
+        // body. Reusing the model avoids formatting the selected entry, and
+        // deriving the shapes behind some families, on each of those moves.
         let accessibilityModel = renderState.accessibilityModel(
             for: LivelineAccessibilityModelKey.make(
                 content: content,
@@ -467,7 +467,8 @@ public struct LivelineChart: View {
                 hiddenSeries: hiddenSeries,
                 includeEntries: includeAccessibilityEntries
             ),
-            retaining: content
+            retaining: content,
+            formatting: configuration.formatting
         ) {
             LivelineChartAccessibilityModel.make(
                 content: content,
@@ -519,7 +520,10 @@ public struct LivelineChart: View {
                     semantics: semantics,
                     motion: motion,
                     snapshotElapsedTime: resolvedSnapshotElapsedTime,
-                    accessibilityModel: accessibilityModel
+                    accessibilityModel: .init(
+                        model: accessibilityModel,
+                        spokenValue: accessibilityValue(accessibilityModel)
+                    )
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

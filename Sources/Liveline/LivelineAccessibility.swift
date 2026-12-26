@@ -11,13 +11,20 @@ enum LivelineAccessibilityAdjustment {
     case decrement
 }
 
+/// Resolve the selected entry with the current view's formatters before
+/// entering the timeline. Frames can read the same text without formatting.
+struct LivelineAccessibilityPresentation {
+    let model: LivelineChartAccessibilityModel
+    let spokenValue: String
+}
+
 /// A compact, adjustable accessibility representation for the Canvas-backed
 /// chart. VoiceOver users hear the chart summary first and can then swipe up
 /// or down to inspect every supplied datum without relying on visual scrubbing.
 struct LivelineChartAccessibilityModel: Equatable {
     var label: String
     var summary: String
-    var entries: [LivelineAccessibilityEntry]
+    var entries: LivelineAccessibilityEntries
     var entryCount: Int
     var isLoading = false
 
@@ -72,54 +79,47 @@ struct LivelineChartAccessibilityModel: Equatable {
             return LivelineChartAccessibilityModel(
                 label: semantics.identity.kind.accessibilityLabel,
                 summary: LivelineStrings.accessibilitySummaryLoading,
-                entries: [],
+                entries: .init(),
                 entryCount: 0,
                 isLoading: true
             )
         }
 
-        let formatValue = configuration.formatValue
-        let formatTime = configuration.formatTime
-        let entryCount = accessibleEntryCount(
-            content: content,
-            configuration: configuration,
-            hiddenSeries: hiddenSeries
-        )
-        let entries: [LivelineAccessibilityEntry]
+        var entries = LivelineAccessibilityEntries()
 
-        func pointEntries(_ points: [LivelinePoint], prefix: String? = nil) -> [LivelineAccessibilityEntry] {
-            points.enumerated().map { index, point in
-                let time = formatTime(point.time)
+        func appendPoints(_ points: [LivelinePoint], prefix: String? = nil) {
+            entries.append(points) { index, point, format in
+                let time = format.time(point.time)
                 return LivelineAccessibilityEntry(
                     id: "\(prefix ?? "point")-\(point.time)-\(index)",
                     label: [prefix, time].compactMap { $0 }.joined(separator: ", "),
-                    value: formatValue(point.value)
+                    value: format.value(point.value)
                 )
             }
         }
 
-        func stackedEntries(
+        func appendStacks(
             _ data: [LivelineStackedPoint],
             mode: LivelineStackMode
-        ) -> [LivelineAccessibilityEntry] {
-            data.enumerated().map { index, point in
+        ) {
+            entries.append(data) { index, point, format in
                 let signedValues = LivelineMath.stackedLayerValues(point: point, mode: mode)
                 let values = signedValues.enumerated()
                     .map {
                         String(
                             format: LivelineStrings.accessibilityStackedSeriesFormat,
                             $0.offset + 1,
-                            formatValue($0.element)
+                            format.value($0.element)
                         )
                     }
                     .joined(separator: ", ")
                 return LivelineAccessibilityEntry(
                     id: "stack-\(point.time)-\(index)",
-                    label: formatTime(point.time),
+                    label: format.time(point.time),
                     value: String(
                         format: LivelineStrings.accessibilityStackedValueFormat,
                         values,
-                        formatValue(signedValues.reduce(0, +))
+                        format.value(signedValues.reduce(0, +))
                     )
                 )
             }
@@ -131,204 +131,202 @@ struct LivelineChartAccessibilityModel: Equatable {
              let .scatter(data, _, _),
              let .steps(data, _, _),
              let .lollipops(data, _):
-            entries = pointEntries(data)
+            appendPoints(data)
 
         case let .range(data, _):
-            entries = data.enumerated().map { index, point in
+            entries.append(data) { index, point, format in
                 LivelineAccessibilityEntry(
                     id: "range-\(point.time)-\(index)",
-                    label: formatTime(point.time),
+                    label: format.time(point.time),
                     value: String(
                         format: LivelineStrings.accessibilityRangeValueFormat,
-                        formatValue(point.lower),
-                        formatValue(point.upper)
+                        format.value(point.lower),
+                        format.value(point.upper)
                     )
                 )
             }
 
         case let .bubbles(data, _):
-            entries = data.enumerated().map { index, point in
+            entries.append(data) { index, point, format in
                 LivelineAccessibilityEntry(
                     id: "bubble-\(point.time)-\(index)",
-                    label: formatTime(point.time),
+                    label: format.time(point.time),
                     value: String(
                         format: LivelineStrings.accessibilityBubbleValueFormat,
-                        formatValue(point.value),
-                        formatValue(point.magnitude)
+                        format.value(point.value),
+                        format.value(point.magnitude)
                     )
                 )
             }
 
         case let .boxPlots(data, _):
-            entries = data.enumerated().map { index, point in
+            entries.append(data) { index, point, format in
                 LivelineAccessibilityEntry(
                     id: "box-\(point.time)-\(index)",
-                    label: formatTime(point.time),
+                    label: format.time(point.time),
                     value: [
-                        String(format: LivelineStrings.accessibilityBoxMinimumFormat, formatValue(point.minimum)),
-                        String(format: LivelineStrings.accessibilityBoxLowerQuartileFormat, formatValue(point.lowerQuartile)),
-                        String(format: LivelineStrings.accessibilityBoxMedianFormat, formatValue(point.median)),
-                        String(format: LivelineStrings.accessibilityBoxUpperQuartileFormat, formatValue(point.upperQuartile)),
-                        String(format: LivelineStrings.accessibilityBoxMaximumFormat, formatValue(point.maximum)),
+                        String(format: LivelineStrings.accessibilityBoxMinimumFormat, format.value(point.minimum)),
+                        String(format: LivelineStrings.accessibilityBoxLowerQuartileFormat, format.value(point.lowerQuartile)),
+                        String(format: LivelineStrings.accessibilityBoxMedianFormat, format.value(point.median)),
+                        String(format: LivelineStrings.accessibilityBoxUpperQuartileFormat, format.value(point.upperQuartile)),
+                        String(format: LivelineStrings.accessibilityBoxMaximumFormat, format.value(point.maximum)),
                     ].joined(separator: ", ")
                 )
             }
 
         case let .waterfall(data, style):
-            entries = LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
-                .enumerated()
-                .map { index, segment in
-                    LivelineAccessibilityEntry(
-                        id: "waterfall-\(segment.time)-\(index)",
-                        label: formatTime(segment.time),
-                        value: String(
-                            format: LivelineStrings.accessibilityWaterfallValueFormat,
-                            formatValue(segment.delta),
-                            formatValue(segment.end)
-                        )
+            let segments = LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
+            entries.append(segments) { index, segment, format in
+                LivelineAccessibilityEntry(
+                    id: "waterfall-\(segment.time)-\(index)",
+                    label: format.time(segment.time),
+                    value: String(
+                        format: LivelineStrings.accessibilityWaterfallValueFormat,
+                        format.value(segment.delta),
+                        format.value(segment.end)
                     )
-                }
+                )
+            }
 
         case let .errorBars(data, _):
-            entries = data.enumerated().map { index, point in
+            entries.append(data) { index, point, format in
                 LivelineAccessibilityEntry(
                     id: "error-\(point.time)-\(index)",
-                    label: formatTime(point.time),
+                    label: format.time(point.time),
                     value: String(
                         format: LivelineStrings.accessibilityErrorBarValueFormat,
-                        formatValue(point.value),
-                        formatValue(point.lower),
-                        formatValue(point.upper)
+                        format.value(point.value),
+                        format.value(point.lower),
+                        format.value(point.upper)
                     )
                 )
             }
 
         case let .dumbbells(data, _):
-            entries = data.enumerated().map { index, point in
+            entries.append(data) { index, point, format in
                 LivelineAccessibilityEntry(
                     id: "dumbbell-\(point.time)-\(index)",
-                    label: formatTime(point.time),
+                    label: format.time(point.time),
                     value: String(
                         format: LivelineStrings.accessibilityDumbbellValueFormat,
-                        formatValue(point.start),
-                        formatValue(point.end)
+                        format.value(point.start),
+                        format.value(point.end)
                     )
                 )
             }
 
         case let .stackedBars(data, style):
-            entries = stackedEntries(data, mode: style.mode)
+            appendStacks(data, mode: style.mode)
 
         case let .stackedAreas(data, style):
-            entries = stackedEntries(data, mode: style.mode)
+            appendStacks(data, mode: style.mode)
 
         case let .timeline(data, _):
-            entries = data.map { item in
+            entries.append(data) { _, item, format in
                 LivelineAccessibilityEntry(
                     id: item.id,
                     label: item.label,
                     value: String(
                         format: LivelineStrings.accessibilityTimelineValueFormat,
-                        formatTime(item.start),
-                        formatTime(item.end),
-                        formatValue(item.end - item.start)
+                        format.time(item.start),
+                        format.time(item.end),
+                        format.value(item.end - item.start)
                     )
                 )
             }
 
         case let .heatmap(data, style):
-            entries = data.enumerated().map { index, cell in
+            entries.append(data) { index, cell, format in
                 LivelineAccessibilityEntry(
                     id: "heatmap-\(cell.id)-\(index)",
                     label: String(
                         format: LivelineStrings.accessibilityHeatmapLabelFormat,
                         style.rowName(cell.row),
-                        formatTime(cell.time)
+                        format.time(cell.time)
                     ),
-                    value: formatValue(cell.value)
+                    value: format.value(cell.value)
                 )
             }
 
         case let .radar(data, _):
-            entries = data.livelineDrawable.enumerated().map { index, point in
+            entries.append(data.livelineDrawable) { index, point, format in
                 LivelineAccessibilityEntry(
                     id: "radar-\(point.id)-\(index)",
                     label: point.label,
-                    value: formatValue(point.value)
+                    value: format.value(point.value)
                 )
             }
 
         case let .donut(data, _):
             let positive = data.livelinePositive
             let total = positive.reduce(0) { $0 + $1.value }
-            entries = positive.enumerated().map { index, entry in
+            entries.append(positive) { index, entry, format in
                 LivelineAccessibilityEntry(
                     id: "donut-\(entry.id)-\(index)",
                     label: entry.label,
-                    value: shareDescription(entry.value, total: total, formatValue: formatValue)
+                    value: shareDescription(entry.value, total: total, formatValue: format.value)
                 )
             }
 
         case let .gauge(value, range, style):
-            var valueDescription = formatValue(value)
-            if let target = style.resolvedTarget {
-                valueDescription = String(
-                    format: LivelineStrings.accessibilityGaugeTargetFormat,
-                    valueDescription,
-                    formatValue(target)
-                )
-            }
-            entries = [
-                LivelineAccessibilityEntry(
+            entries.append([value]) { _, value, format in
+                var valueDescription = format.value(value)
+                if let target = style.resolvedTarget {
+                    valueDescription = String(
+                        format: LivelineStrings.accessibilityGaugeTargetFormat,
+                        valueDescription,
+                        format.value(target)
+                    )
+                }
+                return LivelineAccessibilityEntry(
                     id: "gauge",
                     label: LivelineStrings.labelGaugeValue,
                     value: String(
                         format: LivelineStrings.accessibilityGaugeValueFormat,
                         valueDescription,
-                        formatValue(range.lowerBound),
-                        formatValue(range.upperBound)
+                        format.value(range.lowerBound),
+                        format.value(range.upperBound)
                     )
-                ),
-            ]
+                )
+            }
 
         case let .funnel(data, _):
-            entries = data.livelinePositive.enumerated().map { index, entry in
+            entries.append(data.livelinePositive) { index, entry, format in
                 LivelineAccessibilityEntry(
                     id: "funnel-\(entry.id)-\(index)",
                     label: entry.label,
-                    value: formatValue(entry.value)
+                    value: format.value(entry.value)
                 )
             }
 
         case let .histogram(values, style):
-            entries = LivelineMath.histogramBins(values: values, binning: style.binning)
-                .enumerated()
-                .map { index, bin in
-                    LivelineAccessibilityEntry(
-                        id: "histogram-\(index)-\(bin.lowerBound)",
-                        label: String(
-                            format: LivelineStrings.labelBinRangeFormat,
-                            formatValue(bin.lowerBound),
-                            formatValue(bin.upperBound)
-                        ),
-                        value: String(format: LivelineStrings.labelSampleCountFormat, bin.count)
-                    )
-                }
+            entries.append(LivelineMath.histogramBins(values: values, binning: style.binning)) { index, bin, format in
+                LivelineAccessibilityEntry(
+                    id: "histogram-\(index)-\(bin.lowerBound)",
+                    label: String(
+                        format: LivelineStrings.labelBinRangeFormat,
+                        format.value(bin.lowerBound),
+                        format.value(bin.upperBound)
+                    ),
+                    value: String(format: LivelineStrings.labelSampleCountFormat, bin.count)
+                )
+            }
 
         case let .bullet(style):
-            entries = [
+            entries.append([style]) { _, style, format in
                 LivelineAccessibilityEntry(
                     id: "bullet-measure",
                     label: style.label ?? LivelineStrings.labelMeasure,
-                    value: bulletSummary(style: style, formatValue: formatValue)
-                ),
-            ] + style.resolvedRanges.enumerated().map { index, range in
+                    value: bulletSummary(style: style, formatValue: format.value)
+                )
+            }
+            entries.append(style.resolvedRanges) { index, range, format in
                 LivelineAccessibilityEntry(
                     id: "bullet-band-\(index)-\(range.value)",
                     label: range.label ?? String(format: LivelineStrings.labelBandFormat, index + 1),
                     value: String(
                         format: LivelineStrings.accessibilityBulletBandValueFormat,
-                        formatValue(range.value)
+                        format.value(range.value)
                     )
                 )
             }
@@ -336,74 +334,75 @@ struct LivelineChartAccessibilityModel: Equatable {
         case let .treemap(nodes, _):
             let cells = treemapCells(nodes)
             let total = cells.reduce(0) { $0 + $1.value }
-            entries = cells.enumerated().map { index, cell in
+            entries.append(cells) { index, cell, format in
                 LivelineAccessibilityEntry(
                     id: "treemap-\(cell.id)-\(index)",
                     label: cell.label,
-                    value: shareDescription(cell.value, total: total, formatValue: formatValue)
+                    value: shareDescription(cell.value, total: total, formatValue: format.value)
                 )
             }
 
         case let .sunburst(nodes, _):
             let cells = sunburstCells(nodes)
             let total = nodes.reduce(0) { $0 + $1.resolvedValue }
-            entries = cells.enumerated().map { index, cell in
+            entries.append(cells) { index, cell, format in
                 LivelineAccessibilityEntry(
                     id: "sunburst-\(cell.id)-\(index)",
                     label: cell.label,
-                    value: shareDescription(cell.value, total: total, formatValue: formatValue)
+                    value: shareDescription(cell.value, total: total, formatValue: format.value)
                 )
             }
 
         case let .sankey(links, _):
             let graph = LivelineMath.sankeyGraph(links: links)
-            entries = graph.links.enumerated().map { index, link in
+            entries.append(graph.links) { index, link, format in
                 LivelineAccessibilityEntry(
                     id: "sankey-\(link.linkIndex)-\(index)",
                     label: graph.routeLabel(link),
-                    value: formatValue(link.value)
+                    value: format.value(link.value)
                 )
             }
 
         case let .advanced(content):
-            entries = content.isEmpty
-                ? []
-                : content.accessibilityEntries(
-                    formatValue: formatValue,
-                    formatTime: formatTime
-                )
+            if !content.isEmpty { content.appendAccessibilityEntries(to: &entries) }
 
         case let .candle(data, _, candles, _, liveCandle, lineData, _):
             if configuration.lineMode, !lineData.isEmpty {
-                entries = pointEntries(lineData)
+                appendPoints(lineData)
             } else if !candles.isEmpty || liveCandle != nil {
-                entries = LivelineMath.candles(candles, including: liveCandle).enumerated().map { index, candle in
+                entries.append(LivelineMath.candles(candles, including: liveCandle)) { index, candle, format in
                     LivelineAccessibilityEntry(
                         id: "candle-\(candle.time)-\(index)",
-                        label: formatTime(candle.time),
+                        label: format.time(candle.time),
                         value: String(
                             format: LivelineStrings.accessibilityCandleValueFormat,
-                            formatValue(candle.open),
-                            formatValue(candle.high),
-                            formatValue(candle.low),
-                            formatValue(candle.close)
+                            format.value(candle.open),
+                            format.value(candle.high),
+                            format.value(candle.low),
+                            format.value(candle.close)
                         )
                     )
                 }
             } else {
-                entries = pointEntries(data)
+                appendPoints(data)
             }
 
         case let .series(series):
-            entries = series
-                .livelineRenderable(hiding: hiddenSeries)
-                .flatMap { entry in
-                    pointEntries(entry.data, prefix: entry.label ?? entry.id)
-                }
+            for entry in series.livelineRenderable(hiding: hiddenSeries) {
+                appendPoints(entry.data, prefix: entry.label ?? entry.id)
+            }
 
         case nil:
-            entries = []
+            break
         }
+        if !entries.isEmpty { entries.formatting = configuration.formatting }
+        let entryCount = includeEntries
+            ? entries.count
+            : accessibleEntryCount(
+                content: content,
+                configuration: configuration,
+                hiddenSeries: hiddenSeries
+            )
 
         let summary: String
         if entryCount == 0 {
@@ -420,7 +419,7 @@ struct LivelineChartAccessibilityModel: Equatable {
             case .flat:
                 format = LivelineStrings.accessibilityCurrentValueFormat
             }
-            summary = String(format: format, formatValue(semantics.currentValue))
+            summary = String(format: format, configuration.formatValue(semantics.currentValue))
         }
 
         return LivelineChartAccessibilityModel(

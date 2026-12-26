@@ -7,7 +7,7 @@ extension LivelineChart {
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
-        accessibilityModel: LivelineChartAccessibilityModel
+        accessibilityModel: LivelineAccessibilityPresentation
     ) -> some View {
         if motion.requiresTimeline {
             TimelineView(.animation(minimumInterval: motion.minimumInterval)) { timeline in
@@ -38,9 +38,10 @@ extension LivelineChart {
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
-        accessibilityModel: LivelineChartAccessibilityModel
+        accessibilityModel presentation: LivelineAccessibilityPresentation
     ) -> some View {
-        scrubbableChartCanvas(
+        let accessibilityModel = presentation.model
+        return scrubbableChartCanvas(
             wallTimestamp: wallTimestamp,
             configuration: configuration,
             semantics: semantics,
@@ -61,7 +62,7 @@ extension LivelineChart {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityModel.label))
-        .accessibilityValue(Text(accessibilityValue(accessibilityModel)))
+        .accessibilityValue(Text(presentation.spokenValue))
         .accessibilityHint(Text(accessibilityModel.hint))
         .accessibilityAdjustableAction { direction in
             if accessibilityModel.entries.isEmpty,

@@ -543,6 +543,12 @@ phrasing, and Audio Graph axes. Caller-provided titles, series labels, dates,
 and values remain the host app's responsibility; use `formatValue` and
 `formatTime` when those need domain-specific localization.
 
+VoiceOver and Switch Control format each entry on its first visit and reuse
+that text until the chart rebuilds its accessibility model. Summaries, axes
+and other chart elements can call the same formatters independently. Keep
+formatters free of side effects and capture units or locale by value when
+every entry should use the same settings.
+
 Time-axis ticks align to UTC by default. To align them with local clock
 boundaries, set `configuration.formatting.timeAxisTimeZone = .current` and
 use the same time zone in your formatter. This changes tick placement only.
