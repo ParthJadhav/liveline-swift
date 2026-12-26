@@ -42,8 +42,8 @@ LivelineChart(data: [LivelinePoint(time: 1, value: 42)])
 Both forms derive the current value from the newest valid timestamp. Times are
 Unix seconds. Nonfinite samples are discarded and the last valid observation
 at each timestamp wins. Pass `data:value:` to display a separate quote.
-For live ingestion, `LivelineDataStream.replace(_:)` and batch append publish
-at most one bounded update after ordering, duplicate resolution and retention.
+For live ingestion, `LivelineDataStream.replace(_:)` and nonempty batch appends
+publish one bounded update after ordering, duplicate resolution and retention.
 
 ### Public initializer index
 
@@ -683,19 +683,24 @@ var body: some View {
 ```
 
 `append(_:)`, `append(contentsOf:)`, `replace(_:)`, and `removeAll()` keep the
-buffer sorted. Appends publish at most once, after trimming to the capacity and
-retention limits. A duplicate that changes nothing produces no update. Every
-published array has finite, strictly increasing times, so preparation can reuse
-the buffer without sorting it each frame.
+buffer sorted. Each finite sample and each nonempty batch publishes one snapshot
+after trimming to capacity and retention, even for a repeat or stale sample.
+`consume(_:)` processes each sample before requesting the next one. Use it for
+live feeds and when subscribers rely on per-sample updates.
 
-With Swift 6 or later, when the source is known to conform to `Sendable` at
-the call site, `consume(_:)` groups samples that arrive while the main actor
-is busy into one update. Subscribers may skip intermediate buffer states.
-Other sources still publish one sample at a time.
-The stream waits for the main actor after reading 4,096 pending samples and
-flushes them on completion, error or cancellation. When switching feeds, cancel
-the old task and await its completion before clearing the buffer. To process
-every tick individually, iterate the source and call `append(_:)` yourself.
+For catch-up after a reconnect, Swift 6 compilers also support an explicit
+opt-in for `Sendable` sources such as `AsyncStream<LivelinePoint>`:
+
+```swift
+.task { try? await stream.consumeBatched(ticks) }
+```
+
+The first sample schedules a main-actor update immediately. Samples waiting
+when it runs are merged into the current buffer together. Subscribers to
+`$points` can skip intermediate states and receive no update for an unchanged
+batch. The reader waits for publication at 4,096 pending samples. Completion,
+errors and cancellation also wait for queued samples. When switching feeds,
+cancel and await the old consumer before clearing or replacing the buffer.
 
 ## Image export
 

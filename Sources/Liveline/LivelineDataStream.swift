@@ -70,26 +70,26 @@ public final class LivelineDataStream: ObservableObject {
 
     /// Appends one sample, keeping the buffer sorted by time.
     ///
-    /// A sample newer than the current last one takes the append fast path. A
-    /// sample that repeats an existing time replaces that entry, which is how
-    /// the renderer's own normalizer resolves duplicate timestamps. Samples
-    /// with a non-finite time or value are ignored. Nothing is published when
-    /// the buffer would not change.
+    /// Each finite sample publishes one trimmed snapshot, even if it repeats
+    /// an existing value or falls outside the buffer. The last value at each
+    /// timestamp wins. Non-finite times and values are ignored.
     public func append(_ point: LivelinePoint) {
-        guard let point = LivelineInputNormalizer.points([point]).first else { return }
-        if retention == nil, points.count < capacity, points.last.map({ $0.time < point.time }) ?? true {
+        guard let time = LivelineScalar.time(point.time), point.value.isFinite else { return }
+        let point = LivelinePoint(time: time, value: LivelineScalar.value(point.value))
+        if retention == nil, points.count < capacity, points.last.map({ $0.time < time }) ?? true {
             points.append(point)
         } else {
-            merge([point])
+            points = mergedPoints([point]) ?? points
         }
     }
 
     /// Appends a batch of samples, keeping the buffer sorted by time.
     ///
-    /// Trimming runs once for the whole batch rather than once per sample, and
-    /// nothing is published when the buffer would not change.
+    /// A nonempty batch publishes one trimmed snapshot, even if unchanged.
     public func append(contentsOf newPoints: some Sequence<LivelinePoint>) {
-        merge(LivelineInputNormalizer.points(Array(newPoints)))
+        let batch = Array(newPoints)
+        guard !batch.isEmpty else { return }
+        points = mergedPoints(LivelineInputNormalizer.points(batch)) ?? points
     }
 
     /// Sorts, resolves duplicate times and trims before publishing a single update.
@@ -115,8 +115,9 @@ public final class LivelineDataStream: ObservableObject {
     /// sequence throws. Cancelling the surrounding task stops consumption and
     /// leaves the samples appended so far in place.
     ///
-    /// When the source is known to be `Sendable` at the call site, Swift 6
-    /// can group waiting samples into a single update during catch-up.
+    /// Each sample is processed on the main actor before requesting the next.
+    /// With a Swift 6 compiler, use `consumeBatched(_:)` to opt into grouping
+    /// updates during catch-up.
     ///
     /// ```swift
     /// .task { try? await stream.consume(priceTicks) }
@@ -144,10 +145,17 @@ public final class LivelineDataStream: ObservableObject {
         }
     }
 
-    /// Consumes a transferable feed off the main actor. Subscribers can skip
-    /// intermediate states when samples arrive faster than they can be drawn.
-    /// Flushes queued samples on completion, error or cancellation.
-    public nonisolated func consume<Source: AsyncSequence & Sendable>(_ sequence: Source) async throws
+    /// Consumes a feed off the main actor and publishes only changed snapshots.
+    ///
+    /// The first sample schedules a main-actor update without a timer. Samples
+    /// that arrive before it runs share that update. Unlike ``consume(_:)``,
+    /// this may skip intermediate states and read ahead by up to 4,096 pending
+    /// samples. Updates merge with the buffer as it stands on the main actor.
+    ///
+    /// Completion, failure and cancellation wait for queued samples to publish.
+    /// When switching feeds, cancel and await the old consumer before clearing
+    /// the buffer. As with ``consume(_:)``, the source must respond to cancellation.
+    public nonisolated func consumeBatched<Source: AsyncSequence & Sendable>(_ sequence: Source) async throws
     where Source.Element == LivelinePoint {
         var iterator = sequence.makeAsyncIterator()
         let inbox = LivelineDataStreamInbox()
@@ -158,7 +166,10 @@ public final class LivelineDataStream: ObservableObject {
                 let count = inbox.add(point)
                 if count == 1 {
                     flush = Task { @MainActor in
-                        self.append(contentsOf: inbox.drain())
+                        let batch = LivelineInputNormalizer.points(inbox.drain())
+                        if let merged = self.mergedPoints(batch) {
+                            self.points = merged
+                        }
                     }
                 } else if count == LivelineDataStreamInbox.limit {
                     await flush?.value
@@ -174,17 +185,17 @@ public final class LivelineDataStream: ObservableObject {
 
     // MARK: - Internals
 
-    /// Merges sorted, unique samples into the buffer, newer ones winning ties,
-    /// and publishes the trimmed result once.
-    private func merge(_ batch: [LivelinePoint]) {
+    /// Merge sorted, unique samples, newer ones winning ties. A nil result
+    /// lets each caller decide whether to republish an unchanged snapshot.
+    private func mergedPoints(_ batch: [LivelinePoint]) -> [LivelinePoint]? {
+        guard let last = batch.last else { return nil }
         let old = points
-        guard let last = batch.last else { return }
         let newest = max(last.time, old.last?.time ?? last.time)
         var oldest = retention.map { newest - $0 } ?? -.infinity
         if old.count >= capacity, let first = old.first { oldest = max(oldest, first.time) }
         // Samples behind the window or a full buffer would be trimmed on arrival.
         let batch = batch.drop { $0.time < oldest }
-        guard let first = batch.first else { return }
+        guard let first = batch.first else { return nil }
 
         // Only the buffer from the first new sample onwards needs merging.
         let split = insertionIndex(for: first.time, in: old)
@@ -205,7 +216,7 @@ public final class LivelineDataStream: ObservableObject {
             }
             tail.append(point)
         }
-        guard changed else { return }
+        guard changed else { return nil }
         tail.append(contentsOf: old[index...])
 
         let excess = split + tail.count - capacity
@@ -214,7 +225,7 @@ public final class LivelineDataStream: ObservableObject {
         merged.reserveCapacity(split + tail.count - start)
         merged.append(contentsOf: old[min(start, split)..<split])
         merged.append(contentsOf: tail[max(start - split, 0)...])
-        points = merged
+        return merged
     }
 
     /// First index whose time is greater than or equal to `time`.

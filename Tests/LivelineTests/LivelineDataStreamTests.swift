@@ -135,6 +135,43 @@ final class LivelineDataStreamTests: XCTestCase {
     }
 
     @MainActor
+    func testConsumeSendableFeedPublishesEveryFiniteSampleAtCapacity() async throws {
+        let stream = LivelineDataStream(capacity: 2)
+        stream.append(contentsOf: [point(1), point(2)])
+        var snapshots: [[Double]] = []
+        let token = stream.$points.dropFirst().sink { snapshots.append($0.map(\.value)) }
+        defer { token.cancel() }
+
+        let feed = AsyncStream<LivelinePoint> { continuation in
+            continuation.yield(point(2))
+            continuation.yield(point(0))
+            continuation.yield(point(.nan))
+            continuation.yield(LivelinePoint(time: 2, value: 20))
+            continuation.yield(point(3))
+            continuation.finish()
+        }
+        try await stream.consume(feed)
+
+        XCTAssertEqual(snapshots, [[1, 2], [1, 2], [1, 20], [20, 3]])
+    }
+
+    @MainActor
+    func testConsumeCancellationFromSubscriberStopsBeforeNextSample() async throws {
+        let stream = LivelineDataStream()
+        let feed = AsyncStream<LivelinePoint> { continuation in
+            for time in 1...100 { continuation.yield(point(TimeInterval(time))) }
+            continuation.finish()
+        }
+        let consumer = Task { try await stream.consume(feed) }
+        let token = stream.$points.dropFirst().sink { _ in consumer.cancel() }
+        defer { token.cancel() }
+
+        try await consumer.value
+
+        XCTAssertEqual(stream.points, [point(1)])
+    }
+
+    @MainActor
     func testAppendAtCapacityPublishesOnceAndNeverExceedsCapacity() {
         let stream = LivelineDataStream(capacity: 3)
         stream.append(contentsOf: [point(1), point(3), point(5)])
@@ -150,7 +187,7 @@ final class LivelineDataStreamTests: XCTestCase {
     }
 
     @MainActor
-    func testAppendPublishesOnlyWhenTheBufferChanges() {
+    func testAppendPreservesNotificationsForUnchangedSnapshots() {
         let stream = LivelineDataStream(capacity: 3)
         stream.append(contentsOf: [point(1), point(2), point(3)])
 
@@ -160,8 +197,9 @@ final class LivelineDataStreamTests: XCTestCase {
             stream.append(point(0))
             stream.append(LivelinePoint(time: 4, value: .nan))
             stream.append(contentsOf: [point(2), point(0.5), point(3)])
+            stream.append(contentsOf: [point(.nan)])
             stream.append(contentsOf: [])
-        }, [])
+        }, Array(repeating: [1, 2, 3], count: 5))
 
         var values: [[Double]] = []
         let token = stream.$points.dropFirst().sink { values.append($0.map(\.value)) }
@@ -172,7 +210,7 @@ final class LivelineDataStreamTests: XCTestCase {
         // A window drops stale samples too, even while there is room for them.
         stream.capacity = 10
         stream.retention = 2
-        XCTAssertEqual(updates(of: stream) { stream.append(point(0.5)) }, [])
+        XCTAssertEqual(updates(of: stream) { stream.append(point(0.5)) }, [[1, 2, 3]])
     }
 
     /// Whatever the order, appending must match sorting everything the stream
@@ -199,7 +237,6 @@ final class LivelineDataStreamTests: XCTestCase {
             defer { token.cancel() }
 
             for _ in 0..<30 {
-                let before = stream.points
                 let batch = (0..<(random(3) == 0 ? random(8) : 1)).map { _ in sample() }
                 published = []
                 if batch.count == 1 { stream.append(batch[0]) } else { stream.append(contentsOf: batch) }
@@ -209,21 +246,57 @@ final class LivelineDataStreamTests: XCTestCase {
                 let expected = seen.keys.sorted().filter { $0 >= oldest }.suffix(capacity)
                     .map { LivelinePoint(time: $0, value: seen[$0] ?? 0) }
                 XCTAssertEqual(stream.points, expected)
-                XCTAssertEqual(published, expected == before ? [] : [expected])
+                let publishes = batch.count == 1
+                    ? batch[0].time.isFinite && batch[0].value.isFinite
+                    : !batch.isEmpty
+                XCTAssertEqual(published, publishes ? [expected] : [])
             }
         }
     }
 
     #if compiler(>=6.0)
     @MainActor
-    func testConsumePublishesABacklogTogether() async throws {
+    func testConsumeBatchedSkipsUnchangedSnapshots() async throws {
+        let stream = LivelineDataStream(capacity: 2)
+        stream.append(contentsOf: [point(1), point(2)])
+        let token = stream.$points.dropFirst().sink { _ in XCTFail("Unchanged buffer published") }
+        defer { token.cancel() }
+
+        let feed = AsyncStream<LivelinePoint> { continuation in
+            for sample in [point(0), point(1), point(2), point(.nan)] { continuation.yield(sample) }
+            continuation.finish()
+        }
+        try await stream.consumeBatched(feed)
+        XCTAssertEqual(stream.points, [point(1), point(2)])
+    }
+
+    @MainActor
+    func testConsumeBatchedPublishesALoneSampleWhileTheFeedIsOpen() async throws {
+        let stream = LivelineDataStream()
+        let (feed, continuation) = AsyncStream<LivelinePoint>.makeStream()
+        let published = XCTestExpectation(description: "Published without waiting for a second sample")
+        let token = stream.$points.dropFirst().sink { _ in published.fulfill() }
+        defer { token.cancel() }
+
+        let consumer = Task { try await stream.consumeBatched(feed) }
+        continuation.yield(point(1))
+        let result = await XCTWaiter.fulfillment(of: [published], timeout: 5)
+        continuation.finish()
+        try await consumer.value
+
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(stream.points, [point(1)])
+    }
+
+    @MainActor
+    func testConsumeBatchedPublishesABacklogTogether() async throws {
         let source = GatedSamples((0..<1_000).map { point(TimeInterval($0)) })
         let stream = LivelineDataStream(capacity: 600)
         var updates: [[LivelinePoint]] = []
         let token = stream.$points.dropFirst().sink { updates.append($0) }
         defer { token.cancel() }
 
-        let consumer = Task { try await stream.consume(source) }
+        let consumer = Task { try await stream.consumeBatched(source) }
         await source.readWhileMainActorIsBusy()
         try await consumer.value
 
@@ -231,7 +304,7 @@ final class LivelineDataStreamTests: XCTestCase {
     }
 
     @MainActor
-    func testConsumeAppliesABacklogOverChangesMadeMeanwhile() async throws {
+    func testConsumeBatchedAppliesABacklogOverChangesMadeMeanwhile() async throws {
         let changes: [(@MainActor (LivelineDataStream) -> Void, [Double])] = [
             ({ $0.removeAll() }, [1, 2, 3]),
             ({ $0.replace([LivelinePoint(time: 2, value: 20), LivelinePoint(time: 9, value: 9)]) }, [1, 2, 3, 9]),
@@ -242,7 +315,7 @@ final class LivelineDataStreamTests: XCTestCase {
             let stream = LivelineDataStream()
             stream.append(point(0))
 
-            let consumer = Task { try await stream.consume(source) }
+            let consumer = Task { try await stream.consumeBatched(source) }
             await source.readWhileMainActorIsBusy()
             change(stream)
             try await consumer.value
@@ -252,11 +325,11 @@ final class LivelineDataStreamTests: XCTestCase {
     }
 
     @MainActor
-    func testConsumeKeepsSamplesReadBeforeAnError() async throws {
+    func testConsumeBatchedKeepsSamplesReadBeforeAnError() async throws {
         let source = GatedSamples((1...3).map { point(TimeInterval($0)) }, ending: .failure)
         let stream = LivelineDataStream()
 
-        let consumer = Task { try await stream.consume(source) }
+        let consumer = Task { try await stream.consumeBatched(source) }
         await source.readWhileMainActorIsBusy()
         do {
             try await consumer.value
@@ -267,26 +340,48 @@ final class LivelineDataStreamTests: XCTestCase {
     }
 
     @MainActor
-    func testCancellingConsumeFlushesSamplesAlreadyRead() async throws {
+    func testCancellingConsumeBatchedFlushesSamplesAlreadyRead() async throws {
         let stream = LivelineDataStream()
         stream.append(point(0))
         let source = GatedSamples((1...3).map { point(TimeInterval($0)) }, ending: .open)
 
-        let consumer = Task { try? await stream.consume(source) }
+        let consumer = Task { try await stream.consumeBatched(source) }
         await source.readWhileMainActorIsBusy()
         XCTAssertEqual(stream.points.map(\.time), [0])
         consumer.cancel()
-        await consumer.value
+        do {
+            try await consumer.value
+            XCTFail("Expected the source's cancellation error")
+        } catch is CancellationError {}
 
         XCTAssertEqual(stream.points.map(\.time), [0, 1, 2, 3])
     }
 
     @MainActor
-    func testConsumeStopsReadingWhenTooManySamplesWait() async throws {
+    func testConsumeBatchedIgnoresSampleReturnedAfterCancellation() async throws {
+        let stream = LivelineDataStream()
+        let source = GatedSamples([point(1)], ending: .lateSample)
+        let consumer = Task { try await stream.consumeBatched(source) }
+        await source.readWhileMainActorIsBusy()
+        consumer.cancel()
+        try await consumer.value
+
+        XCTAssertEqual(stream.points, [point(1)])
+    }
+
+    @MainActor
+    func testConsumeBatchedStopsReadingWhenTooManySamplesWait() async throws {
         let source = GatedSamples((0..<10_000).map { point(TimeInterval($0)) }, busyUntilRequest: 4_096)
         let stream = LivelineDataStream(capacity: 9_000)
+        var lastTime: TimeInterval = -1
+        let token = stream.$points.dropFirst().sink { points in
+            guard let newest = points.last?.time else { return }
+            XCTAssertLessThanOrEqual(newest - lastTime, 4_096)
+            lastTime = newest
+        }
+        defer { token.cancel() }
 
-        let consumer = Task { try await stream.consume(source) }
+        let consumer = Task { try await stream.consumeBatched(source) }
         await source.readWhileMainActorIsBusy()
         // The reader must wait for a flush before asking for sample 4,097.
         XCTAssertEqual(source.requestCount, 4_096)
@@ -316,7 +411,7 @@ final class LivelineDataStreamTests: XCTestCase {
 private final class GatedSamples: AsyncSequence, AsyncIteratorProtocol, @unchecked Sendable {
     typealias Element = LivelinePoint
     struct Failure: Error {}
-    enum Ending { case finished, failure, open }
+    enum Ending { case finished, failure, open, lateSample }
 
     private let samples: [LivelinePoint]
     private let ending: Ending
@@ -345,6 +440,9 @@ private final class GatedSamples: AsyncSequence, AsyncIteratorProtocol, @uncheck
         case .open:
             try await Task.sleep(nanoseconds: 60_000_000_000)
             return nil
+        case .lateSample:
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            return LivelinePoint(time: 99, value: 99)
         }
     }
 
