@@ -497,7 +497,8 @@ enum LivelineChartPreparer {
             return content.prepared(
                 leftEdge: leftEdge,
                 rightEdge: rightEdge,
-                configuration: config
+                configuration: config,
+                state: state
             )
 
         case let .candle(data, value, candles, candleWidth, liveCandle, lineData, lineValue):

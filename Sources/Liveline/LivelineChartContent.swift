@@ -327,7 +327,8 @@ extension LivelineChartContent {
 
     func semantics(
         hiddenSeries: Set<String> = [],
-        activeWindow: TimeInterval? = nil
+        activeWindow: TimeInterval? = nil,
+        state: LivelineRenderState? = nil
     ) -> LivelineChartSemantics {
         switch self {
         case let .line(data, value):
@@ -472,7 +473,7 @@ extension LivelineChartContent {
             )
 
         case let .advanced(content):
-            return content.semantics()
+            return state?.semantics(for: content) ?? content.semantics()
 
         case let .candle(data, value, candles, candleWidth, liveCandle, lineData, lineValue):
             let points = lineData.isEmpty ? data : lineData

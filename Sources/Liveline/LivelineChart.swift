@@ -452,7 +452,8 @@ public struct LivelineChart: View {
         let configuration = effectiveConfiguration
         let semantics = content.semantics(
             hiddenSeries: hiddenSeries,
-            activeWindow: visibleSpan
+            activeWindow: visibleSpan,
+            state: renderState
         )
         let includeAccessibilityEntries = accessibilityVoiceOverEnabled
             || accessibilitySwitchControlEnabled
