@@ -236,7 +236,6 @@ enum LivelineAdvancedInteractionBuilder {
                     center: geometry.center, radius: max(geometry.innerRadius - 1, 0))
                 let bounds = path.boundingRect
                 let anchor = CGPoint(x: bounds.midX, y: bounds.midY)
-                let colorIndex = geometry.arcs.first { $0.label == ribbon.link.source }?.index ?? 0
                 return target(
                     time: Double(ribbon.index), value: ribbon.link.value, anchor: anchor,
                     heading: String(
@@ -247,7 +246,7 @@ enum LivelineAdvancedInteractionBuilder {
                             LivelineStrings.labelValue,
                             configuration.formatValue(ribbon.link.value),
                             LivelineRenderer.advancedColor(
-                                index: colorIndex, colors: style.colors, palette: palette))
+                                index: ribbon.sourceArcIndex, colors: style.colors, palette: palette))
                     ],
                     region: .path(path))
             }

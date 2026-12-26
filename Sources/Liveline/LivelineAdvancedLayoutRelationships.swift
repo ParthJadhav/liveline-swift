@@ -23,6 +23,7 @@ struct LivelineChordLayout {
 
 struct LivelineChordRibbon {
     var index: Int
+    var sourceArcIndex: Int
     var link: LivelineChordLink
     var sourceStart: Double
     var sourceEnd: Double
@@ -142,7 +143,7 @@ extension LivelineAdvancedLayout {
                 let midpoint = start + sweep / 2
                 offsets[link.source, default: 0] += sweep
                 return LivelineChordRibbon(
-                    index: index, link: link,
+                    index: index, sourceArcIndex: source.index, link: link,
                     sourceStart: start, sourceEnd: midpoint,
                     targetStart: midpoint, targetEnd: start + sweep)
             }
@@ -153,7 +154,7 @@ extension LivelineAdvancedLayout {
             let targetSweep = target.sweep * (weight / max(target.value, Double.leastNonzeroMagnitude))
             offsets[link.target, default: 0] += targetSweep
             return LivelineChordRibbon(
-                index: index, link: link,
+                index: index, sourceArcIndex: source.index, link: link,
                 sourceStart: sourceStart, sourceEnd: sourceStart + sourceSweep,
                 targetStart: targetStart, targetEnd: targetStart + targetSweep
             )

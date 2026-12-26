@@ -32,11 +32,10 @@ extension LivelineRenderer {
                     style: StrokeStyle(lineWidth: max(outerRadius - innerRadius, 2), lineCap: .butt))
             }
             for ribbon in geometry.ribbons {
-                let colorIndex = geometry.arcs.first { $0.label == ribbon.link.source }?.index ?? 0
                 context.fill(
                     ribbon.path(center: center, radius: max(innerRadius - 1, 0)),
                     with: .color(
-                        advancedColor(index: colorIndex, colors: style.colors, palette: palette)
+                        advancedColor(index: ribbon.sourceArcIndex, colors: style.colors, palette: palette)
                             .opacity(style.resolvedRibbonOpacity * reveal)))
             }
         }
