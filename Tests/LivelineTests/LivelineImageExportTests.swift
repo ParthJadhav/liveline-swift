@@ -12,6 +12,7 @@ final class LivelineImageExportTests: XCTestCase {
         LivelinePoint(time: 3, value: 5),
     ]
 
+    @MainActor
     private var chart: LivelineChart {
         LivelineChart(
             data: points,
