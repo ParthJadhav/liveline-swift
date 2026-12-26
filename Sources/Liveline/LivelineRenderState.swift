@@ -167,6 +167,25 @@ final class LivelineRenderState: ObservableObject {
         return width
     }
 
+    /// The accessibility model formats a string per datum. Hover state lives in
+    /// `@State`, so every pointer move re-evaluates the body: without this the
+    /// whole dataset would be reformatted on each move while VoiceOver runs.
+    func accessibilityModel(
+        for key: LivelineAccessibilityModelKey,
+        retaining source: LivelineChartContent,
+        make: () -> LivelineChartAccessibilityModel
+    ) -> LivelineChartAccessibilityModel {
+        if key == accessibilityModelKey, let cached = accessibilityModelCache {
+            return cached
+        }
+        let model = make()
+        accessibilityModelBuildCount += 1
+        accessibilityModelKey = key
+        accessibilityModelCache = model
+        accessibilityModelSource = source
+        return model
+    }
+
     /// Hover re-evaluates the body. These families sort all samples or collect
     /// distinct timestamps, independent of style, hidden series and window.
     func semantics(for content: LivelineAdvancedChartContent) -> LivelineChartSemantics {
@@ -194,25 +213,6 @@ final class LivelineRenderState: ObservableObject {
             return series.livelineSharesStorage(with: source) ? cache.result : nil
         default: return nil
         }
-    }
-
-    /// The accessibility model formats a string per datum. Hover state lives in
-    /// `@State`, so every pointer move re-evaluates the body: without this the
-    /// whole dataset would be reformatted on each move while VoiceOver runs.
-    func accessibilityModel(
-        for key: LivelineAccessibilityModelKey,
-        retaining source: LivelineChartContent,
-        make: () -> LivelineChartAccessibilityModel
-    ) -> LivelineChartAccessibilityModel {
-        if key == accessibilityModelKey, let cached = accessibilityModelCache {
-            return cached
-        }
-        let model = make()
-        accessibilityModelBuildCount += 1
-        accessibilityModelKey = key
-        accessibilityModelCache = model
-        accessibilityModelSource = source
-        return model
     }
 
     /// Frames repeat far more often than data changes. Reuse the derived
