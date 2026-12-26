@@ -110,6 +110,18 @@ enum LivelineChartPreparer {
             return prepareWindow(leftEdge, rightEdge)
         }
 
+        func exactLine(replacing times: ClosedRange<TimeInterval>) -> LivelinePreparedChart {
+            cache.exactLine(in: leftEdge...rightEdge, replacing: times, for: key, retaining: content) {
+                prepareWindow(leftEdge, rightEdge)
+            }
+        }
+
+        let sampleStart = leftEdge - LivelineRenderer.sampleLookbehind
+        if let times = cache.replacedLineBucket(for: key),
+           times.lowerBound < sampleStart || times.upperBound > rightEdge {
+            return exactLine(replacing: times)
+        }
+
         let bucket: LivelinePreparedChart
         if let cached = cache.preparedChart(for: key) {
             bucket = cached
@@ -121,15 +133,16 @@ enum LivelineChartPreparer {
         }
         if key.ignoresWindow || (key.leftEdge == leftEdge && key.rightEdge == rightEdge)
             || bucket.rangePointsFit(leftEdge: leftEdge, rightEdge: rightEdge) {
-            cache.discardExactLine()
             return bucket
         }
 
-        // Keep the bucket available for nearby windows that fit it.
-        guard case .line = content else { return prepareWindow(leftEdge, rightEdge) }
-        return cache.exactLine(in: leftEdge...rightEdge) {
-            prepareWindow(leftEdge, rightEdge)
+        // Sliding a window of this width cannot include samples that spill
+        // past both edges. Preserve a bucket that only spills past one edge.
+        if case .line = content, bucket.rangePointsLatestTime > rightEdge,
+           bucket.rangePointsEarliestTime < sampleStart {
+            return exactLine(replacing: bucket.rangePointsEarliestTime...bucket.rangePointsLatestTime)
         }
+        return prepareWindow(leftEdge, rightEdge)
     }
 
     private static func build(

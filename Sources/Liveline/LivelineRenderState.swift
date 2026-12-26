@@ -82,7 +82,8 @@ final class LivelineRenderState: ObservableObject {
     /// write and receive a new storage identity instead of silently reusing a
     /// stale prepared chart after an in-place interior edit.
     private var preparedChartSource: LivelineChartContent?
-    private var exactLineFallback: (window: ClosedRange<TimeInterval>, chart: LivelinePreparedChart?)?
+    private var lastLineFallback: ClosedRange<TimeInterval>?
+    private var replacedBucketTimes: ClosedRange<TimeInterval>?
     private var waterfallKey: LivelineWaterfallKey?
     private var waterfallCache: [LivelineWaterfallSegment] = []
     private var waterfallSource: [LivelinePoint]?
@@ -188,35 +189,38 @@ final class LivelineRenderState: ObservableObject {
 
     /// Frames repeat far more often than data changes. Reuse the derived
     /// arrays whenever the identity behind them is untouched.
-    /// For exact line windows, remember only the edges until they repeat
-    /// within the same bucket, which already retains the source.
+    func preparedChart(for key: LivelinePreparedChartKey) -> LivelinePreparedChart? {
+        replacedBucketTimes == nil && preparedChartKey == key ? preparedChartCache : nil
+    }
+
+    /// A bucket that spills past both edges cannot serve another window
+    /// of the same width. Its sample times suffice to reject it on a pan.
+    func replacedLineBucket(for key: LivelinePreparedChartKey) -> ClosedRange<TimeInterval>? {
+        guard let replacedBucketTimes, preparedChartKey == key else { return nil }
+        return replacedBucketTimes
+    }
+
     func exactLine(
         in window: ClosedRange<TimeInterval>,
+        replacing bucketTimes: ClosedRange<TimeInterval>,
+        for key: LivelinePreparedChartKey,
+        retaining source: LivelineChartContent,
         build: () -> LivelinePreparedChart
     ) -> LivelinePreparedChart {
-        guard exactLineFallback?.window == window else {
-            exactLineFallback = (window, nil)
+        guard lastLineFallback == window else {
+            // Drop the unusable bucket or previous exact line. Remember only
+            // the time bounds until the same exact window repeats.
+            preparedChartCache = nil
+            replacedBucketTimes = bucketTimes
+            lastLineFallback = window
             return build()
         }
-        if let chart = exactLineFallback?.chart { return chart }
-
+        if let preparedChartCache { return preparedChartCache }
         let chart = build()
-        // On nonempty lines rangePoints shares primaryVisible's storage.
-        // Cap the two retained buffers together at 20 MiB per render state.
-        let capacityLimit = 20 * 1_024 * 1_024 / MemoryLayout<LivelinePoint>.stride
-        if !chart.primaryVisible.isEmpty, chart.primaryVisible.capacity + chart.hoverPoints.capacity <= capacityLimit {
-            exactLineFallback = (window, chart)
-        }
+        storePreparedChart(chart, for: key, retaining: source)
+        replacedBucketTimes = bucketTimes
+        lastLineFallback = window
         return chart
-    }
-
-    func discardExactLine() {
-        if exactLineFallback != nil { exactLineFallback = nil }
-    }
-
-    /// The outward-rounded chart remains available even after an exact fallback.
-    func preparedChart(for key: LivelinePreparedChartKey) -> LivelinePreparedChart? {
-        preparedChartKey == key ? preparedChartCache : nil
     }
 
     func storePreparedChart(
@@ -227,7 +231,8 @@ final class LivelineRenderState: ObservableObject {
         preparedChartKey = key
         preparedChartCache = chart
         preparedChartSource = source
-        discardExactLine()
+        lastLineFallback = nil
+        replacedBucketTimes = nil
     }
 
     /// Waterfall segments are a running total over the *entire* dataset, so
@@ -514,7 +519,8 @@ final class LivelineRenderState: ObservableObject {
         ditherGeometryCache = nil
         preparedChartKey = nil
         preparedChartCache = nil
-        discardExactLine()
+        lastLineFallback = nil
+        replacedBucketTimes = nil
         preparedChartSource = nil
         waterfallKey = nil
         waterfallCache.removeAll(keepingCapacity: true)
