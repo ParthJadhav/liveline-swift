@@ -146,14 +146,22 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
             formatTime: { "T\(Int($0))" }
         )
         let points = (0..<3).map { LivelinePoint(time: Double($0), value: Double($0)) }
-        let model = Self.model(.line(data: points, value: 2), configuration)
+        let content = LivelineChartContent.line(data: points, value: 2)
+        let state = LivelineRenderState()
+        let model = Self.cachedModel(content, configuration, state: state)
 
         XCTAssertEqual(model.value(at: 1), "T1, 1 km, 2 of 3")
+        XCTAssertTrue(model.summary.contains("2 km"))
         unit = "mi"
         XCTAssertEqual(model.value(at: 1), "T1, 1 km, 2 of 3")
         XCTAssertEqual(model.value(at: 2), "T2, 2 mi, 3 of 3")
         XCTAssertEqual(model.value(at: 1), "T1, 1 km, 2 of 3")
-        let refreshed = Self.model(.line(data: points, value: 2), configuration)
+
+        // The next view update probes the same closures again. A change of
+        // units invalidates the summary and the previously visited entries.
+        let refreshed = Self.cachedModel(content, configuration, state: state)
+        XCTAssertEqual(state.accessibilityModelBuildCount, 2)
+        XCTAssertTrue(refreshed.summary.contains("2 mi"))
         XCTAssertEqual(refreshed.value(at: 1), "T1, 1 mi, 2 of 3")
     }
 
@@ -175,15 +183,7 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
                     formatValue: { $0 == 10 || $0 == 20 ? owner.name : String($0) },
                     formatTime: { $0 == 1 || $0 == 2 ? owner.name : String($0) }
                 )
-                let key = LivelineAccessibilityModelKey.make(
-                    content: content, semantics: content.semantics(), configuration: configuration,
-                    hiddenSeries: [], includeEntries: true)
-                let model = state.accessibilityModel(
-                    for: key, retaining: content, formatting: configuration.formatting
-                ) {
-                    Self.model(content, configuration)
-                }
-                return model.entries[index]
+                return Self.cachedModel(content, configuration, state: state).entries[index]
             }
 
             let first = read(0, owner: Owner("first"))
@@ -232,6 +232,46 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
         XCTAssertEqual(calls, ["t6", "v60", "t5", "v50", "t2", "v20", "t1", "v10"])
     }
 
+    func testFirstReadingsSurviveCacheGrowthAndAppendingToCopies() {
+        var calls = 0
+        var entries = LivelineAccessibilityEntries()
+        entries.formatting.value = { _ in
+            calls += 1
+            return "read \(calls)"
+        }
+        func append(_ values: [Int], to entries: inout LivelineAccessibilityEntries) {
+            entries.append(values) { _, value, format in
+                LivelineAccessibilityEntry(id: String(value), label: "", value: format.value(Double(value)))
+            }
+        }
+        append(Array(0..<255), to: &entries)
+        let first = entries[254]
+        var sparseCopy = entries
+        append([255], to: &sparseCopy)
+        XCTAssertEqual(sparseCopy[254], first)
+
+        // Fill just over half a page out of order. Empty slots must stay
+        // unformatted and previously visited slots keep their text.
+        let order = Array(stride(from: 254, through: 0, by: -2)) + [1, 5]
+        let readings = order.map { entries[$0] }
+        XCTAssertEqual(calls, order.count)
+        XCTAssertEqual(order.map { entries[$0] }, readings)
+        var denseCopy = entries
+        append([700, 800, 900], to: &denseCopy)
+        XCTAssertEqual(order.map { denseCopy[$0] }, readings)
+        XCTAssertEqual(calls, order.count)
+
+        // The two copies grow into the same last slot with different data.
+        let nextPage = denseCopy[257]
+        XCTAssertEqual(nextPage.id, "900")
+        XCTAssertEqual(denseCopy[255].id, "700")
+        XCTAssertEqual(sparseCopy[255].id, "255")
+        XCTAssertEqual(denseCopy[3].id, "3")
+        XCTAssertEqual(denseCopy[257], nextPage)
+        XCTAssertEqual(denseCopy[254], first)
+        XCTAssertEqual(calls, order.count + 4)
+    }
+
     func testSectionsJoinInOrderAndCopiesStayIndependent() {
         func entry(_ text: String) -> LivelineAccessibilityEntry {
             LivelineAccessibilityEntry(id: text, label: text, value: text)
@@ -259,6 +299,19 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
     }
 
     // MARK: - Fixtures
+
+    private static func cachedModel(
+        _ content: LivelineChartContent,
+        _ configuration: LivelineChartConfiguration,
+        state: LivelineRenderState
+    ) -> LivelineChartAccessibilityModel {
+        let key = LivelineAccessibilityModelKey.make(
+            content: content, semantics: content.semantics(), configuration: configuration,
+            hiddenSeries: [], includeEntries: true)
+        return state.accessibilityModel(for: key, retaining: content, formatting: configuration.formatting) {
+            Self.model(content, configuration)
+        }
+    }
 
     private static func model(
         _ content: LivelineChartContent,

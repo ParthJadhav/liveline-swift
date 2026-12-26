@@ -10,10 +10,59 @@ struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
         var entry: (Int, LivelineChartFormatting) -> LivelineAccessibilityEntry
     }
 
-    /// Keep the first reading across frames and return visits, even when a
-    /// formatter reads mutable state. Space scales with visited entries.
+    /// Keep first readings even when formatters read mutable state. Compact
+    /// small groups independently so a swipe never has to copy the whole chart.
     private final class Memo {
-        var visited: [Int: LivelineAccessibilityEntry] = [:]
+        private static let pageSize = 256
+        // A live update usually needs just the selected entry. Keep it inline
+        // so this path allocates neither a page nor a dictionary buffer.
+        private var first: (index: Int, entry: LivelineAccessibilityEntry)?
+        private var pages: [Int: Page] = [:]
+
+        private struct Page {
+            var sparse: [Int: LivelineAccessibilityEntry] = [:]
+            var dense: [LivelineAccessibilityEntry?] = []
+
+            func entry(at offset: Int) -> LivelineAccessibilityEntry? {
+                dense.isEmpty ? sparse[offset] : dense[offset]
+            }
+
+            mutating func record(_ entry: LivelineAccessibilityEntry, at offset: Int) {
+                if dense.isEmpty {
+                    // At half occupancy an indexed array saves the keys and
+                    // spare capacity of a growing dictionary.
+                    if sparse.count < Memo.pageSize / 2 {
+                        sparse[offset] = entry
+                        return
+                    }
+                    dense = Array(repeating: nil, count: Memo.pageSize)
+                    for (key, value) in sparse { dense[key] = value }
+                    sparse = [:]
+                }
+                dense[offset] = entry
+            }
+        }
+
+        func copy() -> Memo {
+            let copy = Memo()
+            copy.first = first
+            copy.pages = pages
+            return copy
+        }
+
+        func entry(at index: Int) -> LivelineAccessibilityEntry? {
+            guard let first else { return nil }
+            if index == first.index { return first.entry }
+            return pages[index / Self.pageSize]?.entry(at: index % Self.pageSize)
+        }
+
+        func record(_ entry: LivelineAccessibilityEntry, at index: Int) {
+            guard first != nil else {
+                first = (index, entry)
+                return
+            }
+            pages[index / Self.pageSize, default: Page()].record(entry, at: index % Self.pageSize)
+        }
     }
 
     // Sections receive these at read time so the render cache can keep the
@@ -31,8 +80,8 @@ struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
         entry: @escaping (Int, Datum, LivelineChartFormatting) -> LivelineAccessibilityEntry
     ) {
         guard !data.isEmpty else { return }
-        // Copies share a memo until one of them grows.
-        if !isKnownUniquelyReferenced(&memo) { memo = Memo() }
+        // Preserve first readings, but keep newly appended sections independent.
+        if !isKnownUniquelyReferenced(&memo) { memo = memo.copy() }
         sections.append(Section(start: count) { entry($0, data[$0], $1) })
         count += data.count
     }
@@ -42,7 +91,7 @@ struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
 
     subscript(position: Int) -> LivelineAccessibilityEntry {
         precondition(indices.contains(position), "Accessibility entry index out of range")
-        if let entry = memo.visited[position] { return entry }
+        if let entry = memo.entry(at: position) { return entry }
         var low = 0
         var high = sections.count - 1
         while low < high {
@@ -55,7 +104,7 @@ struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
         }
         let section = sections[low]
         let entry = section.entry(position - section.start, formatting)
-        memo.visited[position] = entry
+        memo.record(entry, at: position)
         return entry
     }
 
