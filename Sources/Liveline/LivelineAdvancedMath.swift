@@ -377,7 +377,22 @@ enum LivelineAdvancedMath {
         return Int(quotient)
     }
 
+    private static func isNormalizedMarketDepth(_ levels: [LivelineOrderBookLevel]) -> Bool {
+        var previousPrice = -Double.infinity
+        for level in levels {
+            // Adding each size to the initial +0 converts -0 to +0.
+            guard level.price.isFinite, level.price > previousPrice,
+                level.bidSize.isFinite, level.bidSize.sign == .plus,
+                level.askSize.isFinite, level.askSize.sign == .plus
+            else { return false }
+            previousPrice = level.price
+        }
+        return true
+    }
+
     static func marketDepthLevels(_ levels: [LivelineOrderBookLevel]) -> [LivelineOrderBookLevel] {
+        if isNormalizedMarketDepth(levels) { return levels }
+
         var maximumBidSize = -Double.infinity
         var maximumAskSize = -Double.infinity
         for level in levels {

@@ -27,12 +27,19 @@ enum LivelineSelectionReconciler {
     }
 
     static func hiddenSeries(current: Set<String>, availableIDs: [String]) -> Set<String> {
+        reconciledSeries(current: current, availableIDs: availableIDs).hidden
+    }
+
+    private static func reconciledSeries(
+        current: Set<String>,
+        availableIDs: [String]
+    ) -> (available: Set<String>, hidden: Set<String>) {
         let available = Set(availableIDs)
         var hidden = current.intersection(available)
         if !availableIDs.isEmpty, hidden.count == available.count {
             hidden.remove(availableIDs[0])
         }
-        return hidden
+        return (available, hidden)
     }
 
     static func toggledSeries(
@@ -54,17 +61,13 @@ enum LivelineSelectionReconciler {
         return (hidden, false)
     }
 
-    static func canToggleSeries(
-        _ id: String,
+    static func toggleableSeriesIDs(
         hidden current: Set<String>,
         availableIDs: [String]
-    ) -> Bool {
-        guard availableIDs.contains(id) else { return false }
-        let hidden = hiddenSeries(current: current, availableIDs: availableIDs)
-        if hidden.contains(id) { return true }
-        return Set(availableIDs).reduce(into: 0) { count, availableID in
-            if !hidden.contains(availableID) { count += 1 }
-        } > 1
+    ) -> Set<String> {
+        let (available, hidden) = reconciledSeries(current: current, availableIDs: availableIDs)
+        // With one distinct series visible, only hidden series can be toggled.
+        return available.count - hidden.count > 1 ? available : hidden
     }
 }
 
@@ -212,6 +215,12 @@ struct LivelineMotionPolicy: Equatable {
     var requiresTimeline: Bool
     var settlesImmediately: Bool
     var minimumInterval: TimeInterval = 1.0 / 60.0
+    /// A candidate still needs three quiet seconds of rendered frames.
+    var canRest = false
+
+    /// Allow short transitions (including axis and series fades) to finish
+    /// after the last input or moving frame. Count rendered animation time.
+    static let settleTime: TimeInterval = 3
 
     static func resolve(
         configuration: LivelineChartConfiguration,
@@ -220,14 +229,13 @@ struct LivelineMotionPolicy: Equatable {
         snapshotElapsedTime: TimeInterval? = nil,
         rendersSettledFrame: Bool = false
     ) -> LivelineMotionPolicy {
-        let wantsContinuousFrames = capabilities.isRealtime
-            || configuration.fadeEffects
-            || configuration.style.requiresContinuousFrames
+        let repeatsForever = configuration.style.requiresContinuousFrames
             || configuration.loading
             || configuration.degen != nil
             || configuration.orderbook != nil
             || configuration.activePoint?.pulse == true
             || snapshotElapsedTime != nil
+        let wantsContinuousFrames = capabilities.isRealtime || configuration.fadeEffects || repeatsForever
         let requiresTimeline = !configuration.paused && !reduceMotion && wantsContinuousFrames
         return LivelineMotionPolicy(
             isPaused: configuration.paused,
@@ -235,7 +243,9 @@ struct LivelineMotionPolicy: Equatable {
             // A still export draws one frame and stops, so every ramp has to be
             // shown at its destination rather than at its first millisecond.
             settlesImmediately: reduceMotion || rendersSettledFrame || (!requiresTimeline && !configuration.paused),
-            minimumInterval: configuration.style.preferredFrameInterval ?? 1.0 / 60.0
+            minimumInterval: configuration.style.preferredFrameInterval ?? 1.0 / 60.0,
+            canRest: configuration.motion.pausesWhenSettled && requiresTimeline
+                && !repeatsForever && !rendersSettledFrame
         )
     }
 }
@@ -247,6 +257,9 @@ struct LivelineInteractionSnapshot {
     var isEnabled: Bool
     var targets: [LivelineInteractionTarget] = []
     var targetScope: TargetScope = .all
+    // The formatted tooltip is location-specific. The frame's unformatted
+    // marks can answer any number of pointer callbacks, including misses.
+    var hoverMarks: [LivelineAdvancedInteractionBuilder.DirectMark] = []
     /// Layer bounds of a centered stack, whose total is not a height on the
     /// chart. Empty for every other chart.
     var centeredStackBounds: [LivelinePoint] = []
@@ -260,6 +273,10 @@ struct LivelineInteractionSnapshot {
     }
 
     func needsTargets(at location: CGPoint) -> Bool {
+        hoverMarks.isEmpty && needsTooltipTargets(at: location)
+    }
+
+    fileprivate func needsTooltipTargets(at location: CGPoint) -> Bool {
         guard isEnabled, behavior == .none else { return false }
         guard !targets.isEmpty else { return true }
         switch targetScope {
@@ -312,6 +329,9 @@ enum LivelineHoverResolver {
         // Advanced charts carry their own folded or pane-specific anchors.
         // Cartesian callbacks must still interpolate at the current pointer.
         if snapshot.behavior == .none {
+            if !snapshot.hoverMarks.isEmpty, snapshot.needsTooltipTargets(at: location) {
+                return LivelineAdvancedInteractionBuilder.DirectMark.hover(at: location, in: snapshot.hoverMarks)
+            }
             return resolveSelection(location: location, snapshot: snapshot)?.hover
         }
         if let direct = directHit(location, in: snapshot) { return direct.hover }
@@ -324,7 +344,7 @@ enum LivelineHoverResolver {
     ) -> LivelineTooltipSelection? {
         guard let location,
               let snapshot,
-              snapshot.isEnabled, !snapshot.needsTargets(at: location)
+              snapshot.isEnabled, !snapshot.needsTooltipTargets(at: location)
         else {
             return nil
         }
@@ -403,7 +423,7 @@ enum LivelineHoverResolver {
         }
     }
 
-    private static func contains(_ location: CGPoint, region: LivelineInteractionRegion) -> Bool {
+    static func contains(_ location: CGPoint, region: LivelineInteractionRegion) -> Bool {
         switch region {
         case .x:
             return false
@@ -438,7 +458,7 @@ enum LivelineHoverResolver {
         }
     }
 
-    private static func distanceSquared(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
+    static func distanceSquared(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
         let dx = lhs.x - rhs.x
         let dy = lhs.y - rhs.y
         return dx * dx + dy * dy

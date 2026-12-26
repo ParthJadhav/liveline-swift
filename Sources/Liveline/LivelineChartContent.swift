@@ -327,7 +327,8 @@ extension LivelineChartContent {
 
     func semantics(
         hiddenSeries: Set<String> = [],
-        activeWindow: TimeInterval? = nil
+        activeWindow: TimeInterval? = nil,
+        state: LivelineRenderState? = nil
     ) -> LivelineChartSemantics {
         switch self {
         case let .line(data, value):
@@ -349,14 +350,7 @@ extension LivelineChartContent {
             )
 
         case let .range(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.midpoint) }
-            return semantics(
-                kind: .range,
-                capabilities: .interpolatedCartesian,
-                currentValue: data.last?.midpoint ?? 0,
-                momentumPoints: points,
-                latestTime: data.last?.time
-            )
+            return projectedSemantics(kind: .range, capabilities: .interpolatedCartesian, data: data) { $0.midpoint }
 
         case let .scatter(data, value, _):
             return semantics(kind: .scatter, capabilities: .discreteCartesian, currentValue: value, momentumPoints: data, latestTime: data.last?.time)
@@ -368,12 +362,10 @@ extension LivelineChartContent {
             return semantics(kind: .lollipops, capabilities: .discreteCartesian, currentValue: data.last?.value ?? 0, momentumPoints: data, latestTime: data.last?.time)
 
         case let .bubbles(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.value) }
-            return semantics(kind: .bubbles, capabilities: .discreteCartesian, currentValue: data.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .bubbles, capabilities: .discreteCartesian, data: data) { $0.value }
 
         case let .boxPlots(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.median) }
-            return semantics(kind: .boxPlots, capabilities: .discreteCartesian, currentValue: data.last?.median ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .boxPlots, capabilities: .discreteCartesian, data: data) { $0.median }
 
         case let .waterfall(data, style):
             let points = LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
@@ -381,28 +373,26 @@ extension LivelineChartContent {
             return semantics(kind: .waterfall, capabilities: .discreteCartesian, currentValue: points.last?.value ?? style.resolvedInitialValue, momentumPoints: points, latestTime: data.last?.time)
 
         case let .errorBars(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.value) }
-            return semantics(kind: .errorBars, capabilities: .discreteCartesian, currentValue: data.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .errorBars, capabilities: .discreteCartesian, data: data) { $0.value }
 
         case let .dumbbells(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.end) }
-            return semantics(kind: .dumbbells, capabilities: .discreteCartesian, currentValue: data.last?.end ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .dumbbells, capabilities: .discreteCartesian, data: data) { $0.end }
 
         case let .stackedBars(data, style):
-            let points = data.map { LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)) }
-            return semantics(kind: .stackedBars, capabilities: .discreteCartesian, currentValue: points.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .stackedBars, capabilities: .discreteCartesian, data: data) {
+                LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)
+            }
 
         case let .stackedAreas(data, style):
-            let points = data.map { LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)) }
             // A centered stack is read by shape, not magnitude: the value axis
             // and its grid would label offsets no reader can interpret.
-            return semantics(
+            return projectedSemantics(
                 kind: .stackedAreas,
                 capabilities: style.baseline == .centered ? .stream : .discreteCartesian,
-                currentValue: points.last?.value ?? 0,
-                momentumPoints: points,
-                latestTime: data.last?.time
-            )
+                data: data
+            ) {
+                LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)
+            }
 
         case let .timeline(data, _):
             let points = data.enumerated().map { LivelinePoint(time: Double($0.offset), value: $0.element.end - $0.element.start) }
@@ -417,8 +407,7 @@ extension LivelineChartContent {
             )
 
         case let .heatmap(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.value) }
-            return semantics(kind: .heatmap, capabilities: .timeline, currentValue: data.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .heatmap, capabilities: .timeline, data: data) { $0.value }
 
         case let .radar(data, _):
             let average = data.isEmpty ? 0 : data.map(\.value).reduce(0, +) / Double(data.count)
@@ -484,7 +473,7 @@ extension LivelineChartContent {
             )
 
         case let .advanced(content):
-            return content.semantics()
+            return state?.semantics(for: content) ?? content.semantics()
 
         case let .candle(data, value, candles, candleWidth, liveCandle, lineData, lineValue):
             let points = lineData.isEmpty ? data : lineData
@@ -512,10 +501,10 @@ extension LivelineChartContent {
                activeWindow > 0,
                let latestTime {
                 let rightEdge = latestTime + activeWindow * LivelineRenderer.windowBufferNoBadge
-                windowedPrimary = LivelineSeriesSelector.visibleSlices(
+                windowedPrimary = LivelineSeriesSelector.firstVisibleSlice(
                     series: renderable,
                     visibleRange: LivelineRenderer.sampleRange(leftEdge: rightEdge - activeWindow, rightEdge: rightEdge)
-                ).first
+                )
             } else {
                 windowedPrimary = nil
             }
@@ -528,15 +517,35 @@ extension LivelineChartContent {
                 kind: .series,
                 capabilities: .series,
                 currentValue: primary?.value ?? 0,
-                momentumPoints: windowedPrimary?.points ?? primary?.data ?? [],
+                momentumPoints: windowedPrimary?.momentumPoints ?? primary?.data ?? [],
                 latestTime: latestTime,
                 seriesIDs: series.map(\.id),
-                // The momentum points are a window's worth of one series; the
-                // pan domain has to span every series in full.
+                // Pan and zoom use full histories, even for windowed momentum.
                 earliestTime: timeSeries.compactMap { $0.data.first?.time }.min(),
                 sampleCount: primary?.data.count ?? 0
             )
         }
+    }
+
+    private func projectedSemantics<Datum: LivelineTimedDatum>(
+        kind: LivelineChartKind,
+        capabilities: LivelineChartCapabilities,
+        data: [Datum],
+        value: (Datum) -> Double
+    ) -> LivelineChartSemantics {
+        // Momentum only reads the tail. Keep the full history for pan and zoom.
+        let points = data.suffix(LivelineMath.momentumLookback).map {
+            LivelinePoint(time: $0.time, value: value($0))
+        }
+        return semantics(
+            kind: kind,
+            capabilities: capabilities,
+            currentValue: points.last?.value ?? 0,
+            momentumPoints: points,
+            latestTime: data.last?.time,
+            earliestTime: data.first?.time,
+            sampleCount: data.count
+        )
     }
 
     private func semantics(
@@ -575,7 +584,12 @@ extension LivelineSeries {
 
 struct LivelineVisibleSeries {
     var series: LivelineSeries
-    var points: [LivelinePoint]
+    var points: ArraySlice<LivelinePoint>
+
+    var momentumPoints: [LivelinePoint] {
+        if points.count == series.data.count { return series.data }
+        return Array(points.suffix(LivelineMath.momentumLookback))
+    }
 }
 
 struct LivelineDrawnSeries {
@@ -585,21 +599,21 @@ struct LivelineDrawnSeries {
     /// The samples its value is read between, which can lie outside it.
     var line: [LivelinePoint]
 
-    /// Whether `visibleSlices` has it too. Only those series can be the primary
-    /// one or get a tooltip row; the others are just drawn.
+    /// Only series with a visible slice can be primary or get a tooltip row.
     var hasVisibleSlice: Bool { points.count >= 2 }
 }
 
 enum LivelineSeriesSelector {
-    static func visibleSlices(
+    static func firstVisibleSlice(
         series: [LivelineSeries],
         visibleRange: ClosedRange<TimeInterval>
-    ) -> [LivelineVisibleSeries] {
-        series.compactMap { entry in
-            let points = entry.data.livelineVisible(in: visibleRange)
-            guard points.count >= 2 else { return nil }
+    ) -> LivelineVisibleSeries? {
+        for entry in series {
+            let points = entry.data.livelineVisibleSlice(in: visibleRange)
+            guard points.count >= 2 else { continue }
             return LivelineVisibleSeries(series: entry, points: points)
         }
+        return nil
     }
 
     /// Every series with a line in the window: the visible slices, plus the
@@ -740,6 +754,18 @@ enum LivelineInputNormalizer {
 
     static func boxPlots(_ source: [LivelineBoxPlotPoint]) -> [LivelineBoxPlotPoint] {
         timed(source) { point in
+            // The initializer already sorted these five values. Check the
+            // bounds and ordering before allocating and sorting them again.
+            // Public fields can still have been edited since initialization.
+            if abs(point.time) <= LivelineScalar.maximumTimeMagnitude,
+               point.minimum >= -LivelineScalar.maximumValueMagnitude,
+               point.minimum <= point.lowerQuartile,
+               point.lowerQuartile <= point.median,
+               point.median <= point.upperQuartile,
+               point.upperQuartile <= point.maximum,
+               point.maximum <= LivelineScalar.maximumValueMagnitude {
+                return point
+            }
             let values = [point.minimum, point.lowerQuartile, point.median, point.upperQuartile, point.maximum]
             guard let time = LivelineScalar.time(point.time), values.allSatisfy(\.isFinite) else { return nil }
             return LivelineBoxPlotPoint(
@@ -798,7 +824,21 @@ enum LivelineInputNormalizer {
     }
 
     static func stacked(_ source: [LivelineStackedPoint]) -> [LivelineStackedPoint] {
-        timed(source) { point in
+        // Check the scalar bounds in place so ordered stacks don't rebuild every values array.
+        func isNormalized() -> Bool {
+            var previousTime = -TimeInterval.infinity
+            for point in source {
+                guard point.time > previousTime,
+                      abs(point.time) <= LivelineScalar.maximumTimeMagnitude,
+                      point.values.allSatisfy({ abs($0) <= LivelineScalar.maximumValueMagnitude })
+                else { return false }
+                previousTime = point.time
+            }
+            return true
+        }
+
+        if isNormalized() { return source }
+        return timed(source) { point in
             guard let time = LivelineScalar.time(point.time) else { return nil }
             return LivelineStackedPoint(
                 time: time,

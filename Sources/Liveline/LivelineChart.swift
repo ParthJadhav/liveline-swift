@@ -18,6 +18,7 @@ public struct LivelineChart: View {
     @Environment(\.accessibilityReduceMotion) var accessibilityReduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) var accessibilityVoiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) var accessibilitySwitchControlEnabled
+    @Environment(\.scenePhase) var scenePhase
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.layoutDirection) var layoutDirection
     @Environment(\.colorScheme) var colorScheme
@@ -451,14 +452,15 @@ public struct LivelineChart: View {
         let configuration = effectiveConfiguration
         let semantics = content.semantics(
             hiddenSeries: hiddenSeries,
-            activeWindow: visibleSpan
+            activeWindow: visibleSpan,
+            state: renderState
         )
         let includeAccessibilityEntries = accessibilityVoiceOverEnabled
             || accessibilitySwitchControlEnabled
             || accessibilityInspectionRequested
         // Hover lives in view state, so every pointer move re-evaluates the
-        // body. Formatting an entry per datum on each of those moves is the
-        // dominant cost while VoiceOver is inspecting the chart.
+        // body. Reusing the model avoids formatting the selected entry, and
+        // deriving the shapes behind some families, on each of those moves.
         let accessibilityModel = renderState.accessibilityModel(
             for: LivelineAccessibilityModelKey.make(
                 content: content,
@@ -467,7 +469,8 @@ public struct LivelineChart: View {
                 hiddenSeries: hiddenSeries,
                 includeEntries: includeAccessibilityEntries
             ),
-            retaining: content
+            retaining: content,
+            formatting: configuration.formatting
         ) {
             LivelineChartAccessibilityModel.make(
                 content: content,
@@ -486,6 +489,15 @@ public struct LivelineChart: View {
             snapshotElapsedTime: resolvedSnapshotElapsedTime,
             rendersSettledFrame: rendersSettledFrame
         )
+
+        // Read interaction state here so entering inspection wakes a paused
+        // timeline even when the location is otherwise read only by Canvas.
+        let canRest = motion.canRest && !includeAccessibilityEntries && !isInspectingChart
+        // A visible UIHostingController can report .background. Observe phase
+        // changes to issue a fresh token, but let rendered frames determine
+        // whether the chart has been still long enough to pause.
+        let _ = canRest ? scenePhase : nil
+        let timelineInput = canRest ? renderState.nextTimelineInput() : nil
 
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 6) {
@@ -515,11 +527,16 @@ public struct LivelineChart: View {
                 }
 
                 chartSurface(
+                    timelineInput: timelineInput,
+                    size: proxy.size,
                     configuration: configuration,
                     semantics: semantics,
                     motion: motion,
                     snapshotElapsedTime: resolvedSnapshotElapsedTime,
-                    accessibilityModel: accessibilityModel
+                    accessibilityModel: .init(
+                        model: accessibilityModel,
+                        spokenValue: accessibilityValue(accessibilityModel)
+                    )
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

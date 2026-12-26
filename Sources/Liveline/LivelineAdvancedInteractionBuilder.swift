@@ -14,7 +14,8 @@ enum LivelineAdvancedInteractionBuilder {
         targetLocation: CGPoint?,
         textScale: LivelineTextScale,
         displayScale: CGFloat? = nil,
-        state: LivelineRenderState? = nil
+        state: LivelineRenderState? = nil,
+        recordMarks: ([DirectMark]) -> Void = { _ in }
     ) -> [LivelineInteractionTarget] {
         switch content {
         case .ecdf(let data, let style):
@@ -22,26 +23,29 @@ enum LivelineAdvancedInteractionBuilder {
             let body = LivelineSampleChartGeometry.ecdfBody(layout: layout, textScale: textScale, style: style, count: series.count)
             let domain = LivelineSampleChartGeometry.domain(series)
             let profiles = state?.ecdfSeries(series) ?? series.map { LivelineECDFSeries(series: $0, steps: LivelineSampleChartGeometry.cumulative($0.values)) }
-            return profiles.enumerated().flatMap { group, entry in
+            var hits = DirectTargets(location: targetLocation, count: profiles.reduce(0) { $0 + $1.steps.count })
+            for (group, entry) in profiles.enumerated() {
                 let color = LivelineRenderer.advancedColor(index: group, colors: style.colors, palette: palette)
-                return entry.steps.enumerated().map { index, step in
+                for (index, step) in entry.steps.enumerated() {
                     let anchor = CGPoint(x: LivelineSampleChartGeometry.x(step.value, domain: domain, body: body, rtl: layout.isRTL), y: body.maxY - CGFloat(step.probability) * body.height)
                     let previousProbability = index == 0 ? 0 : entry.steps[index - 1].probability
                     let nextX = index + 1 < entry.steps.count
                         ? LivelineSampleChartGeometry.x(entry.steps[index + 1].value, domain: domain, body: body, rtl: layout.isRTL)
                         : (layout.isRTL ? body.minX : body.maxX)
-                    var segment = Path()
-                    segment.move(to: CGPoint(x: anchor.x, y: body.maxY - CGFloat(previousProbability) * body.height))
-                    segment.addLine(to: anchor)
-                    segment.addLine(to: CGPoint(x: nextX, y: anchor.y))
-                    let hitPath = segment.strokedPath(StrokeStyle(lineWidth: 16, lineCap: .round, lineJoin: .round))
-                    return target(time: step.value, value: step.probability, anchor: anchor, heading: entry.series.label,
+                    let startY = body.maxY - CGFloat(previousProbability) * body.height
+                    let mark = DirectMark(
+                        time: step.value, value: step.probability, anchor: anchor,
+                        shape: .step(startY: startY, endX: nextX, width: 16))
+                    guard let region = hits.region(for: mark) else { continue }
+                    hits.append(mark.target(heading: entry.series.label,
                         rows: [row(LivelineStrings.labelValue, configuration.formatValue(step.value), color),
                                row(LivelineStrings.labelCumulativeProbability, percent(step.probability), color),
                                row(LivelineStrings.labelSamples, "\(step.count)", color)],
-                        region: .path(hitPath))
+                        region: region))
                 }
             }
+            return hits.targets(recordMarks: recordMarks)
+
         case .stripPlot(let data, let style):
             let series = data.filter { !$0.values.isEmpty }
             let body = LivelineSampleChartGeometry.body(layout: layout, textScale: textScale, leftGutter: style.showsLabels ? textScale.scaled(82) : 0, inset: style.resolvedPointRadius)
@@ -99,18 +103,15 @@ enum LivelineAdvancedInteractionBuilder {
         case .calendarHeatmap(let values, let style):
             guard
                 let geometry = LivelineAdvancedLayout.calendar(
-                    values: values, style: style, layout: layout, textScale: textScale)
+                    values: values, style: style, layout: layout, textScale: textScale, state: state)
             else { return [] }
-            let collapsed = LivelineAdvancedLayout.calendarValuesByDay(
-                LivelineAdvancedLayout.calendarValuesInSupportedSpan(
-                    values, calendar: geometry.calendar),
-                calendar: geometry.calendar).values.sorted { $0.date < $1.date }
-            return collapsed.compactMap { entry in
-                let day = LivelineAdvancedLayout.calendarDayOffset(
-                    from: geometry.firstDay, to: entry.date, calendar: geometry.calendar)
-                guard day >= 0, day < geometry.totalDays else { return nil }
-                let rect = geometry.rect(dayOffset: day)
-                return target(
+            let marks = geometry.plan.days.compactMap { day in
+                day.entry.map { (entry: $0, rect: geometry.rect(dayOffset: day.offset)) }
+            }
+            return LivelineInteractionBuilder.interactionMarks(
+                marks, nearestTo: targetLocation, rect: { $0.rect }
+            ).map { entry, rect in
+                target(
                     time: entry.date.timeIntervalSince1970, value: entry.value,
                     anchor: CGPoint(x: rect.midX, y: rect.midY),
                     heading: entry.label ?? configuration.formatTime(entry.date.timeIntervalSince1970),
@@ -122,29 +123,37 @@ enum LivelineAdvancedInteractionBuilder {
         case .gantt(let tasks, let style):
             let geometry = LivelineAdvancedLayout.gantt(
                 tasks: tasks, style: style, layout: layout, textScale: textScale)
-            return LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
+            let indices = LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
                 tasks, layout: layout
-            ).compactMap { index in
+            )
+            // Keep the deferred tooltip from copying the entire configuration and palette.
+            let formatTime = configuration.formatTime
+            let gridLabel = palette.gridLabel
+            let line = palette.line
+            var hits = DirectTargets(location: targetLocation, count: indices.count)
+            for index in indices {
                 let task = tasks[index]
                 let rect = geometry.rect(for: task, layout: layout).intersection(geometry.plot)
-                guard !rect.isEmpty else { return nil }
-                return target(
+                guard !rect.isEmpty else { continue }
+                let mark = DirectMark(
                     time: task.start,
                     value: task.end - task.start,
                     anchor: CGPoint(x: rect.midX, y: rect.midY),
+                    shape: .rect(rect))
+                guard let region = hits.region(for: mark) else { continue }
+                hits.append(mark.target(
                     heading: task.label,
                     rows: [
-                        row(
-                            LivelineStrings.labelStart, configuration.formatTime(task.start), palette.gridLabel),
-                        row(LivelineStrings.labelEnd, configuration.formatTime(task.end), palette.line),
+                        row(LivelineStrings.labelStart, formatTime(task.start), gridLabel),
+                        row(LivelineStrings.labelEnd, formatTime(task.end), line),
                         row(
                             LivelineStrings.labelProgress,
                             (task.progress * 100).formatted(.number.precision(.fractionLength(0))) + "%",
-                            palette.line),
+                            line),
                     ],
-                    region: .rect(rect)
-                )
+                    region: region))
             }
+            return hits.targets(recordMarks: recordMarks)
 
         case .bump(let series, let style):
             guard
@@ -156,7 +165,7 @@ enum LivelineAdvancedInteractionBuilder {
                     index: index, colors: style.colors, palette: palette)
                 let line = geometry.clippedPoints(in: entry.points)
                 guard !line.isEmpty else { return [] }
-                let lineRegion = polylineRegion(
+                lazy var lineRegion = polylineRegion(
                     line.map { CGPoint(x: geometry.x(time: $0.time), y: geometry.y(rank: $0.rank)) },
                     hitWidth: max(style.resolvedLineWidth, 12))
                 let markers = geometry.visibleIndexRange(in: entry.points, includingBoundaryPoints: false)
@@ -235,7 +244,6 @@ enum LivelineAdvancedInteractionBuilder {
                     center: geometry.center, radius: max(geometry.innerRadius - 1, 0))
                 let bounds = path.boundingRect
                 let anchor = CGPoint(x: bounds.midX, y: bounds.midY)
-                let colorIndex = geometry.arcs.first { $0.label == ribbon.link.source }?.index ?? 0
                 return target(
                     time: Double(ribbon.index), value: ribbon.link.value, anchor: anchor,
                     heading: String(
@@ -246,7 +254,7 @@ enum LivelineAdvancedInteractionBuilder {
                             LivelineStrings.labelValue,
                             configuration.formatValue(ribbon.link.value),
                             LivelineRenderer.advancedColor(
-                                index: colorIndex, colors: style.colors, palette: palette))
+                                index: ribbon.sourceArcIndex, colors: style.colors, palette: palette))
                     ],
                     region: .path(path))
             }
@@ -275,23 +283,27 @@ enum LivelineAdvancedInteractionBuilder {
                 let geometry = LivelineAdvancedLayout.parallelCoordinates(
                     records: records, layout: layout, textScale: textScale)
             else { return [] }
-            return records.enumerated().compactMap { index, record in
-                guard let last = record.values.last else { return nil }
-                let color = LivelineRenderer.advancedColor(
-                    index: index, colors: style.colors, palette: palette)
-                let rows = record.values.enumerated().map { axis, value in
-                    row(
-                        LivelineAdvancedLayout.axisLabel(style.axisLabels, at: axis),
-                        configuration.formatValue(value), color)
-                }
+            var hits = DirectTargets(location: targetLocation, count: records.count)
+            for (index, record) in records.enumerated() {
+                guard let last = record.values.last else { continue }
                 let points = record.values.enumerated().map { axis, value in
                     CGPoint(x: geometry.x(axis: axis), y: geometry.y(value, axis: axis))
                 }
-                guard let anchor = points.last else { return nil }
-                return target(
-                    time: Double(index), value: last, anchor: anchor, heading: record.label, rows: rows,
-                    region: polylineRegion(points, hitWidth: 12))
+                guard let anchor = points.last else { continue }
+                let mark = DirectMark(
+                    time: Double(index), value: last, anchor: anchor, shape: .polyline(points))
+                guard let region = hits.region(for: mark) else { continue }
+                let color = LivelineRenderer.advancedColor(
+                    index: index, colors: style.colors, palette: palette)
+                hits.append(mark.target(
+                    heading: record.label,
+                    rows: record.values.enumerated().map { axis, value in
+                        row(
+                            LivelineAdvancedLayout.axisLabel(style.axisLabels, at: axis),
+                            configuration.formatValue(value), color)
+                    }, region: region))
             }
+            return hits.targets(recordMarks: recordMarks)
 
         case .hexbin(let points, let style):
             // The chart draws one hexagon per bin, not one mark per point, so the
@@ -444,21 +456,26 @@ enum LivelineAdvancedInteractionBuilder {
             let geometry = LivelineAdvancedLayout.ternary(
                 style: style, layout: layout, textScale: textScale)
             let magnitudes = LivelineTernaryMagnitudeScale(valid)
-            return valid.enumerated().map { index, value in
+            var hits = DirectTargets(location: targetLocation, count: valid.count)
+            for (index, value) in valid.enumerated() {
                 let center = geometry.point(value)
                 let radius = max(10, magnitudes.diameter(value, style: style) / 2)
+                let mark = DirectMark(
+                    time: Double(index), value: value.magnitude, anchor: center, shape: .circle(radius))
+                guard let region = hits.region(for: mark) else { continue }
                 let proportions = value.proportions
                 let color = LivelineRenderer.advancedColor(
                     index: index, colors: style.colors, palette: palette)
-                return target(
-                    time: Double(index), value: value.magnitude, anchor: center, heading: value.label,
+                hits.append(mark.target(
+                    heading: value.label,
                     rows: [
                         row(geometry.labels[0], percent(proportions.a), color),
                         row(geometry.labels[1], percent(proportions.b), color),
                         row(geometry.labels[2], percent(proportions.c), color),
                         row(LivelineStrings.labelMagnitude, configuration.formatValue(value.magnitude), color),
-                    ], region: .circle(center: center, radius: radius))
+                    ], region: region))
             }
+            return hits.targets(recordMarks: recordMarks)
 
         case .waffle(let values, let style):
             let geometry = LivelineAdvancedLayout.waffle(
@@ -504,53 +521,53 @@ enum LivelineAdvancedInteractionBuilder {
             let bricks = series.bricks
             guard !bricks.isEmpty else { return [] }
             let geometry = LivelineAdvancedLayout.renko(bricks: bricks, style: style, layout: layout)
-            return bricks.enumerated().map { index, brick in
+            var hits = DirectTargets(location: targetLocation, count: bricks.count)
+            for (index, brick) in bricks.enumerated() {
                 let rect = geometry.rect(at: index, layout: layout)
+                let anchor = CGPoint(x: rect.midX, y: rect.midY)
+                let mark = DirectMark(
+                    time: Double(index), value: brick.close, anchor: anchor, shape: .rect(rect))
+                guard let region = hits.region(for: mark) else { continue }
                 let color = brick.isRising ? (style.upColor ?? palette.line) : style.downColor
-                var rows = [
-                    row(LivelineStrings.labelOpen, configuration.formatValue(brick.open), color),
-                    row(LivelineStrings.labelClose, configuration.formatValue(brick.close), color),
-                ]
-                if style.showsWicks {
-                    rows.append(
-                        row(
-                            LivelineStrings.labelHigh,
-                            configuration.formatValue(brick.sourceHigh), color))
-                    rows.append(
-                        row(
-                            LivelineStrings.labelLow,
-                            configuration.formatValue(brick.sourceLow), color))
+                func rows() -> [LivelineTooltipRow] {
+                    var rows = [
+                        row(LivelineStrings.labelOpen, configuration.formatValue(brick.open), color),
+                        row(LivelineStrings.labelClose, configuration.formatValue(brick.close), color),
+                    ]
+                    if style.showsWicks {
+                        rows.append(row(LivelineStrings.labelHigh, configuration.formatValue(brick.sourceHigh), color))
+                        rows.append(row(LivelineStrings.labelLow, configuration.formatValue(brick.sourceLow), color))
+                    }
+                    return rows
                 }
-                return target(
-                    time: Double(index), value: brick.close, anchor: CGPoint(x: rect.midX, y: rect.midY),
-                    heading: configuration.formatTime(brick.time),
-                    rows: rows, region: .rect(rect))
+                hits.append(mark.target(
+                    heading: configuration.formatTime(brick.time), rows: rows(), region: region))
             }
+            return hits.targets(recordMarks: recordMarks)
 
         case .marketDepth(let levels, let style):
             guard
                 let geometry = LivelineAdvancedLayout.marketDepth(
                     levels: levels, layout: layout, textScale: textScale)
             else { return [] }
-            return LivelineMarketDepthLayout.Side.allCases.flatMap { side in
+            var hits = DirectTargets(location: targetLocation, count: geometry.curve.bids.count + geometry.curve.asks.count)
+            for side in LivelineMarketDepthLayout.Side.allCases {
                 let label = side == .bid ? LivelineStrings.labelBid : LivelineStrings.labelAsk
                 let color = side == .bid ? style.bidColor : style.askColor
                 let points = geometry.levels(for: side)
-                return points.enumerated().map { index, point in
+                for (index, point) in points.enumerated() {
                     let step = geometry.step(at: index, for: side)
-                    var line = Path()
-                    line.move(to: step.start)
-                    line.addLine(to: step.center)
-                    line.addLine(to: step.end)
-                    let hit = line.strokedPath(StrokeStyle(
-                        lineWidth: max(12, style.resolvedLineWidth), lineCap: .round, lineJoin: .round))
-                    return target(
+                    let mark = DirectMark(
                         time: point.time, value: point.value, anchor: step.center,
+                        shape: .step(startY: step.start.y, endX: step.end.x, width: max(12, style.resolvedLineWidth)))
+                    guard let region = hits.region(for: mark) else { continue }
+                    hits.append(mark.target(
                         heading: configuration.formatValue(point.time),
                         rows: [row(label, configuration.formatValue(point.value), color)],
-                        region: .path(hit))
+                        region: region))
                 }
             }
+            return hits.targets(recordMarks: recordMarks)
 
         case .pointAndFigure(let series, let style):
             let columns = series.columns
@@ -579,8 +596,7 @@ enum LivelineAdvancedInteractionBuilder {
             }
 
         case .heikinAshi(let series, _):
-            let visible = series.candles
-                .filter { $0.time >= layout.leftEdge - 2 && $0.time <= layout.rightEdge }
+            let visible = series.candles.livelineVisible(in: layout.sampleRange)
             return nearestTimed(
                 visible, targetLocation: targetLocation, layout: layout, time: \.time
             )
@@ -687,6 +703,118 @@ enum LivelineAdvancedInteractionBuilder {
         path.addLine(to: CGPoint(x: start.x - offset.x, y: start.y - offset.y))
         path.closeSubpath()
         return .path(path)
+    }
+
+    /// Geometry from one frame, with no tooltip strings, formatters or view state.
+    /// Keep step endpoints inline so a dense staircase needs no array per step.
+    struct DirectMark {
+        enum Shape {
+            case step(startY: CGFloat, endX: CGFloat, width: CGFloat)
+            case polyline([CGPoint])
+            case circle(CGFloat)
+            case rect(CGRect)
+        }
+
+        let time: TimeInterval
+        let value: Double
+        let anchor: CGPoint
+        let shape: Shape
+
+        func target(heading: String?, rows: [LivelineTooltipRow], region: LivelineInteractionRegion)
+            -> LivelineInteractionTarget {
+            LivelineAdvancedInteractionBuilder.target(
+                time: time, value: value, anchor: anchor, heading: heading, rows: rows, region: region)
+        }
+
+        func region(near location: CGPoint?) -> LivelineInteractionRegion? {
+            switch shape {
+            case let .step(startY, endX, width):
+                let start = CGPoint(x: anchor.x, y: startY)
+                let end = CGPoint(x: endX, y: anchor.y)
+                return strokeRegion([start, anchor, end], width: width, at: location)
+            case .polyline(let points):
+                return strokeRegion(points, width: 12, at: location)
+            case .circle(let radius):
+                return .circle(center: anchor, radius: radius)
+            case .rect(let rect):
+                return .rect(rect)
+            }
+        }
+
+        // Both the frame and any later pointer events use this exact test.
+        // Strict comparison preserves the first hit when anchors tie.
+        func hit(at location: CGPoint, bestDistance: inout CGFloat) -> LivelineInteractionRegion? {
+            let distance = LivelineHoverResolver.distanceSquared(location, anchor)
+            guard distance < bestDistance, let region = region(near: location),
+                  LivelineHoverResolver.contains(location, region: region) else { return nil }
+            bestDistance = distance
+            return region
+        }
+
+        static func hover(at location: CGPoint, in marks: [Self]) -> LivelineHoverPoint? {
+            var bestDistance = CGFloat.infinity
+            var best: LivelineHoverPoint?
+            for mark in marks where mark.hit(at: location, bestDistance: &bestDistance) != nil {
+                best = LivelineHoverPoint(
+                    time: mark.time, value: mark.value, x: mark.anchor.x, y: mark.anchor.y)
+            }
+            return best
+        }
+    }
+
+    /// Only for direct hits. An x-only target can win without containing the pointer.
+    /// With no pointer, tvOS navigation needs every target in its original order.
+    private struct DirectTargets {
+        let location: CGPoint?
+        private var bestDistance = CGFloat.infinity
+        private var best: (() -> LivelineInteractionTarget)?
+        private var all: [LivelineInteractionTarget] = []
+        private var marks: [DirectMark] = []
+
+        init(location: CGPoint?, count: Int) {
+            self.location = location
+            if location == nil {
+                all.reserveCapacity(count)
+            } else {
+                marks.reserveCapacity(count)
+            }
+        }
+
+        mutating func region(for mark: DirectMark) -> LivelineInteractionRegion? {
+            guard let location else { return mark.region(near: nil) }
+            marks.append(mark)
+            return mark.hit(at: location, bestDistance: &bestDistance)
+        }
+
+        // Defer the entire tooltip, including the heading and all row formatters,
+        // until later overlapping marks have had a chance to win.
+        mutating func append(_ target: @autoclosure @escaping () -> LivelineInteractionTarget) {
+            if location == nil { all.append(target()) } else { best = target }
+        }
+
+        func targets(recordMarks: ([DirectMark]) -> Void) -> [LivelineInteractionTarget] {
+            recordMarks(marks)
+            if let best { return [best()] }
+            return all
+        }
+    }
+
+    /// A round stroke stays within half its width of some segment. Skip
+    /// building the path only when every expanded segment box misses.
+    private static func strokeRegion(
+        _ points: [CGPoint], width: CGFloat, at location: CGPoint?
+    ) -> LivelineInteractionRegion? {
+        if let location, points.count > 1 {
+            let slack = width / 2 + 1
+            let nearby = points.indices.dropFirst().contains { index in
+                let a = points[index - 1]
+                let b = points[index]
+                return location.x >= min(a.x, b.x) - slack && location.x <= max(a.x, b.x) + slack
+                    && location.y >= min(a.y, b.y) - slack && location.y <= max(a.y, b.y) + slack
+            }
+            guard nearby else { return nil }
+        }
+        return polylineRegion(points, hitWidth: width)
     }
 
     private static func polylineRegion(

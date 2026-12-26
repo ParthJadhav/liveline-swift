@@ -74,12 +74,6 @@ PY
 IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
 echo "Running LivelineDemoUITests on $device_name ($runtime_id)"
 
-# Start simulator migration before compilation and let the two expensive setup
-# operations overlap. The old workflow waited for a full boot, then compiled.
-if ! xcrun simctl list devices booted | grep -Fq "$device_id"; then
-  xcrun simctl boot "$device_id"
-fi
-
 build_log="$ARTIFACT_DIR/$ARTIFACT_NAME-build.log"
 test_log="$ARTIFACT_DIR/$ARTIFACT_NAME-test.log"
 result_bundle="$ARTIFACT_DIR/$ARTIFACT_NAME.xcresult"
@@ -102,6 +96,9 @@ if [[ $build_status -ne 0 ]]; then
   exit "$build_status"
 fi
 
+# A cold simulator competes with Xcode during build-for-testing on hosted Macs.
+# bootstatus -b starts the selected device if needed and waits for readiness.
+echo "Waiting for $device_name before test-without-building"
 xcrun simctl bootstatus "$device_id" -b
 
 set +e

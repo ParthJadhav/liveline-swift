@@ -124,6 +124,31 @@ final class LivelineMathTests: XCTestCase {
         )
     }
 
+    func testSquarifiedRectsRestartEachRowWithTheRejectedItem() {
+        // The sixes fill a vertical strip. The four and a two fill a
+        // horizontal strip. The remaining twos share a strip on a tie.
+        let frame = CGRect(x: 0, y: 0, width: 6, height: 4)
+        let rects = LivelineMath.squarifiedRects(values: [2, 6, 1, 4, 2, 1, 6, 2], in: frame)
+        XCTAssertEqual(rects, [
+            CGRect(x: 5, y: 0, width: 1, height: 2),
+            CGRect(x: 0, y: 0, width: 3, height: 2),
+            CGRect(x: 5, y: 2, width: 1, height: 1),
+            CGRect(x: 3, y: 0, width: 2, height: 2),
+            CGRect(x: 3, y: 2, width: 2, height: 1),
+            CGRect(x: 5, y: 3, width: 1, height: 1),
+            CGRect(x: 0, y: 2, width: 3, height: 2),
+            CGRect(x: 3, y: 3, width: 2, height: 1),
+        ])
+    }
+
+    func testSquarifiedRectsDistinguishATieFromTheNextSmallerArea() {
+        let frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let tied = LivelineMath.squarifiedRects(values: [1, 1], in: frame)
+        let split = LivelineMath.squarifiedRects(values: [1, Double(1).nextDown], in: frame)
+        XCTAssertEqual(tied[0], CGRect(x: 0, y: 0, width: 1, height: 0.5))
+        XCTAssertEqual(split[0], CGRect(x: 0, y: 0, width: 0.5, height: 1))
+    }
+
     func testSquarifiedRectsAreDeterministicAcrossRuns() {
         let values = [5.0, 5, 3, 3, 1]
         let frame = CGRect(x: 4, y: 6, width: 220, height: 140)
@@ -279,13 +304,29 @@ final class LivelineMathTests: XCTestCase {
         XCTAssertEqual(graph.nodes.map(\.label), ["A", "B", "D", "C"])
         XCTAssertEqual(graph.nodes.map(\.column), [0, 1, 2, 1])
         XCTAssertEqual(graph.columnCount, 3)
-        XCTAssertEqual(graph.indices(inColumn: 1), [1, 3])
+        XCTAssertEqual(graph.nodeIndicesByColumn(), [[0], [1, 3], [2]])
         XCTAssertEqual(graph.nodes[0].outflow, 17)
         XCTAssertEqual(graph.nodes[0].inflow, 0)
         XCTAssertEqual(graph.nodes[2].inflow, 12)
         XCTAssertEqual(graph.nodes[2].throughput, 12)
         XCTAssertEqual(graph.total, 27)
         XCTAssertTrue(graph.droppedLinkIndices.isEmpty)
+    }
+
+    func testSankeyGroupingPreservesEmptyColumnsAndFirstAppearanceOrder() {
+        var graph = LivelineMath.sankeyGraph(links: [
+            LivelineSankeyLink(source: "Z", target: "Y", value: 3),
+            LivelineSankeyLink(source: "A", target: "B", value: 2),
+            LivelineSankeyLink(source: "Z", target: "Y", value: 1),
+        ])
+        XCTAssertEqual(graph.nodeIndicesByColumn(), [[0, 2], [1, 3]])
+
+        // Leave a gap between the two layers and a trailing empty column.
+        graph.nodes[1].column = 2
+        graph.nodes[3].column = 2
+        graph.columnCount = 4
+        XCTAssertEqual(graph.nodeIndicesByColumn(), [[0, 2], [], [1, 3], []])
+        XCTAssertEqual(LivelineMath.sankeyGraph(links: []).nodeIndicesByColumn(), [])
     }
 
     func testSankeyGraphBreaksCyclesAtTheRepeatedNodeAndTerminates() {
@@ -311,6 +352,7 @@ final class LivelineMathTests: XCTestCase {
         XCTAssertEqual(tangled.links.map(\.linkIndex), [0])
         XCTAssertEqual(tangled.nodes.map(\.label), ["A", "B", "C"])
         XCTAssertEqual(tangled.nodes.map(\.column), [0, 1, 0])
+        XCTAssertEqual(tangled.nodeIndicesByColumn(), [[0, 2], [1]])
 
         XCTAssertEqual(LivelineMath.sankeyGraph(links: []).nodes.count, 0)
     }
@@ -475,6 +517,46 @@ final class LivelineMathTests: XCTestCase {
         }
     }
 
+    func testTreemapGroupsUseTheMaximumRevealOfTheirVisibleChildren() {
+        let nodes: [LivelineTreemapNode] = [
+            .init(label: "First", children: [
+                .init(label: "A", value: 3), .init(label: "B", value: 2), .init(label: "C", value: 1),
+            ]),
+            .init(label: "Flat", value: 2),
+            .init(label: "Second", children: [.init(label: "D", value: 3), .init(label: "E", value: 1)]),
+            .init(label: "Last", children: [.init(label: "F", value: 2)]),
+        ]
+        let rect = CGRect(x: 10, y: 10, width: 400, height: 240)
+        let tiling = LivelineMath.treemapLayout(nodes: nodes, in: rect, groupHeaderHeight: 16)
+        for isRTL in [false, true] {
+            let layout = LivelineLayout(
+                size: CGSize(width: 420, height: 260),
+                padding: .init(top: 10, right: 10, bottom: 10, left: 10),
+                minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1, isRTL: isRTL
+            )
+            func geometry(_ reveal: Double) -> LivelineTreemapGeometry {
+                LivelineRenderer.treemapGeometry(
+                    nodes: nodes, tiling: tiling, style: .init(groupHeaderHeight: 16), layout: layout,
+                    palette: LivelinePalette.resolve(accent: .blue, mode: .dark, lineWidth: 2),
+                    reveal: reveal
+                )
+            }
+
+            XCTAssertTrue(geometry(0).groups.isEmpty)
+            // The stagger has reached D, leaving E and the entire last group hidden.
+            let partial = geometry(0.27)
+            XCTAssertEqual(partial.cells.map(\.node.label), ["A", "B", "C", "Flat", "D"])
+            XCTAssertEqual(partial.groups.map(\.node.label), ["First", "Second"])
+            XCTAssertEqual(geometry(1).groups.map(\.node.label), ["First", "Second", "Last"])
+            for (group, frame) in zip(partial.groups, tiling.groups) {
+                let children = partial.cells.filter { $0.parentIndex == frame.index }
+                XCTAssertEqual(group.reveal, children.map(\.reveal).max())
+                XCTAssertEqual(group.rect, layout.mirrored(frame.rect))
+                XCTAssertEqual(group.headerRect, frame.headerRect.map { layout.mirrored($0) })
+            }
+        }
+    }
+
     func testSunburstGeometryIsNeverMirroredAndStacksItsTwoRings() {
         let nodes = [
             LivelineSunburstNode(label: "Alpha", value: 3),
@@ -588,6 +670,49 @@ final class LivelineMathTests: XCTestCase {
     }
 
     // MARK: - Streamgraph baseline
+
+    func testStackedAreaColumnsMatchCompleteStacksAcrossRaggedBands() {
+        let rows: [[Double]] = [
+            [], [0, 0], [-3, -1], [6, -2, -4], [4, 0, -1, -2],
+            [1, .nan, 3, .infinity, -1, -.infinity, -3],
+            Array(repeating: 0.1, count: 257),
+        ]
+        for mode in LivelineStackMode.allCases {
+            for baseline in LivelineStackBaseline.allCases {
+                var columns = rows.map {
+                    LivelineStackedAreaColumn(values: $0, mode: mode, baseline: baseline)
+                }
+                let stacks = rows.map {
+                    LivelineMath.stackedSegments(values: $0, mode: mode, baseline: baseline)
+                }
+                let bandCount = stacks.map(\.count).max() ?? 0
+                for band in 0..<bandCount {
+                    for i in columns.indices {
+                        let stack = stacks[i]
+                        let edge = baseline == .centered ? (stack.last?.upper ?? 0) : 0
+                        let missing = LivelineStackSegment(lower: edge, upper: edge)
+                        XCTAssertEqual(
+                            columns[i].nextSegment(), band < stack.count ? stack[band] : missing,
+                            "\(mode) \(baseline), row \(i), band \(band)"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    func testStackedAreaColumnsKeepNonfiniteSlotsAndCollapseAfterANegativeBand() {
+        var column = LivelineStackedAreaColumn(
+            values: [3, .nan, 1, -2, .infinity, -2], mode: .normalized, baseline: .centered
+        )
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 0, upper: 0.75))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 0.75, upper: 0.75))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 0.75, upper: 1))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: -0.5, upper: 0))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 1, upper: 1))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: -1, upper: -0.5))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: -0.5, upper: -0.5))
+    }
 
     func testCenteredStackOffsetsHalveTheStackAroundZero() {
         let values = [2.0, 3.0, 5.0]

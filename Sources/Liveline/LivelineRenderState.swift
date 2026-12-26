@@ -13,11 +13,23 @@ final class LivelineRenderState: ObservableObject {
     var displayWindow: TimeInterval?
     var chartReveal: Double = 0
     var isPaused = false
+    /// Animation seconds since a frame last had a reason to differ from the
+    /// one before it. New input resets it, and so does every frame that eases,
+    /// follows the clock or draws a repeating effect; see ``keepMoving()``.
+    private(set) var stillTime: TimeInterval = 0
+    /// Set by the view once it stops asking for frames.
+    private(set) var isResting = false
+    private var wakeCount = 0
+    private var timelineInput: Int?
+    private var timelineSize: CGSize = .zero
+    private(set) var pendingWake: Int?
+    private var wokeAt: TimeInterval?
     var previousMomentum: LivelineMomentum = .flat
     var arrowUp: Double = 0
     var arrowDown: Double = 0
     var shakeAmplitude: CGFloat = 0
     var particles: [Particle] = []
+    var orderbookSummary: LivelineOrderbookSummary?
     var orderbookLabels: [OrderbookLabel] = []
     var orderbookSpawnTimer: TimeInterval = 0
     var orderbookSpeed: CGFloat = 60
@@ -71,20 +83,26 @@ final class LivelineRenderState: ObservableObject {
     var legendGutterMeasureCount = 0
     var accessibilityModelBuildCount = 0
     var contourGeometryBuildCount = 0
+    var ganttIndexBuildCount = 0
     var distributionProfileBuildCount = 0
+    var calendarPlanBuildCount = 0
     /// Every cached text measurement was taken at this scale; a Dynamic Type
     /// change invalidates them all.
     private(set) var textScale: LivelineTextScale = .standard
     private var preparedChartKey: LivelinePreparedChartKey?
     private var preparedChartCache: LivelinePreparedChart?
+    private var lineDecimation: (limit: Int, points: [LivelinePoint])?
     /// Retaining the source keeps its array buffers shared while the pointer-
     /// based key is live. A caller's next mutation must then use Swift copy-on-
     /// write and receive a new storage identity instead of silently reusing a
     /// stale prepared chart after an in-place interior edit.
     private var preparedChartSource: LivelineChartContent?
+    private var lastLineFallback: ClosedRange<TimeInterval>?
+    private var replacedBucketTimes: ClosedRange<TimeInterval>?
     private var waterfallKey: LivelineWaterfallKey?
     private var waterfallCache: [LivelineWaterfallSegment] = []
     private var waterfallSource: [LivelinePoint]?
+    private var heatmapRows: (cells: [LivelineHeatmapCell], count: Int)?
     private var histogramKey: LivelineHistogramKey?
     private var histogramCache: [LivelineHistogramBin] = []
     private var histogramSource: [Double]?
@@ -94,6 +112,7 @@ final class LivelineRenderState: ObservableObject {
     private var sankeyKey: LivelineSankeyKey?
     private var sankeyCache: LivelineSankeyGraph?
     private var sankeySource: [LivelineSankeyLink]?
+    private var ganttIndex: (tasks: [LivelineGanttTask], indices: [String: Int])?
     private var rankSource: [LivelineRankSeries]?
     private var rankDomain: ClosedRange<Double>?
     private var contourKey: LivelineContourKey?
@@ -102,12 +121,15 @@ final class LivelineRenderState: ObservableObject {
     private var ecdfCache: [LivelineECDFSeries] = []
     private var distributionProfileKey: LivelineDistributionProfileKey?
     private var distributionProfileCache: [LivelineDistributionProfile] = []
+    private var calendarPlanKey: LivelineCalendarPlanKey?
+    private var calendarPlanCache: LivelineCalendarPlan?
     private var paletteCache: [LivelinePaletteKey: LivelinePalette] = [:]
     private var legendGutterCache: [LivelineLegendGutterKey: CGFloat] = [:]
     private var badgeTemplateSizeCache: [String: CGSize] = [:]
     private var accessibilityModelKey: LivelineAccessibilityModelKey?
     private var accessibilityModelCache: LivelineChartAccessibilityModel?
     private var accessibilityModelSource: LivelineChartContent?
+    private var semanticsCache: (source: LivelineAdvancedChartContent, result: LivelineChartSemantics)?
 
     /// Resolving a palette bridges the accent through `UIColor`/`NSColor` and
     /// rebuilds every derived shade. That happens for the chart and for each
@@ -166,29 +188,93 @@ final class LivelineRenderState: ObservableObject {
         return width
     }
 
-    /// The accessibility model formats a string per datum. Hover state lives in
-    /// `@State`, so every pointer move re-evaluates the body: without this the
-    /// whole dataset would be reformatted on each move while VoiceOver runs.
+    /// Hover state lives in `@State`, so every pointer move re-evaluates the
+    /// body: without this the selected entry would be formatted again, and some
+    /// families would derive their shapes again, on each move.
     func accessibilityModel(
         for key: LivelineAccessibilityModelKey,
         retaining source: LivelineChartContent,
+        formatting: LivelineChartFormatting,
         make: () -> LivelineChartAccessibilityModel
     ) -> LivelineChartAccessibilityModel {
-        if key == accessibilityModelKey, let cached = accessibilityModelCache {
+        if key == accessibilityModelKey, var cached = accessibilityModelCache {
+            if !cached.entries.isEmpty { cached.entries.formatting = formatting }
             return cached
         }
         let model = make()
         accessibilityModelBuildCount += 1
         accessibilityModelKey = key
+        // Cache only the data and text. A replacement formatter can have the
+        // same probe results as the old one and capture a different owner.
         accessibilityModelCache = model
+        accessibilityModelCache?.entries.formatting = LivelineChartFormatting()
         accessibilityModelSource = source
         return model
+    }
+
+    /// Hover re-evaluates the body. These families sort all samples or collect
+    /// distinct timestamps, independent of style, hidden series and window.
+    func semantics(for content: LivelineAdvancedChartContent) -> LivelineChartSemantics {
+        switch content {
+        case .stripPlot, .violin, .ridgeline, .bump:
+            if let cached = cachedSemantics(for: content) { return cached }
+            let result = content.semantics()
+            semanticsCache = (content, result)
+            return result
+        default:
+            return content.semantics()
+        }
+    }
+
+    /// Retaining the outer series array forces copy-on-write for nested edits
+    /// and ID changes alike. A newly normalized array is a conservative miss.
+    func cachedSemantics(for content: LivelineAdvancedChartContent) -> LivelineChartSemantics? {
+        guard let cache = semanticsCache else { return nil }
+        switch (content, cache.source) {
+        case let (.stripPlot(series, _), .stripPlot(source, _)),
+             let (.violin(series, _), .violin(source, _)),
+             let (.ridgeline(series, _), .ridgeline(source, _)):
+            return series.livelineSharesStorage(with: source) ? cache.result : nil
+        case let (.bump(series, _), .bump(source, _)):
+            return series.livelineSharesStorage(with: source) ? cache.result : nil
+        default: return nil
+        }
     }
 
     /// Frames repeat far more often than data changes. Reuse the derived
     /// arrays whenever the identity behind them is untouched.
     func preparedChart(for key: LivelinePreparedChartKey) -> LivelinePreparedChart? {
-        preparedChartKey == key ? preparedChartCache : nil
+        replacedBucketTimes == nil && preparedChartKey == key ? preparedChartCache : nil
+    }
+
+    /// A bucket that spills past both edges cannot serve another window
+    /// of the same width. Its sample times suffice to reject it on a pan.
+    func replacedLineBucket(for key: LivelinePreparedChartKey) -> ClosedRange<TimeInterval>? {
+        guard let replacedBucketTimes, preparedChartKey == key else { return nil }
+        return replacedBucketTimes
+    }
+
+    func exactLine(
+        in window: ClosedRange<TimeInterval>,
+        replacing bucketTimes: ClosedRange<TimeInterval>,
+        for key: LivelinePreparedChartKey,
+        retaining source: LivelineChartContent,
+        build: () -> LivelinePreparedChart
+    ) -> LivelinePreparedChart {
+        guard lastLineFallback == window else {
+            // Drop the unusable bucket or previous exact line. Remember only
+            // the time bounds until the same exact window repeats.
+            preparedChartCache = nil
+            replacedBucketTimes = bucketTimes
+            lastLineFallback = window
+            return build()
+        }
+        if let preparedChartCache { return preparedChartCache }
+        let chart = build()
+        storePreparedChart(chart, for: key, retaining: source)
+        replacedBucketTimes = bucketTimes
+        lastLineFallback = window
+        return chart
     }
 
     func storePreparedChart(
@@ -196,9 +282,31 @@ final class LivelineRenderState: ObservableObject {
         for key: LivelinePreparedChartKey,
         retaining source: LivelineChartContent
     ) {
+        // A new time bucket can still contain the very same visible buffer.
+        if lineDecimation != nil,
+           preparedChartCache?.primaryVisible.livelineSharesStorage(with: chart.primaryVisible) != true {
+            lineDecimation = nil
+        }
         preparedChartKey = key
         preparedChartCache = chart
         preparedChartSource = source
+        lastLineFallback = nil
+        replacedBucketTimes = nil
+    }
+
+    /// Keep one stroke sample set. The prepared chart already retains its
+    /// source, so edits copy on write. An exact-window fallback can differ
+    /// from the retained bucket and must not read or replace its samples.
+    func decimatedLinePoints(_ points: [LivelinePoint], plotWidth: CGFloat) -> [LivelinePoint] {
+        let limit = LivelineDecimator.sampleLimit(plotWidth: plotWidth)
+        guard points.count > limit else { return points }
+        guard let preparedChartCache, preparedChartCache.primaryVisible.livelineSharesStorage(with: points) else {
+            return LivelineDecimator.decimated(points: points, plotWidth: plotWidth)
+        }
+        if let lineDecimation, lineDecimation.limit == limit { return lineDecimation.points }
+        let result = LivelineDecimator.decimated(points: points, plotWidth: plotWidth)
+        lineDecimation = (limit, result)
+        return result
     }
 
     /// Waterfall segments are a running total over the *entire* dataset, so
@@ -211,6 +319,17 @@ final class LivelineRenderState: ObservableObject {
         waterfallCache = segments
         waterfallSource = points
         return segments
+    }
+
+    /// Rows span the full history even when only a few cells are visible.
+    /// Retain the buffer so edits force copy-on-write. Labels apply separately.
+    func heatmapCellRowCount(_ cells: [LivelineHeatmapCell]) -> Int {
+        if let heatmapRows, heatmapRows.cells.livelineSharesStorage(with: cells) {
+            return heatmapRows.count
+        }
+        let count = cells.livelineCellRowCount
+        heatmapRows = (cells, count)
+        return count
     }
 
     /// Binning sorts and walks the whole sample set, which is far too much to
@@ -283,6 +402,20 @@ final class LivelineRenderState: ObservableObject {
         sankeyCache = graph
         sankeySource = links
         return graph
+    }
+
+    /// A visible task can depend on an offscreen task. Index the whole buffer
+    /// once, retaining it so even an interior edit triggers copy-on-write.
+    func ganttTaskIndicesByID(_ tasks: [LivelineGanttTask]) -> [String: Int] {
+        if let ganttIndex, ganttIndex.tasks.livelineSharesStorage(with: tasks) {
+            return ganttIndex.indices
+        }
+        let indices = Dictionary(
+            tasks.indices.lazy.map { (tasks[$0].id, $0) },
+            uniquingKeysWith: { first, _ in first })
+        ganttIndex = (tasks, indices)
+        ganttIndexBuildCount += 1
+        return indices
     }
 
     func bumpDomain(_ series: [LivelineRankSeries]) -> ClosedRange<Double>? {
@@ -364,6 +497,23 @@ final class LivelineRenderState: ObservableObject {
         return profiles
     }
 
+    /// Placing a year of values on civil days takes thousands of calendar
+    /// operations. Drawing, Dither's separate passes and hover all read the same
+    /// plan, so retain it until the values or the calendar change.
+    func calendarPlan(
+        values: [LivelineCalendarValue],
+        style: LivelineCalendarHeatmapStyle
+    ) -> LivelineCalendarPlan? {
+        let key = LivelineCalendarPlanKey(values: values, style: style)
+        if key == calendarPlanKey { return calendarPlanCache }
+        let plan = LivelineAdvancedLayout.calendarPlan(
+            values: values, calendar: style.calendar, showsMonthLabels: style.showsMonthLabels)
+        calendarPlanBuildCount += 1
+        calendarPlanKey = key
+        calendarPlanCache = plan
+        return plan
+    }
+
     func frame(for timestamp: TimeInterval, isPaused: Bool) -> LivelineAnimationFrame {
         defer { lastTimestamp = timestamp }
         let deltaMilliseconds: TimeInterval
@@ -374,7 +524,111 @@ final class LivelineRenderState: ObservableObject {
         }
         let effectiveDelta = isPaused ? 0 : deltaMilliseconds
         animationElapsed += effectiveDelta / 1000
+        if pendingWake != nil { stillTime += effectiveDelta / 1000 }
         return LivelineAnimationFrame(deltaMilliseconds: effectiveDelta, elapsed: animationElapsed)
+    }
+
+    /// Reports that the next frame can differ from this one with no new input.
+    /// Anything that draws from the animation clock must call this on every
+    /// frame it is visible, or the chart comes to rest in the middle of it.
+    func keepMoving() {
+        if stillTime != 0 { stillTime = 0 }
+    }
+
+    /// How long until the chart may rest, or 0 once it can.
+    var restDelay: TimeInterval {
+        max(LivelineMotionPolicy.settleTime - stillTime, 0)
+    }
+
+    /// Capture a fresh value in the geometry closure, even when an input
+    /// such as the frozen end time is otherwise read only inside Canvas.
+    func nextTimelineInput() -> Int {
+        wakeCount &+= 1
+        return wakeCount
+    }
+
+    /// Invalidate the previous deadline even when switching to a static canvas
+    /// or a continuously animating chart. Both must leave the resting state.
+    func updateTimeline(
+        input: Int?,
+        size: CGSize,
+        at now: @autoclosure () -> TimeInterval
+    ) -> Int? {
+        guard timelineInput != input || (input != nil && timelineSize != size) else { return pendingWake }
+        timelineInput = input
+        timelineSize = size
+        // A resize back to an earlier size must not reuse its paused token.
+        pendingWake = input == nil ? nil : nextTimelineInput()
+        resetRest(at: now())
+        return pendingWake
+    }
+
+    /// SwiftUI can start the task again with the same token when a retained
+    /// view reappears. Never reuse the pause or deadline from its last visit.
+    func beginTimeline(ifCurrent wake: Int, at now: @autoclosure () -> TimeInterval) -> Bool {
+        guard pendingWake == wake else { return false }
+        resetRest(at: now())
+        return true
+    }
+
+    private func resetRest(at now: @autoclosure () -> TimeInterval) {
+        keepMoving()
+        if isResting {
+            isResting = false
+            // The time spent resting is not animation time. Without this the
+            // first eased step would be as long as a dropped frame's.
+            lastTimestamp = nil
+            wokeAt = now()
+        }
+    }
+
+    /// Sleep only estimates when to check again. Only rendered frames count
+    /// toward the deadline, and a new input invalidates a suspended check.
+    @MainActor
+    func waitForRest(
+        ifCurrent wake: Int,
+        sleep: @MainActor (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) async -> Bool {
+        while !Task.isCancelled, pendingWake == wake {
+            if rest(ifCurrent: wake) { return true }
+            let delay = max(restDelay, 0.5)
+            do {
+                try await sleep(UInt64(delay * 1_000_000_000))
+            } catch {
+                return false
+            }
+        }
+        return false
+    }
+
+    func rest(ifCurrent wake: Int) -> Bool {
+        guard pendingWake == wake, restDelay == 0 else { return false }
+        isResting = true
+        return true
+    }
+
+    /// SwiftUI can reuse the paused date for several draws before the first
+    /// fresh tick. A wall clock correction can also put that date in the future.
+    func frameTimestamp(_ timestamp: TimeInterval, now: @autoclosure () -> TimeInterval) -> TimeInterval {
+        guard let wokeAt else { return timestamp }
+        let current = now()
+        guard timestamp >= wokeAt, timestamp <= current else {
+            self.wokeAt = current
+            return current
+        }
+        self.wokeAt = nil
+        return timestamp
+    }
+
+    /// A pan can start long after the last frame. Keep the drawn buffer but
+    /// advance its anchor just as the renderer would, even across a feed stall.
+    func gestureLiveEdge(
+        latest: TimeInterval?, window: TimeInterval, now: @autoclosure () -> TimeInterval
+    ) -> TimeInterval? {
+        guard isResting, let liveRightEdge, let lastTimestamp else { return liveRightEdge ?? latest }
+        let previous = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: lastTimestamp, window: window)
+        let current = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: now(), window: window)
+        return liveRightEdge + (current - previous)
     }
 
     /// The delta ``frame(for:isPaused:)`` will report for this timestamp, read
@@ -457,6 +711,7 @@ final class LivelineRenderState: ObservableObject {
         arrowDown = 0
         shakeAmplitude = 0
         particles.removeAll(keepingCapacity: true)
+        orderbookSummary = nil
         orderbookLabels.removeAll(keepingCapacity: true)
         orderbookSpawnTimer = 0
         orderbookSpeed = 60
@@ -483,12 +738,19 @@ final class LivelineRenderState: ObservableObject {
         candleLineDensityProgress = 0
         candleLineDensityTransition = nil
         ditherGeometryCache = nil
+        lineDecimation = nil
         preparedChartKey = nil
         preparedChartCache = nil
+        lastLineFallback = nil
+        replacedBucketTimes = nil
         preparedChartSource = nil
+        // The body may already have computed the incoming chart's semantics.
+        if semanticsCache?.result.identity != identity { semanticsCache = nil }
         waterfallKey = nil
         waterfallCache.removeAll(keepingCapacity: true)
         waterfallSource = nil
+        // Preparation already populated this on the first heatmap frame.
+        if identity.kind != .heatmap { heatmapRows = nil }
         histogramKey = nil
         histogramCache.removeAll(keepingCapacity: true)
         histogramSource = nil
@@ -498,10 +760,13 @@ final class LivelineRenderState: ObservableObject {
         sankeyKey = nil
         sankeyCache = nil
         sankeySource = nil
+        ganttIndex = nil
         rankSource = nil
         rankDomain = nil
         contourKey = nil
         contourCache = nil
+        calendarPlanKey = nil
+        calendarPlanCache = nil
         paletteCache.removeAll(keepingCapacity: true)
         legendGutterCache.removeAll(keepingCapacity: true)
         accessibilityModelKey = nil
@@ -620,6 +885,33 @@ struct LivelineContourKey: Equatable {
 struct LivelineDistributionProfileKey: Hashable {
     var series: [LivelineDistributionSeries]
     var bandwidth: Double?
+}
+
+/// Holds the values themselves: comparing an unchanged array is one buffer check,
+/// and a buffer the key keeps alive can neither be edited in place nor reused.
+struct LivelineCalendarPlanKey: Equatable {
+    var values: [LivelineCalendarValue]
+    var showsMonthLabels: Bool
+    // Two autoupdating calendars, zones or locales compare equal even after the
+    // user changes the setting behind them, so compare what each resolves to.
+    var calendar: Calendar.Identifier
+    var locale: String
+    var timeZone: String
+    var offsetAtFirstValue: Int?
+    var firstWeekday: Int
+
+    init(values: [LivelineCalendarValue], style: LivelineCalendarHeatmapStyle) {
+        self.values = values
+        showsMonthLabels = style.showsMonthLabels
+        calendar = style.calendar.identifier
+        locale = (style.calendar.locale ?? .current).identifier
+        let zone = style.calendar.timeZone
+        timeZone = zone.identifier
+        // Fixed offsets can share a minute-rounded identifier. Compare the
+        // exact offset at a stable input date, independent of the wall clock.
+        offsetAtFirstValue = values.first.map { zone.secondsFromGMT(for: $0.date) }
+        firstWeekday = style.calendar.firstWeekday
+    }
 }
 
 struct LivelineLegendGutterKey: Hashable {

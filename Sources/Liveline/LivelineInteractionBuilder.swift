@@ -16,14 +16,18 @@ enum LivelineInteractionBuilder {
         displayScale: CGFloat? = nil,
         state: LivelineRenderState? = nil
     ) -> LivelineInteractionSnapshot {
-        LivelineInteractionSnapshot(
+        var snapshot = LivelineInteractionSnapshot(
             layout: layout,
             points: behavior == .discrete
                 ? prepared.hoverPoints.livelineVisible(in: selectableRange(for: content, in: layout))
                 : prepared.hoverPoints,
             behavior: behavior,
             isEnabled: configuration.resolvesTooltipSelection,
-            targets: includeTargets ? targets(
+            targetScope: targetScope(for: content, at: targetLocation),
+            centeredStackBounds: centeredStackBounds(for: content, prepared: prepared)
+        )
+        if includeTargets {
+            snapshot.targets = targets(
                 content: content,
                 prepared: prepared,
                 layout: layout,
@@ -33,11 +37,11 @@ enum LivelineInteractionBuilder {
                 targetLocation: targetLocation,
                 textScale: textScale,
                 displayScale: displayScale,
-                state: state
-            ) : [],
-            targetScope: targetScope(for: content, at: targetLocation),
-            centeredStackBounds: centeredStackBounds(for: content, prepared: prepared)
-        )
+                state: state,
+                recordMarks: { snapshot.hoverMarks = $0 }
+            )
+        }
+        return snapshot
     }
 
     private static func centeredStackBounds(
@@ -63,10 +67,13 @@ enum LivelineInteractionBuilder {
     ) -> LivelineInteractionSnapshot.TargetScope {
         guard let location else { return .all }
         switch content {
-        case .advanced(.contour), .timeline, .heatmap, .histogram, .treemap:
+        case .advanced(.contour), .advanced(.calendarHeatmap), .timeline, .heatmap, .histogram, .treemap:
             return .location(location)
-        case .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
+        case .candle, .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
             return .x(location.x)
+        case .advanced(.ecdf), .advanced(.gantt), .advanced(.parallelCoordinates), .advanced(.marketDepth),
+             .advanced(.renko), .advanced(.ternary):
+            return .location(location)
         default:
             return .all
         }
@@ -82,7 +89,8 @@ enum LivelineInteractionBuilder {
         targetLocation: CGPoint?,
         textScale: LivelineTextScale,
         displayScale: CGFloat?,
-        state: LivelineRenderState?
+        state: LivelineRenderState?,
+        recordMarks: ([LivelineAdvancedInteractionBuilder.DirectMark]) -> Void
     ) -> [LivelineInteractionTarget] {
         let value = configuration.formatValue
         let time = configuration.formatTime
@@ -245,7 +253,7 @@ enum LivelineInteractionBuilder {
             let visible = cells.livelineVisible(in: layout.visibleRange)
             let geometry = LivelineRenderer.heatmapGeometry(
                 cells: visible,
-                totalRowCount: cells.livelineRowCount(rowLabels: style.rowLabels),
+                totalRowCount: cells.livelineRowCount(rowLabels: style.rowLabels, state: state),
                 style: style,
                 layout: layout,
                 palette: palette,
@@ -362,7 +370,8 @@ enum LivelineInteractionBuilder {
             }
 
         case let .histogram(values, style):
-            let bins = LivelineMath.histogramBins(values: values, binning: style.binning)
+            let bins = state?.histogramBins(values: values, binning: style.binning)
+                ?? LivelineMath.histogramBins(values: values, binning: style.binning)
             let geometry = LivelineRenderer.histogramGeometry(
                 bins: bins,
                 style: style,
@@ -538,7 +547,8 @@ enum LivelineInteractionBuilder {
                 targetLocation: targetLocation,
                 textScale: textScale,
                 displayScale: displayScale,
-                state: state
+                state: state,
+                recordMarks: recordMarks
             )
 
         case let .candle(_, _, candles, candleWidth, liveCandle, lineData, _):
@@ -565,7 +575,8 @@ enum LivelineInteractionBuilder {
                     LivelineMath.candleIsVisible($0, width: candleWidth, in: visibleRange) ? $0 : nil
                 }
             )
-            return visible.map { candle in
+            let candidates = candleCandidates(visible, width: candleWidth, nearestTo: targetLocation, layout: layout)
+            return candidates.map { candle in
                 let color = LivelineRenderer.candleColor(isUp: candle.close >= candle.open).color
                 let centerTime = candle.time + candleWidth / 2
                 return xTarget(
@@ -618,6 +629,43 @@ enum LivelineInteractionBuilder {
         }
     }
 
+    /// Search the same projected centres the resolver compares. Keep both
+    /// neighbours in time order so an exact tie still selects the earlier one.
+    private static func candleCandidates(
+        _ candles: [LivelineCandle],
+        width: TimeInterval,
+        nearestTo location: CGPoint?,
+        layout: LivelineLayout
+    ) -> [LivelineCandle] {
+        guard let location, candles.count > 1 else { return candles }
+        func centerX(_ index: Int) -> CGFloat {
+            layout.x(for: candles[index].time + width / 2)
+        }
+
+        var lower = 0
+        var upper = candles.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            let x = centerX(middle)
+            if layout.isRTL ? x > location.x : x < location.x {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        if lower == 0 { return [candles[0]] }
+
+        // Duplicate times or rounding can give several earlier candles the
+        // same distance. The full scan keeps the first of those too.
+        var before = lower - 1
+        let distance = abs(centerX(before) - location.x)
+        while before > 0, abs(centerX(before - 1) - location.x) == distance {
+            before -= 1
+        }
+        if lower == candles.count { return [candles[before]] }
+        return [candles[before], candles[lower]]
+    }
+
     private static func interactionSlice<Element: LivelineTimedDatum>(
         _ elements: [Element],
         nearestTo location: CGPoint?,
@@ -645,7 +693,7 @@ enum LivelineInteractionBuilder {
     /// Rect-region kinds cannot be narrowed by time, but the resolver only ever
     /// selects a mark whose slack-expanded rect contains the pointer. Everything
     /// outside that box would have its rows formatted and then discarded.
-    private static func interactionMarks<Element>(
+    static func interactionMarks<Element>(
         _ marks: [Element],
         nearestTo location: CGPoint?,
         rect: (Element) -> CGRect

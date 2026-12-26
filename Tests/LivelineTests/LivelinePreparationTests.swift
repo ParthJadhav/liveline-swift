@@ -2,6 +2,29 @@ import XCTest
 @testable import Liveline
 
 final class LivelinePreparationTests: XCTestCase {
+    func testBoxPlotNormalizationChecksMutationsBeforeReusingInput() {
+        let points = (0..<100).map { index in
+            LivelineBoxPlotPoint(
+                time: Double(index), minimum: -3, lowerQuartile: 1, median: 1, upperQuartile: 2, maximum: 4
+            )
+        }
+        XCTAssertTrue(LivelineInputNormalizer.boxPlots(points).livelineSharesStorage(with: points))
+
+        var edited = points[50]
+        edited.median = -10
+        edited.maximum = .greatestFiniteMagnitude
+        var invalid = points[60]
+        invalid.lowerQuartile = .nan
+        var late = points[70]
+        late.time = .greatestFiniteMagnitude
+        let result = LivelineInputNormalizer.boxPlots([late, points[50], invalid, edited, points[0]])
+        XCTAssertEqual(result.map(\.time), [0, 50, LivelineScalar.maximumTimeMagnitude])
+        XCTAssertEqual(result[1], LivelineBoxPlotPoint(
+            time: 50, minimum: -10, lowerQuartile: -3, median: 1,
+            upperQuartile: 2, maximum: LivelineScalar.maximumValueMagnitude
+        ))
+    }
+
     func testContentNormalizationOrdersDeduplicatesAndDropsInvalidPoints() throws {
         let content = LivelineChartContent.line(
             data: [
@@ -215,6 +238,115 @@ final class LivelinePreparationTests: XCTestCase {
         )
     }
 
+    func testRepeatingAOneSidedLineFallbackKeepsTheReusableBucket() {
+        var points = (0..<200).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        points.insert(LivelinePoint(time: 160.105, value: 500), at: 161)
+        let content = LivelineChartContent.line(data: points, value: 199)
+        let configuration = LivelineChartConfiguration(window: 60)
+        let state = LivelineRenderState()
+        func prepare(_ left: Double) -> LivelinePreparedChart {
+            LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: left, rightEdge: left + 60,
+                config: configuration, includesLiveValue: false, state: state
+            )
+        }
+
+        let bucket = prepare(100.11)
+        XCTAssertEqual(bucket.rangePointsMaximum, 500)
+        for _ in 0..<3 {
+            XCTAssertEqual(prepare(100.1).rangePointsMaximum, 160)
+        }
+        XCTAssertTrue(prepare(100.11).primaryVisible.livelineSharesStorage(with: bucket.primaryVisible))
+    }
+
+    func testRepeatedExactLineReplacesAnUnusableBucketAndRequiresBothEdges() throws {
+        var points = (0..<200).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        points += [
+            LivelinePoint(time: 98.09, value: -500),
+            LivelinePoint(time: 160.105, value: 500),
+            LivelinePoint(time: 160.125, value: 900),
+        ]
+        points.sort { $0.time < $1.time }
+        let content = LivelineChartContent.line(data: points, value: 199)
+        let configuration = LivelineChartConfiguration(window: 60)
+        let state = LivelineRenderState()
+
+        func prepare(_ left: Double, _ right: Double, using state: LivelineRenderState?) -> LivelinePreparedChart {
+            LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: left, rightEdge: right,
+                config: configuration, includesLiveValue: false, state: state
+            )
+        }
+
+        let key = try XCTUnwrap(LivelineChartPreparer.cacheKey(
+            for: content, hiddenSeries: [], leftEdge: 100.1, rightEdge: 160.1,
+            config: configuration, includesLiveValue: false
+        ))
+        // During motion only the unusable bucket's time bounds are needed.
+        let first = prepare(100.1, 160.1, using: state)
+        let times = try XCTUnwrap(state.replacedLineBucket(for: key))
+        XCTAssertEqual(times, 98.09...160.125)
+        XCTAssertNil(state.preparedChart(for: key))
+        XCTAssertEqual(prepare(100.11, 160.11, using: state).rangePointsMaximum, 500)
+        let returned = prepare(100.1, 160.1, using: state)
+        XCTAssertEqual(returned.rangePointsMaximum, 160)
+        XCTAssertFalse(returned.primaryVisible.livelineSharesStorage(with: first.primaryVisible))
+        let second = prepare(100.1, 160.1, using: state)
+        let third = prepare(100.1, 160.1, using: state)
+        XCTAssertNil(state.preparedChart(for: key))
+        XCTAssertFalse(returned.primaryVisible.livelineSharesStorage(with: second.primaryVisible))
+        XCTAssertTrue(second.primaryVisible.livelineSharesStorage(with: third.primaryVisible))
+        XCTAssertTrue(second.hoverPoints.livelineSharesStorage(with: third.hoverPoints))
+
+        // Check either edge moving by one ULP, crossing both outliers, and returning.
+        var previous = third
+        for (left, right) in [
+            (100.1.nextUp, 160.1), (100.1.nextUp, 160.1.nextUp),
+            (100.11, 160.11), (100.1, 160.1), (100.13, 160.13), (100.11, 160.11),
+        ] {
+            let actual = prepare(left, right, using: state)
+            let expected = prepare(left, right, using: nil)
+            XCTAssertEqual(actual.primaryVisible, expected.primaryVisible)
+            XCTAssertEqual(actual.hoverPoints, expected.hoverPoints)
+            XCTAssertEqual(actual.rangePointsMinimum, expected.rangePointsMinimum)
+            XCTAssertEqual(actual.rangePointsMaximum, expected.rangePointsMaximum)
+            XCTAssertFalse(actual.primaryVisible.livelineSharesStorage(with: previous.primaryVisible))
+            previous = actual
+        }
+        let settled = prepare(100.11, 160.11, using: state)
+        XCTAssertFalse(settled.primaryVisible.livelineSharesStorage(with: previous.primaryVisible))
+        XCTAssertTrue(prepare(100.11, 160.11, using: state).primaryVisible.livelineSharesStorage(
+            with: settled.primaryVisible
+        ))
+    }
+
+    func testExactLineInvalidatesOnMutationLiveEdgeAndReconcile() {
+        var points = (0..<200).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        points.insert(LivelinePoint(time: 160.105, value: 500), at: 161)
+        points.insert(LivelinePoint(time: 98.09, value: -500), at: 99)
+        let state = LivelineRenderState()
+        let configuration = LivelineChartConfiguration(window: 60)
+        func prepare(live: Bool = false) -> LivelinePreparedChart {
+            LivelineChartPreparer.prepare(
+                for: .line(data: points, value: 199), hiddenSeries: [], leftEdge: 100.1, rightEdge: 160.1,
+                config: configuration, includesLiveValue: live, state: state
+            )
+        }
+        _ = prepare()
+        let frozen = prepare()
+        XCTAssertTrue(prepare().primaryVisible.livelineSharesStorage(with: frozen.primaryVisible))
+        XCTAssertFalse(prepare(live: true).primaryVisible.livelineSharesStorage(with: frozen.primaryVisible))
+        _ = prepare()
+        let restored = prepare()
+        points[120].value = 999
+        XCTAssertEqual(prepare().rangePointsMaximum, 999)
+        let edited = prepare()
+        XCTAssertFalse(edited.primaryVisible.livelineSharesStorage(with: restored.primaryVisible))
+        XCTAssertTrue(prepare().primaryVisible.livelineSharesStorage(with: edited.primaryVisible))
+        state.reconcile(identity: .init(kind: .bars), anchorValue: 0, window: 60)
+        XCTAssertFalse(prepare().primaryVisible.livelineSharesStorage(with: edited.primaryVisible))
+    }
+
     func testPreparedChartCacheInvalidatesAfterAnInteriorArrayMutation() throws {
         var points = (0..<200).map {
             LivelinePoint(time: Double($0), value: Double($0))
@@ -415,8 +547,7 @@ final class LivelinePreparationTests: XCTestCase {
             let state = LivelineRenderState()
             let configuration = LivelineChartConfiguration()
 
-            func model(for points: [LivelinePoint]) -> LivelineChartAccessibilityModel {
-                let content = LivelineChartContent.line(data: points, value: points.last?.value ?? 0)
+            func model(for content: LivelineChartContent) -> LivelineChartAccessibilityModel {
                 let semantics = content.semantics()
                 let key = LivelineAccessibilityModelKey.make(
                     content: content,
@@ -425,7 +556,7 @@ final class LivelinePreparationTests: XCTestCase {
                     hiddenSeries: [],
                     includeEntries: true
                 )
-                return state.accessibilityModel(for: key, retaining: content) {
+                return state.accessibilityModel(for: key, retaining: content, formatting: configuration.formatting) {
                     LivelineChartAccessibilityModel.make(
                         content: content,
                         semantics: semantics,
@@ -435,13 +566,32 @@ final class LivelinePreparationTests: XCTestCase {
                 }
             }
 
-            let first = model(for: points)
+            let first = model(for: .line(data: points, value: points.last?.value ?? 0))
             let storage = points.livelineStorageIdentity
             points[1].value = 9_999
             XCTAssertNotEqual(points.livelineStorageIdentity, storage)
-            let updated = model(for: points)
+            let updated = model(for: .line(data: points, value: points.last?.value ?? 0))
             XCTAssertEqual(updated.entries[1].value, configuration.formatValue(9_999))
             XCTAssertNotEqual(updated, first)
+
+            var candles = (0..<50).map {
+                LivelineCandleVolume(time: Double($0), open: 3, high: 5, low: 2, close: 4, volume: 10)
+            }
+            state.reconcile(identity: .init(kind: .ohlcVolume), anchorValue: 4, window: 60)
+            _ = model(for: .advanced(.ohlcVolume(candles, .init())))
+            let builds = state.accessibilityModelBuildCount
+            _ = model(for: .advanced(.ohlcVolume(candles.map { $0 }, .init())))
+            XCTAssertEqual(state.accessibilityModelBuildCount, builds)
+
+            // An edit outside the momentum window leaves the latest price unchanged.
+            candles[10].volume += 1
+            _ = model(for: .advanced(.ohlcVolume(candles, .init())))
+            XCTAssertEqual(state.accessibilityModelBuildCount, builds + 1)
+
+            state.reconcile(identity: .init(kind: .line), anchorValue: 4, window: 60)
+            let released = candles.livelineStorageIdentity
+            candles[10].volume += 1
+            XCTAssertEqual(candles.livelineStorageIdentity, released, "A reset must release the cached history")
         }
     }
 
@@ -642,6 +792,70 @@ final class LivelinePreparationTests: XCTestCase {
             return XCTFail("Expected normalized histogram content")
         }
         XCTAssertEqual(repaired, [1, 3])
+    }
+
+    func testProjectedSemanticsMatchFullHistory() {
+        // At 20 samples the outlier suppresses movement. At 21 it leaves the lookback.
+        let outlier = [1e100] + (1...19).map(Double.init)
+        let histories: [[Double]] = [
+            [], [1], [1, 2, 3, 4], [1, 2, 3, 4, 5], [2, 1, 0, -1, -2],
+            [100, 0, 1, 2, 3, 12], Array(outlier.dropLast()), outlier, outlier + [20],
+            Array(repeating: -1e100, count: 500) + (1...20).map { -Double($0) },
+        ]
+        for values in histories {
+            let points = values.enumerated().map { LivelinePoint(time: 10 + Double($0.offset), value: $0.element) }
+            func check(
+                _ content: LivelineChartContent,
+                _ kind: LivelineChartKind,
+                _ capabilities: LivelineChartCapabilities = .discreteCartesian,
+                reference: [LivelinePoint] = points
+            ) {
+                let actual = content.semantics(activeWindow: 2)
+                let context = "\(kind), \(values.count) samples"
+                XCTAssertEqual(actual.identity, LivelineChartIdentity(kind: kind), context)
+                XCTAssertEqual(actual.capabilities, capabilities, context)
+                XCTAssertEqual(actual.currentValue, reference.last?.value ?? 0, context)
+                XCTAssertEqual(actual.momentum, LivelineMath.detectMomentum(points: reference, lookback: 20), context)
+                XCTAssertEqual(actual.earliestTime, reference.first?.time, context)
+                XCTAssertEqual(actual.latestTime, reference.last?.time, context)
+                XCTAssertEqual(actual.sampleCount, reference.count, context)
+            }
+
+            check(.range(data: points.map {
+                .init(time: $0.time, lower: $0.value - 2, upper: $0.value + 2)
+            }, style: .init()), .range, .interpolatedCartesian)
+            check(.bubbles(data: points.map {
+                .init(time: $0.time, value: $0.value, magnitude: 7)
+            }, style: .init()), .bubbles)
+            check(.boxPlots(data: points.map {
+                .init(time: $0.time, minimum: $0.value - 2, lowerQuartile: $0.value - 1,
+                      median: $0.value, upperQuartile: $0.value + 1, maximum: $0.value + 2)
+            }, style: .init()), .boxPlots)
+            check(.errorBars(data: points.map {
+                .init(time: $0.time, value: $0.value, lower: $0.value - 1, upper: $0.value + 2)
+            }, style: .init()), .errorBars)
+            check(.dumbbells(data: points.map {
+                .init(time: $0.time, start: -$0.value, end: $0.value)
+            }, style: .init()), .dumbbells)
+
+            let cells = values.enumerated().map {
+                LivelineHeatmapCell(time: Double($0.offset / 2), row: $0.offset % 2, value: $0.element)
+            }
+            check(.heatmap(data: cells, style: .init()), .heatmap, .timeline,
+                  reference: cells.map { LivelinePoint(time: $0.time, value: $0.value) })
+
+            let stacks = points.map { LivelineStackedPoint(time: $0.time, values: [$0.value, -1]) }
+            for mode in LivelineStackMode.allCases {
+                let primary = stacks.map {
+                    LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: mode))
+                }
+                check(.stackedBars(data: stacks, style: .init(mode: mode)), .stackedBars, reference: primary)
+                for baseline in LivelineStackBaseline.allCases {
+                    check(.stackedAreas(data: stacks, style: .init(mode: mode, baseline: baseline)),
+                          .stackedAreas, baseline == .centered ? .stream : .discreteCartesian, reference: primary)
+                }
+            }
+        }
     }
 
     func testCenteredStackedAreaPreparationCoversTheOffsetStackAndDropsTheValueAxis() {
@@ -1026,6 +1240,78 @@ final class LivelinePreparationTests: XCTestCase {
             LivelineChartContent.bullet(style: LivelineBulletStyle(measure: 5, ranges: [LivelineBulletRange(value: 10)])).fingerprint,
             LivelineChartContent.bullet(style: LivelineBulletStyle(measure: 5, ranges: [LivelineBulletRange(value: 10, label: "")])).fingerprint
         )
+    }
+
+    func testTreemapPreparationReusesEqualCopiesAndInvalidatesOnReparenting() {
+        let state = LivelineRenderState()
+        let configuration = LivelineChartConfiguration()
+        func prepare(_ nodes: [LivelineTreemapNode], showsValues: Bool = true) -> [LivelinePoint] {
+            LivelineChartPreparer.prepare(
+                for: .treemap(nodes: nodes, style: .init(showsValues: showsValues)),
+                hiddenSeries: [],
+                leftEdge: 0,
+                rightEdge: 10,
+                config: configuration,
+                state: state
+            ).rangePoints
+        }
+        var nodes = [
+            LivelineTreemapNode(label: "A", children: [.init(label: "x", value: 2), .init(label: "y", value: 3)]),
+            LivelineTreemapNode(label: "B", children: [.init(label: "z", value: 4)]),
+        ]
+        let first = prepare(nodes)
+        XCTAssertEqual(first.map(\.value), [5, 4])
+        XCTAssertTrue(prepare(nodes).livelineSharesStorage(with: first))
+        let copy = nodes.map { LivelineTreemapNode(label: $0.label, children: $0.children.map { $0 }) }
+        XCTAssertTrue(prepare(copy).livelineSharesStorage(with: first))
+
+        let moved = nodes[0].children.removeLast()
+        nodes[1].children.insert(moved, at: 0)
+        let updated = prepare(nodes)
+        XCTAssertEqual(updated.map(\.value), [2, 7])
+        XCTAssertFalse(prepare(nodes, showsValues: false).livelineSharesStorage(with: updated))
+    }
+
+    func testSunburstKeyRetainsNestedValuesAndDistinguishesEqualTotals() {
+        let configuration = LivelineChartConfiguration()
+        func key(_ nodes: [LivelineSunburstNode], showsValues: Bool = false) -> LivelineAccessibilityModelKey {
+            let content = LivelineChartContent.sunburst(nodes: nodes, style: .init(showsValues: showsValues))
+            return .make(
+                content: content,
+                semantics: content.semantics(),
+                configuration: configuration,
+                hiddenSeries: [],
+                includeEntries: true
+            )
+        }
+        func makeNodes() -> [LivelineSunburstNode] {
+            [.init(label: "A", children: [
+                .init(label: "x", children: [.init(label: "folded", value: 2)]),
+                .init(label: "y", children: [.init(label: "folded", value: 3)]),
+            ])]
+        }
+
+        var nodes = makeNodes()
+        let first = key(nodes)
+        XCTAssertEqual(first, key(makeNodes()))
+        XCTAssertNotEqual(first, key(nodes, showsValues: true))
+
+        // Only the saved key still holds the old buffers after these edits.
+        let roots = nodes.livelineStorageIdentity
+        let children = nodes[0].children.livelineStorageIdentity
+        nodes[0].children[0].children[0].value += 1
+        nodes[0].children[1].children[0].value -= 1
+        XCTAssertNotEqual(roots, nodes.livelineStorageIdentity)
+        XCTAssertNotEqual(children, nodes[0].children.livelineStorageIdentity)
+        let redistributed = key(nodes)
+        XCTAssertEqual(first.currentValue, redistributed.currentValue)
+        XCTAssertNotEqual(first, redistributed)
+
+        nodes[0].children[1].label = "Renamed"
+        let renamed = key(nodes)
+        XCTAssertNotEqual(redistributed, renamed)
+        nodes[0].children[1].id = "new-id"
+        XCTAssertNotEqual(renamed, key(nodes))
     }
 
     func testCategoryContentRebuiltWithTheSameCountIsNotServedFromTheCache() {

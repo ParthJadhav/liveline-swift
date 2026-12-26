@@ -1,34 +1,78 @@
 import SwiftUI
 
+/// Requests frames until the chart has settled, then rests until it is given a
+/// new `wake` token, which every update of the chart carries.
+///
+/// The rest is state of its own so that taking it does not re-evaluate the
+/// chart, which would count as an update and end it.
+private struct LivelineRestingTimeline<Content: View>: View {
+    let renderState: LivelineRenderState
+    let wake: Int?
+    let motion: LivelineMotionPolicy
+    @State var restedWake: Int?
+    @ViewBuilder let content: (TimeInterval) -> Content
+
+    var body: some View {
+        let paused = wake != nil && restedWake == wake
+        TimelineView(.animation(minimumInterval: motion.minimumInterval, paused: paused)) { timeline in
+            content(renderState.frameTimestamp(
+                timeline.date.timeIntervalSince1970, now: Date().timeIntervalSince1970
+            ))
+        }
+        .task(id: wake) { @MainActor in
+            guard let wake, !Task.isCancelled,
+                  renderState.beginTimeline(ifCurrent: wake, at: Date().timeIntervalSince1970)
+            else { return }
+            if restedWake == wake { restedWake = nil }
+            if await renderState.waitForRest(ifCurrent: wake), !Task.isCancelled, renderState.pendingWake == wake {
+                restedWake = wake
+            }
+        }
+    }
+}
+
 extension LivelineChart {
+    var isInspectingChart: Bool {
+        #if os(tvOS)
+        if remoteInspectionActive || remoteChartHasFocus { return true }
+        #endif
+        return interactionSessions.activeLocation != nil || accessibilityIndex != nil
+            || zoomBaseline != nil || panBaseline != nil
+    }
+
     @ViewBuilder
     func chartSurface(
+        timelineInput: Int?,
+        size: CGSize,
         configuration: LivelineChartConfiguration,
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
-        accessibilityModel: LivelineChartAccessibilityModel
+        accessibilityModel: LivelineAccessibilityPresentation
     ) -> some View {
-        if motion.requiresTimeline {
-            TimelineView(.animation(minimumInterval: motion.minimumInterval)) { timeline in
-                chartCanvas(
-                    wallTimestamp: timeline.date.timeIntervalSince1970,
-                    configuration: configuration,
-                    semantics: semantics,
-                    motion: motion,
-                    snapshotElapsedTime: snapshotElapsedTime,
-                    accessibilityModel: accessibilityModel
-                )
-            }
-        } else {
-            chartCanvas(
-                wallTimestamp: Date().timeIntervalSince1970,
+        let wake = renderState.updateTimeline(
+            input: timelineInput, size: size, at: Date().timeIntervalSince1970
+        )
+        let canvas = { (timestamp: TimeInterval) in
+            self.chartCanvas(
+                wallTimestamp: timestamp,
                 configuration: configuration,
                 semantics: semantics,
                 motion: motion,
                 snapshotElapsedTime: snapshotElapsedTime,
                 accessibilityModel: accessibilityModel
             )
+        }
+        if motion.requiresTimeline {
+            if configuration.motion.pausesWhenSettled {
+                LivelineRestingTimeline(renderState: renderState, wake: wake, motion: motion, content: canvas)
+            } else {
+                TimelineView(.animation(minimumInterval: motion.minimumInterval)) { timeline in
+                    canvas(timeline.date.timeIntervalSince1970)
+                }
+            }
+        } else {
+            canvas(Date().timeIntervalSince1970)
         }
     }
 
@@ -38,9 +82,10 @@ extension LivelineChart {
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
-        accessibilityModel: LivelineChartAccessibilityModel
+        accessibilityModel presentation: LivelineAccessibilityPresentation
     ) -> some View {
-        scrubbableChartCanvas(
+        let accessibilityModel = presentation.model
+        return scrubbableChartCanvas(
             wallTimestamp: wallTimestamp,
             configuration: configuration,
             semantics: semantics,
@@ -61,7 +106,7 @@ extension LivelineChart {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityModel.label))
-        .accessibilityValue(Text(accessibilityValue(accessibilityModel)))
+        .accessibilityValue(Text(presentation.spokenValue))
         .accessibilityHint(Text(accessibilityModel.hint))
         .accessibilityAdjustableAction { direction in
             if accessibilityModel.entries.isEmpty,
@@ -336,11 +381,10 @@ extension LivelineChart {
         // The live edge is where the renderer would put the right edge if it
         // were following, which is slightly ahead of the newest sample. Reading
         // it back keeps freezing the viewport from nudging the plot.
-        guard let liveEdge = renderState.liveRightEdge ?? semantics.latestTime,
-              liveEdge.isFinite
-        else {
-            return nil
-        }
+        let edge = renderState.gestureLiveEdge(
+            latest: semantics.latestTime, window: visibleSpan, now: Date().timeIntervalSince1970
+        )
+        guard let liveEdge = edge, liveEdge.isFinite else { return nil }
         let earliest = semantics.earliestTime ?? (liveEdge - activeWindow)
         guard earliest.isFinite, earliest <= liveEdge else { return nil }
         return LivelineViewportLimits.resolve(
@@ -618,14 +662,15 @@ extension LivelineChart {
         if configuration.showsSeriesControls,
            case let .series(series) = content,
            series.count > 1 {
+            let hidden = hiddenSeries
+            let toggleableIDs = LivelineSelectionReconciler.toggleableSeriesIDs(
+                hidden: hidden,
+                availableIDs: series.map(\.id)
+            )
             HStack(spacing: configuration.windowStyle == .text ? 4 : 2) {
                 ForEach(series) { entry in
-                    let visible = !hiddenSeries.contains(entry.id)
-                    let canToggle = LivelineSelectionReconciler.canToggleSeries(
-                        entry.id,
-                        hidden: hiddenSeries,
-                        availableIDs: series.map(\.id)
-                    )
+                    let visible = !hidden.contains(entry.id)
+                    let canToggle = toggleableIDs.contains(entry.id)
                     Button {
                         toggleSeries(entry.id, series: series, configuration: configuration)
                     } label: {

@@ -38,8 +38,9 @@ classifies the changed paths.
   requests and manual full runs.
 - watchOS, tvOS, and visionOS build sequentially in one job. macOS is covered by
   `swift test`; iOS is covered by DocC and the demo UI build.
-- The current iOS UI suite runs once for source or demo changes. Simulator boot
-  overlaps compilation, and diagnostics upload only after failure.
+- The current iOS UI suite runs once for source or demo changes. The runner
+  builds the app and tests before booting the selected simulator so that a
+  cold boot doesn't compete with compilation. Diagnostics upload only on failure.
 - A push to `main` that landed through a pull request is a short post-merge
   package smoke test. A direct source push receives the full suite because it
   has no prior pull-request coverage.

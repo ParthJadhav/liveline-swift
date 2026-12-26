@@ -42,8 +42,8 @@ LivelineChart(data: [LivelinePoint(time: 1, value: 42)])
 Both forms derive the current value from the newest valid timestamp. Times are
 Unix seconds. Nonfinite samples are discarded and the last valid observation
 at each timestamp wins. Pass `data:value:` to display a separate quote.
-For live ingestion, `LivelineDataStream.replace(_:)` and batch append publish
-one bounded update after ordering, duplicate resolution and retention.
+For live ingestion, `LivelineDataStream.replace(_:)` and nonempty batch appends
+publish one bounded update after ordering, duplicate resolution and retention.
 
 ### Public initializer index
 
@@ -422,6 +422,7 @@ Important options:
 | `degen` | `nil` | Enables particle bursts and chart shake. |
 | `loading` | `false` | Shows the breathing loading line. |
 | `paused` | `false` | Freezes animation progress visually. |
+| `motion.pausesWhenSettled` | `false` | Allows the timeline to pause after three seconds of settled animation time. New input resumes drawing. Leave off for formatters that rely on an external clock. |
 | `orderbook` | `nil` | Draws streaming bid/ask size labels behind the line. |
 | `referenceLine` | `nil` | Keeps a horizontal reference value visible, and widens the automatic value range to include it. |
 | `referenceLines` | `[]` | Additional annotation lines on either axis. Draw-time only: they never widen the value range. |
@@ -542,6 +543,12 @@ names, common values, control states, empty state, tooltip rows, VoiceOver
 phrasing, and Audio Graph axes. Caller-provided titles, series labels, dates,
 and values remain the host app's responsibility; use `formatValue` and
 `formatTime` when those need domain-specific localization.
+
+VoiceOver and Switch Control format each entry on its first visit and reuse
+that text until the chart rebuilds its accessibility model. Summaries, axes
+and other chart elements can call the same formatters independently. Keep
+formatters free of side effects and capture units or locale by value when
+every entry should use the same settings.
 
 Time-axis ticks align to UTC by default. To align them with local clock
 boundaries, set `configuration.formatting.timeAxisTimeZone = .current` and
@@ -683,11 +690,25 @@ var body: some View {
 ```
 
 `append(_:)`, `append(contentsOf:)`, `replace(_:)`, and `removeAll()` keep the
-buffer sorted; appending a sample newer than the last is a plain array append,
-and only an out-of-order sample pays for an insert. Because every published
-array holds finite, strictly increasing times, it satisfies the renderer's
-sorted-input fast path, so preparation reuses the buffer instead of sorting a
-copy each frame.
+buffer sorted. Each finite sample and each nonempty batch publishes one snapshot
+after trimming to capacity and retention, even for a repeat or stale sample.
+`consume(_:)` processes each sample before requesting the next one. Use it for
+live feeds and when subscribers rely on per-sample updates.
+
+For catch-up after a reconnect, Swift 6 compilers also support an explicit
+opt-in for `Sendable` sources such as `AsyncStream<LivelinePoint>`:
+
+```swift
+.task { try? await stream.consumeBatched(ticks) }
+```
+
+The first sample schedules a main-actor update immediately. Samples waiting
+when it runs are merged into the current buffer together. Subscribers to
+`$points` can skip intermediate states and receive no update for an unchanged
+batch. Every 4,096 samples, the reader waits for all updates so far to finish,
+including any still being delivered to subscribers. Completion, errors and
+cancellation also wait for queued samples. When switching feeds, cancel and
+await the old consumer before clearing or replacing the buffer.
 
 ## Image export
 

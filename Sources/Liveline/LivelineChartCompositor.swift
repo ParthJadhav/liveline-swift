@@ -76,6 +76,7 @@ extension LivelineRenderer {
                 layout: layout,
                 palette: palette,
                 points: input.prepared.primaryVisible,
+                preparedLineState: state,
                 smoothValue: input.smoothValue,
                 now: input.anchor,
                 includesLiveValue: state.includesLiveValue,
@@ -285,7 +286,7 @@ extension LivelineRenderer {
             let visible = data.livelineVisible(in: layout.visibleRange)
             let geometry = heatmapGeometry(
                 cells: visible,
-                totalRowCount: data.livelineRowCount(rowLabels: style.rowLabels),
+                totalRowCount: data.livelineRowCount(rowLabels: style.rowLabels, state: state),
                 style: style,
                 layout: layout,
                 palette: palette,
@@ -546,11 +547,13 @@ extension LivelineRenderer {
                 alpha: reveal
             )
             if drawDecorations {
+                let showPulse = config.pulse && reveal > 0.6 && !state.isPaused && layout.showsLiveEdge(now: input.anchor)
+                if showPulse, !endpoints.isEmpty { state.keepMoving() }
                 drawSeriesEndpoints(
                     context: &context, layout: layout,
                     endpoints: endpoints,
                     alpha: reveal,
-                    showPulse: config.pulse && reveal > 0.6 && !state.isPaused && layout.showsLiveEdge(now: input.anchor),
+                    showPulse: showPulse,
                     timestamp: input.animationTimestamp,
                     legendSide: config.seriesLegendSide.resolved(isRTL: layout.isRTL),
                     textScale: input.textScale,

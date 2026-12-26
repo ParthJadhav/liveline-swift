@@ -181,6 +181,7 @@ enum LivelineAdvancedAudioGraph {
                     timed(entry.label, continuous: true, entry.points.map { ($0.time, $0.rank) })
                 })
         case .horizon(let points, _):
+            let points = visibleRange.map { points.livelineVisible(in: $0) } ?? points
             return time([
                 timed(LivelineStrings.labelValue, continuous: true, points.map { ($0.time, $0.value) })
             ])
@@ -220,24 +221,29 @@ enum LivelineAdvancedAudioGraph {
                 order: allocated.map(\.label))
         case .network(let nodes, let edges, _):
             let nodeOrder = nodes.map(\.label)
-            var seenNodeIDs: Set<String> = []
-            let connectionSamples = nodes.map { node -> (String, Double) in
-                let ownsIdentifier = seenNodeIDs.insert(node.id).inserted
-                let count = ownsIdentifier
-                    ? edges.filter { $0.source == node.id || $0.target == node.id }.count
-                    : 0
-                return (node.label, Double(count))
+            var firstIndexByID: [String: Int] = [:]
+            for (index, node) in nodes.enumerated() where firstIndexByID[node.id] == nil {
+                firstIndexByID[node.id] = index
             }
-            var labelsByID: [String: String] = [:]
-            for node in nodes where labelsByID[node.id] == nil { labelsByID[node.id] = node.label }
-            let edgeSamples = edges.filter { $0.value > 0 }.map {
-                (
-                    String(
-                        format: LivelineStrings.labelFlowRouteFormat,
-                        labelsByID[$0.source] ?? $0.source,
-                        labelsByID[$0.target] ?? $0.target),
-                    $0.value
-                )
+            var counts = Array(repeating: 0, count: nodes.count)
+            var edgeSamples: [(String, Double)] = []
+            edgeSamples.reserveCapacity(edges.count)
+            for edge in edges {
+                let source = firstIndexByID[edge.source]
+                let target = firstIndexByID[edge.target]
+                // Each edge counts once per distinct endpoint, even before normalization.
+                if let source { counts[source] += 1 }
+                if let target, target != source { counts[target] += 1 }
+
+                guard edge.value > 0 else { continue }
+                let route = String(
+                    format: LivelineStrings.labelFlowRouteFormat,
+                    source.map { nodeOrder[$0] } ?? edge.source,
+                    target.map { nodeOrder[$0] } ?? edge.target)
+                edgeSamples.append((route, edge.value))
+            }
+            let connectionSamples = nodes.indices.map {
+                (nodeOrder[$0], Double(counts[$0]))
             }
             return categories(
                 [
@@ -293,7 +299,8 @@ enum LivelineAdvancedAudioGraph {
                 audioSeries,
                 order: order)
         case .heikinAshi(let series, _):
-            return time(candleSeries(series.candles, timed: timed))
+            let candles = visibleRange.map { series.candles.livelineVisible(in: $0) } ?? series.candles
+            return time(candleSeries(candles, timed: timed))
         case .marketDepth(let levels, _):
             let curve = LivelineAdvancedMath.marketDepthCurve(levels)
             let prices = Array(Set((curve.bids + curve.asks).map(\.time))).sorted()

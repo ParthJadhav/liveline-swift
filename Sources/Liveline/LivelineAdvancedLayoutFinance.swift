@@ -25,7 +25,21 @@ struct LivelineVolumeProfileLayout {
 }
 
 extension LivelineAdvancedLayout {
+    private static func isNormalizedVolumeProfile(_ levels: [LivelinePriceVolume]) -> Bool {
+        var previousPrice = -Double.infinity
+        for level in levels {
+            guard level.price.isFinite, level.price > previousPrice,
+                level.volume.isFinite, level.volume > 0
+            else { return false }
+            previousPrice = level.price
+        }
+        return true
+    }
+
     static func volumeProfileLevels(_ levels: [LivelinePriceVolume]) -> [LivelinePriceVolume] {
+        // Prepared levels already have one positive volume per price.
+        if isNormalizedVolumeProfile(levels) { return levels }
+
         let positive = levels.filter { $0.volume > 0 }
         let scale = max(positive.map(\.volume).max() ?? 0, Double.leastNonzeroMagnitude)
         var volumeByPrice: [Double: Double] = [:]
@@ -338,7 +352,7 @@ extension LivelineAdvancedLayout {
         style: LivelineOHLCVolumeStyle,
         layout: LivelineLayout
     ) -> LivelineOHLCVolumeLayout? {
-        let visible = values.filter { $0.time >= layout.leftEdge - 2 && $0.time <= layout.rightEdge }
+        let visible = values.livelineVisible(in: layout.sampleRange)
         guard !visible.isEmpty else { return nil }
         let plot = LivelineRenderer.advancedPlotRect(layout)
         let volumeHeight = plot.height * style.resolvedVolumeHeightRatio

@@ -48,35 +48,43 @@ extension LivelineAdvancedChartContent {
     }
 
     func accessibilityEntries(
-        formatValue: (Double) -> String,
-        formatTime: (TimeInterval) -> String
-    ) -> [LivelineAccessibilityEntry] {
+        formatValue: @escaping (Double) -> String,
+        formatTime: @escaping (TimeInterval) -> String
+    ) -> LivelineAccessibilityEntries {
+        var entries = LivelineAccessibilityEntries()
+        appendAccessibilityEntries(to: &entries)
+        if !entries.isEmpty {
+            entries.formatting = LivelineChartFormatting(value: formatValue, time: formatTime)
+        }
+        return entries
+    }
+
+    func appendAccessibilityEntries(to entries: inout LivelineAccessibilityEntries) {
         switch self {
         case .ecdf(let series, _):
-            return series.enumerated().flatMap { group, entry in
-                LivelineSampleChartGeometry.cumulative(entry.values).enumerated().map { index, step in
+            for (group, entry) in series.enumerated() {
+                entries.append(LivelineSampleChartGeometry.cumulative(entry.values)) { index, step, format in
                     LivelineAccessibilityEntry(id: "ecdf-\(group)-\(entry.id)-\(index)", label: entry.label,
-                        value: String(format: LivelineStrings.accessibilityECDFFormat, percent(step.probability), formatValue(step.value), step.count))
+                        value: String(format: LivelineStrings.accessibilityECDFFormat, Self.percent(step.probability), format.value(step.value), step.count))
                 }
             }
         case .stripPlot(let series, _):
-            return series.enumerated().flatMap { group, entry in
-                entry.values.enumerated().map { index, value in
-                    LivelineAccessibilityEntry(id: "strip-\(group)-\(entry.id)-\(index)", label: entry.label, value: formatValue(value))
+            for (group, entry) in series.enumerated() {
+                entries.append(entry.values) { index, value, format in
+                    LivelineAccessibilityEntry(id: "strip-\(group)-\(entry.id)-\(index)", label: entry.label, value: format.value(value))
                 }
             }
         case .violin(let series, _), .ridgeline(let series, _):
-            return series.compactMap { series in
-                guard !series.values.isEmpty else { return nil }
-                return LivelineAccessibilityEntry(
+            entries.append(series.filter { !$0.values.isEmpty }) { _, series, format in
+                LivelineAccessibilityEntry(
                     id: series.id,
                     label: series.label,
                     value: String(
                         format: LivelineStrings.accessibilityDistributionFormat,
                         series.values.count,
-                        formatValue(LivelineAdvancedMath.median(series.values)),
-                        formatValue(LivelineAdvancedMath.quantile(series.values, probability: 0.25)),
-                        formatValue(LivelineAdvancedMath.quantile(series.values, probability: 0.75))
+                        format.value(LivelineAdvancedMath.median(series.values)),
+                        format.value(LivelineAdvancedMath.quantile(series.values, probability: 0.25)),
+                        format.value(LivelineAdvancedMath.quantile(series.values, probability: 0.75))
                     )
                 )
             }
@@ -86,23 +94,23 @@ extension LivelineAdvancedChartContent {
                 values, calendar: style.calendar)
             let values = LivelineAdvancedLayout.calendarValuesByDay(
                 supported, calendar: style.calendar).values.sorted { $0.date < $1.date }
-            return values.map {
+            entries.append(values) { _, day, format in
                 LivelineAccessibilityEntry(
-                    id: "calendar-\($0.date.timeIntervalSinceReferenceDate)",
-                    label: $0.label ?? formatTime($0.date.timeIntervalSince1970),
-                    value: formatValue($0.value)
+                    id: "calendar-\(day.date.timeIntervalSinceReferenceDate)",
+                    label: day.label ?? format.time(day.date.timeIntervalSince1970),
+                    value: format.value(day.value)
                 )
             }
 
         case .gantt(let tasks, let style):
             let taskByID = LivelineAdvancedLayout.ganttTasksByID(tasks)
-            return tasks.map { task in
+            entries.append(tasks) { _, task, format in
                 let schedule = String(
                     format: LivelineStrings.accessibilityGanttFormat,
-                    formatTime(task.start),
-                    formatTime(task.end),
-                    formatValue(task.end - task.start),
-                    percent(task.progress)
+                    format.time(task.start),
+                    format.time(task.end),
+                    format.value(task.end - task.start),
+                    Self.percent(task.progress)
                 )
                 let dependencies = style.showsDependencies
                     ? task.dependencyIDs.compactMap { taskByID[$0]?.label }
@@ -121,82 +129,80 @@ extension LivelineAdvancedChartContent {
             }
 
         case .chord(let links, _):
-            let nodeEntries = LivelineAdvancedLayout.chordNodeTotals(links).map {
+            entries.append(LivelineAdvancedLayout.chordNodeTotals(links)) { _, node, format in
                 LivelineAccessibilityEntry(
-                    id: "chord-node-\($0.label)",
-                    label: $0.label,
+                    id: "chord-node-\(node.label)",
+                    label: node.label,
                     value: String(
                         format: LivelineStrings.accessibilityNamedValueFormat,
-                        LivelineStrings.labelTotal, formatValue($0.value))
+                        LivelineStrings.labelTotal, format.value(node.value))
                 )
             }
-            let linkEntries = links.filter { $0.value > 0 }.map {
+            entries.append(links.filter { $0.value > 0 }) { _, link, format in
                 LivelineAccessibilityEntry(
-                    id: $0.id,
-                    label: String(format: LivelineStrings.labelFlowRouteFormat, $0.source, $0.target),
-                    value: formatValue($0.value)
+                    id: link.id,
+                    label: String(format: LivelineStrings.labelFlowRouteFormat, link.source, link.target),
+                    value: format.value(link.value)
                 )
             }
-            return nodeEntries + linkEntries
 
         case .parallelCoordinates(let records, let style):
-            return records.filter { !$0.values.isEmpty }.map { record in
+            entries.append(records.filter { !$0.values.isEmpty }) { _, record, format in
                 let values = record.values.enumerated().map { index, value in
                     String(
                         format: LivelineStrings.accessibilityNamedValueFormat,
                         LivelineAdvancedLayout.axisLabel(style.axisLabels, at: index),
-                        formatValue(value))
+                        format.value(value))
                 }.joined(separator: ", ")
                 return LivelineAccessibilityEntry(id: record.id, label: record.label, value: values)
             }
 
         case .hexbin(let points, let style):
-            return accessibilityHexbins(points: points, style: style).map {
+            entries.append(accessibilityHexbins(points: points, style: style)) { _, cell, format in
                 LivelineAccessibilityEntry(
-                    id: "hexbin-\($0.column)-\($0.row)",
-                    label: $0.count == 1 ? ($0.label ?? LivelineStrings.labelPoint) : LivelineStrings.labelPoint,
+                    id: "hexbin-\(cell.column)-\(cell.row)",
+                    label: cell.count == 1 ? (cell.label ?? LivelineStrings.labelPoint) : LivelineStrings.labelPoint,
                     value: String(
                         format: LivelineStrings.accessibilityNamedValueFormat,
-                        LivelineStrings.labelCount, "\($0.count)")
+                        LivelineStrings.labelCount, "\(cell.count)")
                         + ", " + String(
                             format: LivelineStrings.accessibilityNamedValueFormat,
-                            LivelineStrings.labelWeight, formatValue($0.weight))
+                            LivelineStrings.labelWeight, format.value(cell.weight))
                 )
             }
 
         case .bump(let series, _):
-            return series.flatMap { series in
-                series.points.map {
+            for series in series {
+                entries.append(series.points) { _, point, format in
                     LivelineAccessibilityEntry(
-                        id: "\(series.id)-\($0.time)",
-                        label: "\(series.label), \(formatTime($0.time))",
+                        id: "\(series.id)-\(point.time)",
+                        label: "\(series.label), \(format.time(point.time))",
                         value: String(
                             format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelRank,
-                            formatValue($0.rank))
+                            format.value(point.rank))
                     )
                 }
             }
 
         case .horizon(let points, _):
-            return points.map {
+            entries.append(points) { _, point, format in
                 LivelineAccessibilityEntry(
-                    id: "horizon-\($0.time)", label: formatTime($0.time), value: formatValue($0.value))
+                    id: "horizon-\(point.time)", label: format.time(point.time), value: format.value(point.value))
             }
 
         case .marimekko(let columns, _):
-            return columns.filter { $0.width > 0 && $0.segments.contains { $0.value > 0 } }
-                .flatMap { column in
-                column.segments.filter { $0.value > 0 }.map {
+            for column in columns where column.width > 0 {
+                entries.append(column.segments.filter { $0.value > 0 }) { _, segment, format in
                     LivelineAccessibilityEntry(
-                        id: "\(column.id)-\($0.id)",
-                        label: "\(column.label), \($0.label)",
+                        id: "\(column.id)-\(segment.id)",
+                        label: "\(column.label), \(segment.label)",
                         value: [
                             String(
                                 format: LivelineStrings.accessibilityNamedValueFormat,
-                                LivelineStrings.labelColumnWidth, formatValue(column.width)),
+                                LivelineStrings.labelColumnWidth, format.value(column.width)),
                             String(
                                 format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelSegment,
-                                formatValue($0.value)),
+                                format.value(segment.value)),
                         ].joined(separator: ", ")
                     )
                 }
@@ -205,12 +211,11 @@ extension LivelineAdvancedChartContent {
         case .polarArea(let values, _):
             let positive = values.filter { $0.value > 0 }
             let shares = LivelineAdvancedMath.proportions(positive.map(\.value))
-            return positive.indices.map { index in
-                let value = positive[index]
-                return LivelineAccessibilityEntry(
+            entries.append(positive) { index, value, format in
+                LivelineAccessibilityEntry(
                     id: value.id,
                     label: value.label,
-                    value: "\(formatValue(value.value)), \(percent(shares[index]))"
+                    value: "\(format.value(value.value)), \(Self.percent(shares[index]))"
                 )
             }
 
@@ -221,34 +226,31 @@ extension LivelineAdvancedChartContent {
                 cellCount: style.resolvedColumns * style.resolvedRows
             )
             let shares = LivelineAdvancedMath.proportions(positive.map(\.value))
-            return positive.indices.compactMap { index in
-                guard allocations[index] > 0 else { return nil }
+            entries.append(positive.indices.filter { allocations[$0] > 0 }) { _, index, format in
                 let value = positive[index]
                 return LivelineAccessibilityEntry(
                     id: value.id,
                     label: value.label,
-                    value: "\(formatValue(value.value)), \(percent(shares[index]))"
+                    value: "\(format.value(value.value)), \(Self.percent(shares[index]))"
                 )
             }
 
         case .network(let nodes, let edges, _):
             var labelsByID: [String: String] = [:]
             for node in nodes where labelsByID[node.id] == nil { labelsByID[node.id] = node.label }
-            var seenNodeIDs: Set<String> = []
-            let nodeEntries = nodes.map { node in
-                let ownsIdentifier = seenNodeIDs.insert(node.id).inserted
-                let connections = ownsIdentifier
+            entries.append(nodes) { index, node, format in
+                let connections = nodes.firstIndex { $0.id == node.id } == index
                     ? edges.filter { $0.source == node.id || $0.target == node.id }.count
                     : 0
                 return LivelineAccessibilityEntry(
                     id: node.id,
                     label: node.label,
                     value: String(
-                        format: LivelineStrings.accessibilityNetworkFormat, formatValue(node.weight),
+                        format: LivelineStrings.accessibilityNetworkFormat, format.value(node.weight),
                         connections)
                 )
             }
-            let edgeEntries = edges.filter { $0.value > 0 }.enumerated().map { index, edge in
+            entries.append(edges.filter { $0.value > 0 }) { [labelsByID] index, edge, format in
                 LivelineAccessibilityEntry(
                     id: "network-edge-\(index)-\(edge.source)-\(edge.target)",
                     label: String(
@@ -257,142 +259,140 @@ extension LivelineAdvancedChartContent {
                         labelsByID[edge.target] ?? edge.target),
                     value: String(
                         format: LivelineStrings.accessibilityNamedValueFormat,
-                        LivelineStrings.labelWeight, formatValue(edge.value))
+                        LivelineStrings.labelWeight, format.value(edge.value))
                 )
             }
-            return nodeEntries + edgeEntries
 
         case .contour(let samples, _):
-            return LivelineAdvancedLayout.contourSamplesByCoordinate(samples).map {
+            entries.append(LivelineAdvancedLayout.contourSamplesByCoordinate(samples)) { _, sample, format in
                 LivelineAccessibilityEntry(
-                    id: $0.id,
+                    id: sample.id,
                     label: [
                         String(
                             format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelX,
-                            formatValue($0.x)),
+                            format.value(sample.x)),
                         String(
                             format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelY,
-                            formatValue($0.y)),
+                            format.value(sample.y)),
                     ].joined(separator: ", "),
-                    value: formatValue($0.value)
+                    value: format.value(sample.value)
                 )
             }
 
         case .ternary(let points, let style):
             let axes = LivelineAdvancedLayout.ternaryAxisLabels(style.axisLabels)
-            return points.filter { $0.total > 0 }.map {
-                let proportions = $0.proportions
+            entries.append(points.filter { $0.total > 0 }) { _, point, format in
+                let proportions = point.proportions
                 return LivelineAccessibilityEntry(
-                    id: $0.id,
-                    label: $0.label,
+                    id: point.id,
+                    label: point.label,
                     value: String(
                         format: LivelineStrings.accessibilityTernaryFormat,
-                        axes[0], percent(proportions.a),
-                        axes[1], percent(proportions.b),
-                        axes[2], percent(proportions.c)
+                        axes[0], Self.percent(proportions.a),
+                        axes[1], Self.percent(proportions.b),
+                        axes[2], Self.percent(proportions.c)
                     ) + ", " + String(
                         format: LivelineStrings.accessibilityNamedValueFormat,
-                        LivelineStrings.labelMagnitude, formatValue($0.magnitude))
+                        LivelineStrings.labelMagnitude, format.value(point.magnitude))
                 )
             }
 
         case .volumeProfile(let levels, _):
-            return LivelineAdvancedLayout.volumeProfileLevels(levels).map {
+            entries.append(LivelineAdvancedLayout.volumeProfileLevels(levels)) { _, level, format in
                 LivelineAccessibilityEntry(
-                    id: "volume-profile-\($0.price)",
+                    id: "volume-profile-\(level.price)",
                     label: String(
                         format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelPrice,
-                        formatValue($0.price)),
+                        format.value(level.price)),
                     value: String(
                         format: LivelineStrings.accessibilityNamedValueFormat, LivelineStrings.labelVolume,
-                        formatValue($0.volume))
+                        format.value(level.volume))
                 )
             }
 
         case .renko(let series, let style):
-            return series.bricks
-                .enumerated().map { index, brick in
-                    var value = String(
-                        format: LivelineStrings.accessibilityBrickFormat,
-                        brick.isRising ? LivelineStrings.labelRising : LivelineStrings.labelFalling,
-                        formatValue(brick.open),
-                        formatValue(brick.close)
-                    )
-                    if style.showsWicks {
-                        value += ", " + [
-                            String(
-                                format: LivelineStrings.accessibilityNamedValueFormat,
-                                LivelineStrings.labelHigh, formatValue(brick.sourceHigh)),
-                            String(
-                                format: LivelineStrings.accessibilityNamedValueFormat,
-                                LivelineStrings.labelLow, formatValue(brick.sourceLow)),
-                        ].joined(separator: ", ")
-                    }
-                    return LivelineAccessibilityEntry(
-                        id: "renko-\(index)",
-                        label: formatTime(brick.time),
-                        value: value
-                    )
+            entries.append(series.bricks) { index, brick, format in
+                var value = String(
+                    format: LivelineStrings.accessibilityBrickFormat,
+                    brick.isRising ? LivelineStrings.labelRising : LivelineStrings.labelFalling,
+                    format.value(brick.open),
+                    format.value(brick.close)
+                )
+                if style.showsWicks {
+                    value += ", " + [
+                        String(
+                            format: LivelineStrings.accessibilityNamedValueFormat,
+                            LivelineStrings.labelHigh, format.value(brick.sourceHigh)),
+                        String(
+                            format: LivelineStrings.accessibilityNamedValueFormat,
+                            LivelineStrings.labelLow, format.value(brick.sourceLow)),
+                    ].joined(separator: ", ")
                 }
+                return LivelineAccessibilityEntry(
+                    id: "renko-\(index)",
+                    label: format.time(brick.time),
+                    value: value
+                )
+            }
 
         case .heikinAshi(let series, _):
-            return series.candles.map { candle in
+            entries.append(series.candles) { _, candle, format in
                 LivelineAccessibilityEntry(
                     id: "heikin-\(candle.time)",
-                    label: formatTime(candle.time),
-                    value: ohlcDescription(candle, formatValue: formatValue)
+                    label: format.time(candle.time),
+                    value: Self.ohlcDescription(candle, formatValue: format.value)
                 )
             }
 
         case .marketDepth(let levels, _):
             let curve = LivelineAdvancedMath.marketDepthCurve(levels)
-            return [
+            for (side, points) in [
                 (LivelineStrings.labelBid, curve.bids),
                 (LivelineStrings.labelAsk, curve.asks),
-            ].flatMap { side, points in
-                points.map {
+            ] {
+                entries.append(points) { _, point, format in
                     LivelineAccessibilityEntry(
-                        id: "depth-\(side)-\($0.time)",
+                        id: "depth-\(side)-\(point.time)",
                         label: side + ", " + String(
                             format: LivelineStrings.accessibilityNamedValueFormat,
-                            LivelineStrings.labelPrice, formatValue($0.time)),
+                            LivelineStrings.labelPrice, format.value(point.time)),
                         value: String(
                             format: LivelineStrings.accessibilityNamedValueFormat,
-                            LivelineStrings.labelVolume, formatValue($0.value))
+                            LivelineStrings.labelVolume, format.value(point.value))
                     )
                 }
             }
 
         case .ohlcVolume(let values, _):
-            return values.map {
+            entries.append(values) { _, value, format in
                 let candle = LivelineCandle(
-                    time: $0.time, open: $0.open, high: $0.high, low: $0.low, close: $0.close)
+                    time: value.time, open: value.open, high: value.high, low: value.low, close: value.close)
                 return LivelineAccessibilityEntry(
-                    id: "ohlc-volume-\($0.time)",
-                    label: formatTime($0.time),
+                    id: "ohlc-volume-\(value.time)",
+                    label: format.time(value.time),
                     value: String(
                         format: LivelineStrings.accessibilityCandleVolumeFormat,
-                        ohlcDescription(candle, formatValue: formatValue),
-                        formatValue($0.volume)
+                        Self.ohlcDescription(candle, formatValue: format.value),
+                        format.value(value.volume)
                     )
                 )
             }
 
         case .pointAndFigure(let series, _):
-            return series.columns.map {
+            entries.append(series.columns) { _, column, format in
                 LivelineAccessibilityEntry(
-                    id: "point-figure-\($0.index)",
+                    id: "point-figure-\(column.index)",
                     label: String(
                         format: LivelineStrings.accessibilityPointFigureLabelFormat,
-                        $0.isRising ? LivelineStrings.labelRising : LivelineStrings.labelFalling,
-                        $0.isRising ? "X" : "O",
-                        $0.index + 1
+                        column.isRising ? LivelineStrings.labelRising : LivelineStrings.labelFalling,
+                        column.isRising ? "X" : "O",
+                        column.index + 1
                     ),
                     value: String(
                         format: LivelineStrings.accessibilityRangeBoxesFormat,
-                        formatValue($0.low),
-                        formatValue($0.high),
-                        $0.boxCount
+                        format.value(column.low),
+                        format.value(column.high),
+                        column.boxCount
                     )
                 )
             }
@@ -492,7 +492,7 @@ extension LivelineAdvancedChartContent {
         )
     }
 
-    private func percent(_ value: Double) -> String {
+    private static func percent(_ value: Double) -> String {
         String(
             format: LivelineStrings.accessibilityPercentFormat,
             (value * 100).formatted(.number.precision(.fractionLength(1)))
@@ -506,7 +506,7 @@ extension LivelineAdvancedChartContent {
         LivelineAdvancedLayout.hexbinCellsForInspection(points: points, style: style)
     }
 
-    private func ohlcDescription(_ candle: LivelineCandle, formatValue: (Double) -> String) -> String {
+    private static func ohlcDescription(_ candle: LivelineCandle, formatValue: (Double) -> String) -> String {
         String(
             format: LivelineStrings.accessibilityCandleValueFormat,
             formatValue(candle.open),
