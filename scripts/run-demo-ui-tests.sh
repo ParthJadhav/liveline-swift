@@ -74,17 +74,36 @@ PY
 IFS='|' read -r device_id runtime_id device_name < "$ARTIFACT_DIR/destination.txt"
 echo "Running LivelineDemoUITests on $device_name ($runtime_id)"
 
-# Begin migration while Xcode loads the project. A single test action builds
-# and runs the suite, so we only resolve the destination and package once.
-boot_log="$ARTIFACT_DIR/$ARTIFACT_NAME-boot.log"
-xcrun simctl bootstatus "$device_id" -b > "$boot_log" 2>&1 &
-boot_pid=$!
-
+build_log="$ARTIFACT_DIR/$ARTIFACT_NAME-build.log"
 test_log="$ARTIFACT_DIR/$ARTIFACT_NAME-test.log"
 result_bundle="$ARTIFACT_DIR/$ARTIFACT_NAME.xcresult"
 
 set +e
-xcodebuild -quiet test \
+set -o pipefail
+xcodebuild -quiet build-for-testing \
+  -project "$PROJECT" \
+  -scheme LivelineDemo \
+  -destination "platform=iOS Simulator,id=$device_id" \
+  -derivedDataPath "$DERIVED_DATA" \
+  -enableCodeCoverage NO \
+  -parallel-testing-enabled NO \
+  COMPILER_INDEX_STORE_ENABLE=NO \
+  2>&1 | tee "$build_log"
+build_status=${PIPESTATUS[0]}
+set -e
+
+if [[ $build_status -ne 0 ]]; then
+  exit "$build_status"
+fi
+
+# A cold simulator competes with Xcode during build-for-testing on hosted Macs.
+# bootstatus -b starts the selected device if needed and waits for readiness.
+echo "Waiting for $device_name before test-without-building"
+xcrun simctl bootstatus "$device_id" -b
+
+set +e
+set -o pipefail
+xcodebuild -quiet test-without-building \
   -project "$PROJECT" \
   -scheme LivelineDemo \
   -destination "platform=iOS Simulator,id=$device_id" \
@@ -92,18 +111,11 @@ xcodebuild -quiet test \
   -resultBundlePath "$result_bundle" \
   -enableCodeCoverage NO \
   -parallel-testing-enabled NO \
-  COMPILER_INDEX_STORE_ENABLE=NO \
   -only-testing:LivelineDemoUITests \
   2>&1 | tee "$test_log"
-test_status=$?
+test_status=${PIPESTATUS[0]}
 set -e
 
-boot_status=0
-wait "$boot_pid" || boot_status=$?
-if [[ $boot_status -ne 0 ]]; then
-  cat "$boot_log" >&2
-  exit "$boot_status"
-fi
 if [[ $test_status -ne 0 ]]; then
   xcrun simctl io "$device_id" screenshot \
     "$ARTIFACT_DIR/$ARTIFACT_NAME-failure.png" || true
