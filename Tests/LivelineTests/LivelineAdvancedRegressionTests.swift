@@ -34,6 +34,30 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         }
     }
 
+    func testChordRibbonsAndTooltipsUseSourceArcColorsInFirstSeenOrder() {
+        let links = [
+            LivelineChordLink(source: "ignored", target: "B", value: 0),
+            LivelineChordLink(source: "C", target: "A", value: 1),
+            LivelineChordLink(source: "B", target: "A", value: 2),
+            LivelineChordLink(source: "A", target: "A", value: 3),
+            LivelineChordLink(source: "B", target: "A", value: 4),
+            LivelineChordLink(source: "C", target: "B", value: 5),
+        ]
+        let style = LivelineChordStyle(colors: [.red, .green, .blue])
+        let geometry = LivelineAdvancedLayout.chord(
+            links: links, style: style, layout: layout, textScale: .standard)
+        XCTAssertEqual(geometry.arcs.map(\.label), ["C", "A", "B"])
+        XCTAssertEqual(geometry.ribbons.map(\.sourceArcIndex), [0, 2, 1, 2, 0])
+
+        let targets = LivelineAdvancedInteractionBuilder.targets(
+            content: .chord(links, style), layout: layout,
+            palette: .resolve(accent: .blue, mode: .light, lineWidth: 2),
+            configuration: .init(), targetLocation: nil, textScale: .standard)
+        let ribbons = targets.prefix(geometry.ribbons.count)
+        XCTAssertEqual(ribbons.map { $0.selection.hover.time }, [0, 1, 2, 3, 4])
+        XCTAssertEqual(ribbons.compactMap { $0.selection.rows.first?.color }, [.red, .blue, .green, .blue, .red])
+    }
+
     func testFinancialGeometryUsesTheActualPositiveMaximum() throws {
         let style = LivelineVolumeProfileStyle(showsValues: false)
         let profile = LivelineAdvancedLayout.volumeProfile(
