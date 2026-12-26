@@ -618,14 +618,15 @@ extension LivelineChart {
         if configuration.showsSeriesControls,
            case let .series(series) = content,
            series.count > 1 {
+            let hidden = hiddenSeries
+            let toggleableIDs = LivelineSelectionReconciler.toggleableSeriesIDs(
+                hidden: hidden,
+                availableIDs: series.map(\.id)
+            )
             HStack(spacing: configuration.windowStyle == .text ? 4 : 2) {
                 ForEach(series) { entry in
-                    let visible = !hiddenSeries.contains(entry.id)
-                    let canToggle = LivelineSelectionReconciler.canToggleSeries(
-                        entry.id,
-                        hidden: hiddenSeries,
-                        availableIDs: series.map(\.id)
-                    )
+                    let visible = !hidden.contains(entry.id)
+                    let canToggle = toggleableIDs.contains(entry.id)
                     Button {
                         toggleSeries(entry.id, series: series, configuration: configuration)
                     } label: {
