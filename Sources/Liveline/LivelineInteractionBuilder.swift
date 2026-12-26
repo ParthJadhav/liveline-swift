@@ -71,7 +71,7 @@ enum LivelineInteractionBuilder {
             return .location(location)
         case .candle, .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
             return .x(location.x)
-        case .advanced(.ecdf), .advanced(.parallelCoordinates), .advanced(.marketDepth),
+        case .advanced(.ecdf), .advanced(.gantt), .advanced(.parallelCoordinates), .advanced(.marketDepth),
              .advanced(.renko), .advanced(.ternary):
             return .location(location)
         default:
