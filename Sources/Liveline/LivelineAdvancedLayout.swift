@@ -174,23 +174,43 @@ extension LivelineAdvancedLayout {
 
 // MARK: - Calendar
 
-struct LivelineCalendarLayout {
+/// The date arithmetic behind a calendar heatmap: which civil days it spans and
+/// what each one shows. It depends only on the values and the calendar, never on
+/// the plot, so `LivelineRenderState` keeps it from frame to frame.
+struct LivelineCalendarPlan {
+    struct Day {
+        /// Civil days from the first day. Days the time zone skipped are absent.
+        var offset: Int
+        var entry: LivelineCalendarValue?
+        /// Set on the first day drawn in each month.
+        var monthLabel: String?
+    }
+
     var calendar: Calendar
     var firstDay: Date
     var totalDays: Int
     /// Weekday slots before the first day, so day 0 lands on its real weekday row.
     var leadingOffset: Int
+    var maximumValue: Double
+    var days: [Day]
+    /// Starts at Sunday, whatever the calendar's first weekday.
+    var weekdaySymbols: [String]
+}
+
+struct LivelineCalendarLayout {
+    var plan: LivelineCalendarPlan
     var body: CGRect
     var cell: CGFloat
     var spacing: CGFloat
     var originX: CGFloat
-    var maximumValue: Double
     var weekCount: Int
     var isRTL: Bool
 
-    /// `dayOffset` counts civil days from `firstDay`.
+    var totalDays: Int { plan.totalDays }
+
+    /// `dayOffset` counts civil days from the plan's `firstDay`.
     func rect(dayOffset: Int) -> CGRect {
-        let index = dayOffset + leadingOffset
+        let index = dayOffset + plan.leadingOffset
         let logicalColumn = index / 7
         let column = isRTL ? weekCount - 1 - logicalColumn : logicalColumn
         return CGRect(
@@ -234,11 +254,21 @@ extension LivelineAdvancedLayout {
     /// The start of the civil day `offset` days after the one containing `date`,
     /// or nil if the calendar's time zone skipped that day.
     static func calendarDay(_ offset: Int, from date: Date, calendar: Calendar) -> Date? {
+        calendarDays(CollectionOfOne(offset), from: date, calendar: calendar)[0]
+    }
+
+    /// ``calendarDay(_:from:calendar:)`` for several offsets from one date.
+    static func calendarDays(
+        _ offsets: some Collection<Int>, from date: Date, calendar: Calendar
+    ) -> [Date?] {
         let gmt = gmt(calendar)
-        return civilDay(of: date, from: calendar, to: gmt)
-            .flatMap { gmt.date(byAdding: .day, value: offset, to: $0) }
-            .flatMap { civilDay(of: $0, from: gmt, to: calendar) }
-            .map(calendar.startOfDay(for:))
+        let origin = civilDay(of: date, from: calendar, to: gmt)
+        return offsets.map { offset in
+            origin
+                .flatMap { gmt.date(byAdding: .day, value: offset, to: $0) }
+                .flatMap { civilDay(of: $0, from: gmt, to: calendar) }
+                .map(calendar.startOfDay(for:))
+        }
     }
 
     /// Civil days between the days containing two dates.
@@ -261,16 +291,21 @@ extension LivelineAdvancedLayout {
                 -(maximumCalendarDays - 1), from: last.date, calendar: calendar)
                 ?? calendarDay(-(maximumCalendarDays - 2), from: last.date, calendar: calendar)
         else { return Array(sorted.suffix(maximumCalendarDays)) }
-        return sorted.filter { calendar.startOfDay(for: $0.date) >= firstSupportedDay }
+        // No civil day lasts two days, so only values that close to the first
+        // supported day need the calendar to tell which side of it they are on.
+        return sorted.filter {
+            let distance = $0.date.timeIntervalSince(firstSupportedDay)
+            return abs(distance) > 2 * 86_400
+                ? distance > 0 : calendar.startOfDay(for: $0.date) >= firstSupportedDay
+        }
     }
 
-    static func calendar(
+    static func calendarPlan(
         values: [LivelineCalendarValue],
-        style: LivelineCalendarHeatmapStyle,
-        layout: LivelineLayout,
-        textScale: LivelineTextScale
-    ) -> LivelineCalendarLayout? {
-        var calendar = style.calendar
+        calendar: Calendar,
+        showsMonthLabels: Bool
+    ) -> LivelineCalendarPlan? {
+        var calendar = calendar
         calendar.locale = calendar.locale ?? .current
         let values = calendarValuesInSupportedSpan(values, calendar: calendar)
         guard let firstDate = values.first?.date, let lastDate = values.last?.date else { return nil }
@@ -278,7 +313,49 @@ extension LivelineAdvancedLayout {
         let weekday = calendar.component(.weekday, from: firstDay)
         let leadingOffset = (weekday - calendar.firstWeekday + 7) % 7
         let totalDays = calendarDayOffset(from: firstDate, to: lastDate, calendar: calendar) + 1
-        let weeks = max(Int(ceil(Double(totalDays + leadingOffset) / 7)), 1)
+        let valuesByDay = calendarValuesByDay(values, calendar: calendar)
+
+        let monthFormatter = showsMonthLabels ? DateFormatter() : nil
+        monthFormatter?.locale = calendar.locale
+        monthFormatter?.calendar = calendar
+        monthFormatter?.timeZone = calendar.timeZone
+        monthFormatter?.dateFormat = "MMM"
+        var labelledMonths: Set<[Int?]> = []
+        let days = calendarDays(0..<totalDays, from: firstDay, calendar: calendar)
+            .enumerated().compactMap { offset, date -> LivelineCalendarPlan.Day? in
+                guard let date else { return nil }
+                var day = LivelineCalendarPlan.Day(offset: offset, entry: valuesByDay[date])
+                if let monthFormatter {
+                    let month = calendar.dateComponents([.era, .year, .month], from: date)
+                    if labelledMonths.insert([month.era, month.year, month.month]).inserted {
+                        day.monthLabel = monthFormatter.string(from: date)
+                    }
+                }
+                return day
+            }
+        return LivelineCalendarPlan(
+            calendar: calendar,
+            firstDay: firstDay,
+            totalDays: totalDays,
+            leadingOffset: leadingOffset,
+            maximumValue: max(valuesByDay.values.map(\.value).max() ?? 0, 0.000_001),
+            days: days,
+            weekdaySymbols: calendar.veryShortWeekdaySymbols
+        )
+    }
+
+    static func calendar(
+        values: [LivelineCalendarValue],
+        style: LivelineCalendarHeatmapStyle,
+        layout: LivelineLayout,
+        textScale: LivelineTextScale,
+        state: LivelineRenderState? = nil
+    ) -> LivelineCalendarLayout? {
+        guard let plan = state?.calendarPlan(values: values, style: style)
+            ?? calendarPlan(
+                values: values, calendar: style.calendar, showsMonthLabels: style.showsMonthLabels)
+        else { return nil }
+        let weeks = max(Int(ceil(Double(plan.totalDays + plan.leadingOffset) / 7)), 1)
         let weekdayGutter = style.showsWeekdayLabels ? textScale.scaled(22) : 0
         let monthGutter = style.showsMonthLabels ? textScale.scaled(18) : 0
         let plot = LivelineRenderer.advancedPlotRect(layout)
@@ -300,19 +377,11 @@ extension LivelineAdvancedLayout {
         )
         let usedWidth = cell * CGFloat(weeks) + spacing * CGFloat(max(weeks - 1, 0))
         return LivelineCalendarLayout(
-            calendar: calendar,
-            firstDay: firstDay,
-            totalDays: totalDays,
-            leadingOffset: leadingOffset,
+            plan: plan,
             body: body,
             cell: max(cell, 0.1),
             spacing: spacing,
             originX: body.minX + max((body.width - usedWidth) / 2, 0),
-            maximumValue: max(
-                calendarValuesByDay(values, calendar: calendar).values
-                    .map(\.value).filter { $0 > 0 }.max() ?? 0,
-                0.000_001
-            ),
             weekCount: weeks,
             isRTL: layout.isRTL
         )

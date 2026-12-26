@@ -77,7 +77,7 @@ extension LivelineRenderer {
                 reveal: reveal, textScale: textScale, drawMarks: drawMarks, drawLabels: drawLabels)
         case .calendarHeatmap(let data, let style):
             drawCalendarHeatmap(
-                context: &context, values: data, style: style, layout: layout, palette: palette,
+                context: &context, state: state, values: data, style: style, layout: layout, palette: palette,
                 reveal: reveal, textScale: textScale, drawMarks: drawMarks, drawLabels: drawLabels)
         case .gantt(let data, let style):
             drawGantt(
@@ -319,6 +319,7 @@ extension LivelineRenderer {
 
     static func drawCalendarHeatmap(
         context: inout GraphicsContext,
+        state: LivelineRenderState,
         values: [LivelineCalendarValue],
         style: LivelineCalendarHeatmapStyle,
         layout: LivelineLayout,
@@ -330,49 +331,25 @@ extension LivelineRenderer {
     ) {
         guard
             let geometry = LivelineAdvancedLayout.calendar(
-                values: values, style: style, layout: layout, textScale: textScale)
+                values: values, style: style, layout: layout, textScale: textScale, state: state)
         else { return }
-        let calendar = geometry.calendar
+        let plan = geometry.plan
         let body = geometry.body
-        let valuesByDay = LivelineAdvancedLayout.calendarValuesByDay(values, calendar: calendar)
-        // A DateFormatter costs far more to build than to use, and the month
-        // labels are drawn from inside the day loop. Build it once, and only
-        // when a month label will actually be drawn.
-        let monthFormatter: DateFormatter? = {
-            guard drawLabels, style.showsMonthLabels else { return nil }
-            let formatter = DateFormatter()
-            formatter.locale = calendar.locale
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.dateFormat = "MMM"
-            return formatter
-        }()
+        let radius = min(style.resolvedCornerRadius, geometry.cell / 3)
 
-        var labelledMonths: Set<Int> = []
-        for dayOffset in 0..<geometry.totalDays {
-            guard
-                let date = LivelineAdvancedLayout.calendarDay(
-                    dayOffset, from: geometry.firstDay, calendar: calendar)
-            else { continue }
-            let rect = geometry.rect(dayOffset: dayOffset)
-            let entry = valuesByDay[date]
-            let ratio = max(entry?.value ?? 0, 0) / geometry.maximumValue
-            let color = calendarHeatColor(ratio: ratio, style: style, palette: palette)
+        for day in plan.days {
+            let rect = geometry.rect(dayOffset: day.offset)
             if drawMarks {
-                let radius = min(style.resolvedCornerRadius, geometry.cell / 3)
+                let ratio = max(day.entry?.value ?? 0, 0) / plan.maximumValue
+                let color = calendarHeatColor(ratio: ratio, style: style, palette: palette)
                 context.fill(
                     Path(roundedRect: rect, cornerRadius: radius),
                     with: .color(
-                        color.opacity((entry == nil ? style.resolvedEmptyOpacity : max(0.16, ratio)) * reveal)))
+                        color.opacity((day.entry == nil ? style.resolvedEmptyOpacity : max(0.16, ratio)) * reveal)))
             }
-            guard let monthFormatter else { continue }
-            let monthComponents = calendar.dateComponents([.era, .year, .month], from: date)
-            let monthKey =
-                (monthComponents.era ?? 0) * 100_000 + (monthComponents.year ?? 0) * 100
-                + (monthComponents.month ?? 0)
-            if labelledMonths.insert(monthKey).inserted {
+            if drawLabels, let monthLabel = day.monthLabel {
                 drawText(
-                    monthFormatter.string(from: date), context: &context,
+                    monthLabel, context: &context,
                     at: CGPoint(
                         x: geometry.isRTL ? rect.maxX : rect.minX,
                         y: body.minY - textScale.scaled(6)
@@ -383,11 +360,10 @@ extension LivelineRenderer {
         }
 
         if drawLabels, style.showsWeekdayLabels {
-            let labels = calendar.veryShortWeekdaySymbols
             for row in [0, 2, 4, 6] {
-                let index = (calendar.firstWeekday - 1 + row) % 7
+                let index = (plan.calendar.firstWeekday - 1 + row) % 7
                 drawText(
-                    labels[index], context: &context,
+                    plan.weekdaySymbols[index], context: &context,
                     at: CGPoint(
                         x: geometry.isRTL
                             ? body.maxX + textScale.scaled(5)
