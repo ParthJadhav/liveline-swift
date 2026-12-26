@@ -71,6 +71,13 @@ struct LivelineAudioGraphModel: Equatable {
             visibleRange = nil
         }
 
+        // Normalized samples are in time order, so a binary search finds the
+        // window and the history outside it is never read.
+        func visible<Element: LivelineTimedDatum>(_ data: [Element]) -> [Element] {
+            guard let visibleRange else { return data }
+            return data.livelineVisible(in: visibleRange)
+        }
+
         func timed(
             _ name: String,
             isContinuous: Bool,
@@ -108,24 +115,27 @@ struct LivelineAudioGraphModel: Equatable {
 
         switch content {
         case let .line(data, _), let .steps(data, _, _):
-            series = [timed(LivelineStrings.labelValue, isContinuous: true, data.map { ($0.time, $0.value) })]
+            series = [timed(LivelineStrings.labelValue, isContinuous: true, visible(data).map { ($0.time, $0.value) })]
 
         case let .bars(data, _), let .lollipops(data, _), let .scatter(data, _, _):
-            series = [timed(LivelineStrings.labelValue, isContinuous: false, data.map { ($0.time, $0.value) })]
+            series = [timed(LivelineStrings.labelValue, isContinuous: false, visible(data).map { ($0.time, $0.value) })]
 
         case let .range(data, _):
+            let data = visible(data)
             series = [
                 timed(LivelineStrings.labelLower, isContinuous: true, data.map { ($0.time, $0.lower) }),
                 timed(LivelineStrings.labelUpper, isContinuous: true, data.map { ($0.time, $0.upper) }),
             ]
 
         case let .bubbles(data, _):
+            let data = visible(data)
             series = [
                 timed(LivelineStrings.labelValue, isContinuous: false, data.map { ($0.time, $0.value) }),
                 timed(LivelineStrings.labelMagnitude, isContinuous: false, data.map { ($0.time, $0.magnitude) }),
             ]
 
         case let .boxPlots(data, _):
+            let data = visible(data)
             series = [
                 timed(LivelineStrings.labelMedian, isContinuous: false, data.map { ($0.time, $0.median) }),
                 timed(LivelineStrings.labelMinimum, isContinuous: false, data.map { ($0.time, $0.minimum) }),
@@ -142,6 +152,7 @@ struct LivelineAudioGraphModel: Equatable {
             series = [timed(LivelineStrings.labelTotal, isContinuous: false, segments.map { ($0.time, $0.end) })]
 
         case let .errorBars(data, _):
+            let data = visible(data)
             series = [
                 timed(LivelineStrings.labelValue, isContinuous: false, data.map { ($0.time, $0.value) }),
                 timed(LivelineStrings.labelLower, isContinuous: false, data.map { ($0.time, $0.lower) }),
@@ -149,18 +160,19 @@ struct LivelineAudioGraphModel: Equatable {
             ]
 
         case let .dumbbells(data, _):
+            let data = visible(data)
             series = [
                 timed(LivelineStrings.labelStart, isContinuous: false, data.map { ($0.time, $0.start) }),
                 timed(LivelineStrings.labelEnd, isContinuous: false, data.map { ($0.time, $0.end) }),
             ]
 
         case let .stackedBars(data, style):
-            series = stackedSeries(data, mode: style.mode, isContinuous: false, timed: timed)
+            series = stackedSeries(visible(data), mode: style.mode, isContinuous: false, timed: timed)
 
         case let .stackedAreas(data, style):
             // Sonification reports each layer's own magnitude, which the
             // baseline offset never changes.
-            series = stackedSeries(data, mode: style.mode, isContinuous: true, timed: timed)
+            series = stackedSeries(visible(data), mode: style.mode, isContinuous: true, timed: timed)
 
         case let .timeline(data, _):
             series = [
@@ -172,13 +184,13 @@ struct LivelineAudioGraphModel: Equatable {
             ]
 
         case let .heatmap(data, style):
-            series = (0..<data.livelineRowCount(rowLabels: style.rowLabels)).map { row in
-                timed(
-                    style.rowName(row),
-                    isContinuous: false,
-                    data.filter { $0.row == row }.map { ($0.time, $0.value) }
-                )
-            }
+            // Rows with nothing in the window are absent, as empty series are
+            // removed below.
+            series = Dictionary(grouping: visible(data), by: \.row)
+                .sorted { $0.key < $1.key }
+                .map { row, cells in
+                    timed(style.rowName(row), isContinuous: false, cells.map { ($0.time, $0.value) })
+                }
 
         case let .radar(data, _):
             let points = data.livelineDrawable
@@ -275,9 +287,9 @@ struct LivelineAudioGraphModel: Equatable {
 
         case let .candle(data, _, candles, _, liveCandle, lineData, _):
             if configuration.lineMode, !lineData.isEmpty {
-                series = [timed(LivelineStrings.labelPrice, isContinuous: true, lineData.map { ($0.time, $0.value) })]
+                series = [timed(LivelineStrings.labelPrice, isContinuous: true, visible(lineData).map { ($0.time, $0.value) })]
             } else if !candles.isEmpty || liveCandle != nil {
-                let values = LivelineMath.candles(candles, including: liveCandle)
+                let values = LivelineMath.candles(visible(candles), including: liveCandle)
                 series = [
                     timed(LivelineStrings.labelClose, isContinuous: true, values.map { ($0.time, $0.close) }),
                     timed(LivelineStrings.labelOpen, isContinuous: false, values.map { ($0.time, $0.open) }),
@@ -285,7 +297,7 @@ struct LivelineAudioGraphModel: Equatable {
                     timed(LivelineStrings.labelLow, isContinuous: false, values.map { ($0.time, $0.low) }),
                 ]
             } else {
-                series = [timed(LivelineStrings.labelPrice, isContinuous: true, data.map { ($0.time, $0.value) })]
+                series = [timed(LivelineStrings.labelPrice, isContinuous: true, visible(data).map { ($0.time, $0.value) })]
             }
 
         case let .series(entries):
@@ -295,7 +307,7 @@ struct LivelineAudioGraphModel: Equatable {
                     timed(
                         entry.label ?? entry.id,
                         isContinuous: true,
-                        entry.data.map { ($0.time, $0.value) }
+                        visible(entry.data).map { ($0.time, $0.value) }
                     )
                 }
         }

@@ -12,6 +12,8 @@
   respond faster to hovering and scrubbing by formatting only the selected tooltip.
 - Time reference bands draw at full width in right-to-left layouts, instead of
   shrinking to a hairline or disappearing at the edge of the window.
+- VoiceOver's Audio Graph reads only the samples in the window, so charts with a
+  long history, stacked bars and areas above all, take less work to describe.
 - Stacked areas with `baseline: .centered` sit in the middle of the plot and fill
   its height, instead of leaving a gap on one side. Their `onHover` position is
   now the top of the stack; its value is still the stack total.
