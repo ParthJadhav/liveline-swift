@@ -419,10 +419,7 @@ extension LivelineAdvancedChartContent {
             ] + values.flatMap { [$0.date.timeIntervalSinceReferenceDate, $0.value] }
             count = values.count
         case .gantt(let tasks, let style):
-            identifiers = tasks.flatMap { [$0.id, $0.label] + $0.dependencyIDs }
-            variants = [style.showsDependencies ? 1 : 0]
-                + tasks.flatMap { [$0.start, $0.end, Double($0.lane), $0.progress, Double($0.dependencyIDs.count)] }
-            count = tasks.count
+            return .init(kind: kind, variants: [style.showsDependencies ? 1 : 0], samples: .ganttTasks(tasks))
         case .chord(let links, _):
             identifiers = links.flatMap { [$0.source, $0.target] }
             variants = links.map(\.value)
