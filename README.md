@@ -1,3 +1,5 @@
+<img src="Media/readme/liveline.png" width="80" height="80" alt="" />
+
 # Liveline Swift
 
 A dependency-free SwiftUI chart library for live prices, telemetry and dashboards. Draw
