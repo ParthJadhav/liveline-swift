@@ -490,8 +490,11 @@ public struct LivelineChart: View {
 
         // Read interaction state here so entering inspection wakes a paused
         // timeline even when the location is otherwise read only by Canvas.
-        let canRest = motion.canRest && scenePhase == .active
-            && !includeAccessibilityEntries && !isInspectingChart
+        let canRest = motion.canRest && !includeAccessibilityEntries && !isInspectingChart
+        // A visible UIHostingController can report .background. Observe phase
+        // changes to issue a fresh token, but let rendered frames determine
+        // whether the chart has been still long enough to pause.
+        let _ = canRest ? scenePhase : nil
         let timelineInput = canRest ? renderState.nextTimelineInput() : nil
 
         GeometryReader { proxy in

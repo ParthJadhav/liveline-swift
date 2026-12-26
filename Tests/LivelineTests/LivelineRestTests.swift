@@ -74,6 +74,30 @@ final class LivelineRestTests: XCTestCase {
         XCTAssertTrue(state.rest(ifCurrent: wake))
     }
 
+    func testSceneWakeCannotInheritADeadlineFromBeforeSuspension() throws {
+        let state = LivelineRenderState()
+        let size = CGSize(width: 310, height: 225)
+        // Each phase change supplies a fresh input, even when the size and
+        // data stay fixed. A visible UIKit host can draw in any phase.
+        func phaseChanged(at time: Double) throws -> Int {
+            try XCTUnwrap(state.updateTimeline(input: state.nextTimelineInput(), size: size, at: time))
+        }
+        let visible = try phaseChanged(at: 0)
+        settle(state, startingAt: 0)
+        XCTAssertTrue(state.rest(ifCurrent: visible))
+
+        let suspended = try phaseChanged(at: 4)
+        XCTAssertFalse(state.isResting)
+        XCTAssertFalse(state.rest(ifCurrent: suspended))
+        let resumed = try phaseChanged(at: 604)
+        _ = state.frame(for: 604, isPaused: false)
+        XCTAssertGreaterThan(state.restDelay, 2.9)
+        settle(state, startingAt: 604)
+        XCTAssertFalse(state.rest(ifCurrent: visible))
+        XCTAssertFalse(state.rest(ifCurrent: suspended))
+        XCTAssertTrue(state.rest(ifCurrent: resumed))
+    }
+
     @MainActor
     func testDeadlineWaitsForRenderedFramesAndRechecksMovement() async throws {
         let state = LivelineRenderState()
