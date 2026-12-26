@@ -124,12 +124,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Validate generated project metadata
-        run: |
-          python3 scripts/storybook_manifest.py validate
-          python3 scripts/test_storybook_manifest.py
+      - name: Test the manifest validator
+        run: python3 scripts/test_storybook_manifest.py
 
-      - name: Validate chart visual baselines
+      - name: Validate generated metadata and chart visual baselines
         run: scripts/verify-chart-visuals.sh
 
       - name: Validate Storybook capture scenario overrides
@@ -141,7 +139,10 @@ jobs:
           fi
 
       - name: Validate CI shell scripts
-        run: bash -n scripts/*.sh
+        run: |
+          for script in scripts/*.sh; do
+            bash -n "$script"
+          done
 
   swift-package:
     name: Swift Package

@@ -4,6 +4,7 @@ import XCTest
 @testable import LivelineRender
 
 final class ChartSceneTests: XCTestCase {
+    @MainActor
     func testTimelineItemsMatchThePerItemPeakFormula() {
         let inputs: [[Double]] = [
             RenderOptions().values,
@@ -28,6 +29,7 @@ final class ChartSceneTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testTimelineItemsReadEachValueAFixedNumberOfTimes() {
         let count = 2_000
         let values = ReadCountingValues(count: count)

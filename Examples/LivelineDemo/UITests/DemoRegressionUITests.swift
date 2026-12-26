@@ -10,8 +10,6 @@ final class DemoRegressionUITests: XCTestCase {
     }
 
     override func tearDown() {
-        XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
         app?.terminate()
         app = nil
         super.tearDown()
@@ -21,7 +19,7 @@ final class DemoRegressionUITests: XCTestCase {
         launch(["--storybook-scenario", "does-not-exist"])
 
         XCTAssertTrue(
-            element("storybook-launch-error").waitForExistence(timeout: 5),
+            element("storybook-launch-error").existsOrWait(timeout: 5),
             "An unknown Storybook ID must not fall back to the normal app"
         )
     }
@@ -30,7 +28,7 @@ final class DemoRegressionUITests: XCTestCase {
         launch(["-live-market-timer-tests"])
 
         let scroll = app.scrollViews["live-market-test-scroll"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        XCTAssertTrue(scroll.existsOrWait(timeout: 5))
         let before = diagnosticInt("live-market-update-count")
 
         let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
@@ -50,67 +48,88 @@ final class DemoRegressionUITests: XCTestCase {
         )
     }
 
-    func testStorybookDetectsScrollingOnSupportedIOSVersions() {
+    func testStorybookDetectsScrollingOnSupportedIOSVersions() throws {
         launch(["-storybook-scroll-tests"])
 
         let scroll = app.scrollViews["storybook-scroll"]
         let toggle = app.switches["storybook-dither-toggle"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.tap()
-        XCTAssertEqual(toggle.value as? String, "1")
-        XCTAssertEqual(app.staticTexts["storybook-scroll-active"].label, "false")
-        let enabled = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == 'true'"),
-            object: app.staticTexts["storybook-dither-animated"]
+        XCTAssertTrue(scroll.existsOrWait(timeout: 5))
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in toggle.exists && toggle.isHittable }, object: nil
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 3), .completed)
-        let before = diagnosticInt("storybook-scroll-pause-count")
-
-        scroll.swipeUp(velocity: .slow)
-
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate { [weak self] _, _ in
-                guard let self else { return false }
-                return self.diagnosticInt("storybook-scroll-pause-count", recordsFailure: false) > before
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+        // XCTest can choose a point in the switch's rectangular frame
+        // outside its rounded track. Tap the center of the visible control.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The accessibility value can lag the tap. Verify the switch and the
+        // actual animation state before using the counter as a baseline.
+        let animated = app.staticTexts["storybook-dither-animated"]
+        let enabled = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                toggle.value as? String == "1" && animated.label == "true"
             },
             object: nil
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 3), .completed)
-        let resumed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == 'true'"),
-            object: app.staticTexts["storybook-dither-animated"]
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        XCTAssertEqual(app.staticTexts["storybook-scroll-active"].label, "false")
+        let counter = app.staticTexts["storybook-scroll-pause-count"]
+        let before = try XCTUnwrap(Int(counter.label))
+
+        scroll.swipeUp(velocity: .slow)
+
+        // A nested waitForExistence inside the predicate consumed the polling
+        // budget on busy runners. Read the persistent counter directly.
+        let paused = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                guard let count = Int(counter.label) else { return false }
+                return count > before
+            },
+            object: nil
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [resumed], timeout: 3), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 5), .completed)
+        let resumed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == 'true'"), object: animated
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [resumed], timeout: 5), .completed)
     }
 
     func testStorybookSearchFindsOneNavigableScenario() {
         launch(["--storybook-tab"])
 
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.existsOrWait(timeout: 5))
         search.tap()
         search.typeText("sankey")
 
         let filteredCount = app.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", "1 of [0-9]+ scenarios")
         ).firstMatch
-        XCTAssertTrue(filteredCount.waitForExistence(timeout: 3))
+        XCTAssertTrue(filteredCount.existsOrWait(timeout: 3))
         let card = element("storybook-card-sankey-basic")
-        XCTAssertTrue(card.waitForExistence(timeout: 3))
+        XCTAssertTrue(card.existsOrWait(timeout: 3))
         XCTAssertFalse(element("storybook-card-line-basic-dark").exists)
 
         card.tap()
-        XCTAssertTrue(app.staticTexts["SwiftUI example"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["SwiftUI example"].existsOrWait(timeout: 3))
     }
 
     func testDitherShowcaseRemainsReachableInLandscape() {
-        XCUIDevice.shared.orientation = .landscapeLeft
         launch(["--dither-showcase"])
+        // Rotate only once the app is running and can acknowledge the change.
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
 
         let scroll = app.scrollViews["dither-showcase-scroll"]
         let lastPanel = app.staticTexts["dither-panel-title-radar"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        XCTAssertTrue(scroll.existsOrWait(timeout: 5))
+        let landscape = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                let frame = scroll.frame
+                return frame.width > frame.height
+            },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
 
         XCTAssertTrue(
             scrollToViewport(lastPanel, in: scroll, maximumSwipes: 8),
@@ -123,9 +142,9 @@ final class DemoRegressionUITests: XCTestCase {
 
         let scroll = app.scrollViews["live-demo-scroll"]
         let spread = element("live-spread-chart")
-        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        XCTAssertTrue(scroll.existsOrWait(timeout: 5))
 
-        XCTAssertTrue(spread.waitForExistence(timeout: 5))
+        XCTAssertTrue(spread.existsOrWait(timeout: 5))
         XCTAssertEqual(spread.value as? String, "Dark theme")
         XCTAssertTrue(
             scrollToViewport(spread, in: scroll, maximumSwipes: 12),
@@ -142,8 +161,8 @@ final class DemoRegressionUITests: XCTestCase {
 
         let lightScroll = app.scrollViews["live-demo-scroll"]
         let lightSpread = element("live-spread-chart")
-        XCTAssertTrue(lightScroll.waitForExistence(timeout: 5))
-        XCTAssertTrue(lightSpread.waitForExistence(timeout: 5))
+        XCTAssertTrue(lightScroll.existsOrWait(timeout: 5))
+        XCTAssertTrue(lightSpread.existsOrWait(timeout: 5))
         XCTAssertEqual(lightSpread.value as? String, "Light theme")
         XCTAssertTrue(
             scrollToViewport(lightSpread, in: lightScroll, maximumSwipes: 12),
@@ -165,7 +184,7 @@ final class DemoRegressionUITests: XCTestCase {
         ])
 
         let control = app.buttons["liveline-window-15s"]
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        XCTAssertTrue(control.existsOrWait(timeout: 5))
         XCTAssertEqual(control.label, "15s")
         XCTAssertGreaterThanOrEqual(control.frame.width, 44)
         XCTAssertGreaterThanOrEqual(control.frame.height, 44)
@@ -180,7 +199,7 @@ final class DemoRegressionUITests: XCTestCase {
         let alpha = app.buttons["liveline-series-alpha"]
         let beta = app.buttons["liveline-series-beta"]
         let gamma = app.buttons["liveline-series-gamma"]
-        XCTAssertTrue(alpha.waitForExistence(timeout: 5))
+        XCTAssertTrue(alpha.existsOrWait(timeout: 5))
         XCTAssertEqual(alpha.label, "Alpha")
         XCTAssertEqual(alpha.value as? String, "Visible")
         XCTAssertTrue(alpha.isSelected)
@@ -205,7 +224,7 @@ final class DemoRegressionUITests: XCTestCase {
 
         let candle = app.buttons["liveline-mode-candle"]
         let line = app.buttons["liveline-mode-line"]
-        XCTAssertTrue(candle.waitForExistence(timeout: 5))
+        XCTAssertTrue(candle.existsOrWait(timeout: 5))
         XCTAssertTrue(line.exists)
         XCTAssertEqual(candle.label, "Candle")
         XCTAssertEqual(line.label, "Line")
@@ -261,20 +280,20 @@ final class DemoRegressionUITests: XCTestCase {
             && intersection.height >= min(24, elementFrame.height)
     }
 
-    private func diagnosticInt(_ identifier: String, recordsFailure: Bool = true) -> Int {
+    private func diagnosticInt(_ identifier: String) -> Int {
         let diagnostic = app.staticTexts[identifier]
-        guard diagnostic.waitForExistence(timeout: recordsFailure ? 2 : 0.1) else {
-            if recordsFailure {
-                XCTFail("Missing diagnostic \(identifier)")
-            }
-            return 0
-        }
+        XCTAssertTrue(diagnostic.existsOrWait(timeout: 2))
         guard let value = Int(diagnostic.label) else {
-            if recordsFailure {
-                XCTFail("Expected integer diagnostic for \(identifier), got \(diagnostic.label)")
-            }
+            XCTFail("Expected integer diagnostic for \(identifier), got \(diagnostic.label)")
             return 0
         }
         return value
+    }
+}
+
+extension XCUIElement {
+    // XCTest waits for its first poll even when the element is already present.
+    func existsOrWait(timeout: TimeInterval) -> Bool {
+        exists || waitForExistence(timeout: timeout)
     }
 }

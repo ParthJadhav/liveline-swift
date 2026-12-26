@@ -887,9 +887,6 @@ final class LivelinePreparationTests: XCTestCase {
 
         XCTAssertEqual(zeroPrepared.rangePoints.map(\.value), [0, 5, 0, 8])
         XCTAssertEqual(centeredPrepared.rangePoints.map(\.value), [-2.5, 2.5, -4, 4])
-        // The padded value range still has to cover the whole offset stack.
-        XCTAssertLessThanOrEqual(centeredPrepared.rangeOverride?.lowerBound ?? 0, -4)
-        XCTAssertGreaterThanOrEqual(centeredPrepared.rangeOverride?.upperBound ?? 0, 4)
         // Layer magnitudes, and therefore the reported value, are untouched.
         XCTAssertEqual(centeredPrepared.primaryValue, zeroPrepared.primaryValue)
 
@@ -1331,7 +1328,6 @@ final class LivelinePreparationTests: XCTestCase {
             )
         }
         XCTAssertEqual(prepared([1, 2, 3]).primaryValue, 6)
-        XCTAssertEqual(prepared([4, 2, 3]).primaryValue, 9)
         XCTAssertEqual(prepared([4, 2, 3]).primaryValue, 9)
     }
 

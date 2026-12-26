@@ -241,8 +241,11 @@ final class LivelineAnnotationTests: XCTestCase {
             )
         }
 
-        XCTAssertEqual(range(annotated), range(plain))
-        XCTAssertGreaterThan(range(referenced).upperBound, range(plain).upperBound)
+        let baseline = range(plain)
+        XCTAssertLessThan(baseline.lowerBound, 4)
+        XCTAssertGreaterThan(baseline.upperBound, 6)
+        XCTAssertEqual(range(annotated), baseline)
+        XCTAssertGreaterThan(range(referenced).upperBound, baseline.upperBound)
     }
 
     // MARK: - Rendering

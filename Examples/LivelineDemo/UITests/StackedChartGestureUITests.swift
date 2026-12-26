@@ -9,7 +9,7 @@ final class StackedChartGestureUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-stacked-gesture-tests"]
         app.launch()
-        XCTAssertTrue(chart(0).waitForExistence(timeout: 5))
+        XCTAssertTrue(chart(0).existsOrWait(timeout: 5))
     }
 
     func testVerticalDragFromChartCenterScrollsWithoutScrubbing() {
@@ -110,7 +110,7 @@ final class StackedChartGestureUITests: XCTestCase {
 
     private func diagnosticText(_ identifier: String) -> String {
         let element = app.staticTexts[identifier]
-        XCTAssertTrue(element.waitForExistence(timeout: 2))
+        XCTAssertTrue(element.existsOrWait(timeout: 2))
         return element.label
     }
 
@@ -130,6 +130,7 @@ final class StackedChartGestureUITests: XCTestCase {
         line: UInt = #line
     ) {
         let chart = chart(0)
+        if chart.frame.minY < initialChartMinY - minimumDistance { return }
         let expectation = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 chart.frame.minY < initialChartMinY - minimumDistance

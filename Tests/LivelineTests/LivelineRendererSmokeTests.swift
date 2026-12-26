@@ -28,7 +28,8 @@ final class LivelineRendererSmokeTests: XCTestCase {
         ]
         let themes: [LivelineThemeMode] = [.automatic, .light, .dark]
         // Compact, standard and large phone widths.
-        let widths: [CGFloat] = [320, 375, 430]
+        let pinnedWidth: CGFloat = 375
+        let widths: [CGFloat] = [320, pinnedWidth, 430]
         // These draw only data-colored marks and fixed white labels.
         let themeIndependentKinds: Set = ["funnel", "hexbin", "treemap", "volumeProfile"]
         var defaults: [String: (light: [UInt8], dark: [UInt8])] = [:]
@@ -173,7 +174,7 @@ final class LivelineRendererSmokeTests: XCTestCase {
             if case .standard = style { styleName = "standard" } else { styleName = "dither" }
             for (name, view) in views {
                 // The default theme at every width; pinned themes at one.
-                for width in theme == .automatic ? widths : [375] {
+                for width in theme == .automatic ? widths : [pinnedWidth] {
                     let size = CGSize(width: width, height: 220)
                     let tag = "\(name) \(styleName) \(theme) \(Int(width))pt"
                     let light = try renderedPixels(view, size: size, colorScheme: .light)
@@ -186,10 +187,10 @@ final class LivelineRendererSmokeTests: XCTestCase {
                             "Content collapsed: \(tag) in \(scheme)"
                         )
                     }
-                    let key = "\(name) \(styleName) \(Int(width))"
+                    let key = "\(name) \(styleName)"
                     switch theme {
                     case .automatic:
-                        defaults[key] = (light, dark)
+                        if width == pinnedWidth { defaults[key] = (light, dark) }
                         if !themeIndependentKinds.contains(name) {
                             // Even one recolored label clears this; anti-aliasing noise stays under 5.
                             XCTAssertGreaterThan(perceptiblyDifferentPixels(light, dark), 20,

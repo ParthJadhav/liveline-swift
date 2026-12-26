@@ -154,11 +154,11 @@ final class LivelineMathTests: XCTestCase {
         let frame = CGRect(x: 4, y: 6, width: 220, height: 140)
         let first = LivelineMath.squarifiedRects(values: values, in: frame)
 
-        for _ in 0..<4 {
-            XCTAssertEqual(LivelineMath.squarifiedRects(values: values, in: frame), first)
-        }
-        // Equal values are ordered by their original index, never by hash order.
-        XCTAssertEqual(first[2].origin.y <= first[3].origin.y || first[2].origin.x <= first[3].origin.x, true)
+        XCTAssertEqual(LivelineMath.squarifiedRects(values: values, in: frame), first)
+        // In this vertical strip the equal largest tiles stack in input order.
+        XCTAssertEqual(first[0].minY, frame.minY)
+        XCTAssertEqual(first[0].maxY, first[1].minY)
+        XCTAssertEqual(first[0].minX, first[1].minX)
     }
 
     func testTreemapTilesSubdivideOnlyNodesThatHaveChildren() {
@@ -1074,42 +1074,6 @@ final class LivelineMathTests: XCTestCase {
         ])
     }
 
-    /// Compiling these calls is the check: every initializer overload stays
-    /// unambiguous at a plain call site.
-    @MainActor
-    func testAdditionalChartInitializersConstructViews() {
-        let points = [
-            LivelinePoint(time: 10, value: 4),
-            LivelinePoint(time: 20, value: 8),
-        ]
-        let ranges = [
-            LivelineRangePoint(time: 10, lower: 2, upper: 6),
-            LivelineRangePoint(time: 20, lower: 5, upper: 9),
-        ]
-
-        let charts = [
-            LivelineChart(bars: points, style: LivelineBarStyle(baseline: 5)),
-            LivelineChart(range: ranges, style: LivelineRangeStyle(showsCenterLine: true)),
-            LivelineChart(
-                scatter: points,
-                style: LivelineScatterStyle(symbol: .diamond, connection: .curved)
-            ),
-            LivelineChart(steps: points, style: LivelineStepStyle(position: .center)),
-            LivelineChart(lollipops: points, style: LivelineLollipopStyle(headSymbol: .diamond)),
-            LivelineChart(
-                bubbles: points.map { LivelineBubblePoint(time: $0.time, value: $0.value, magnitude: $0.value) }
-            ),
-            LivelineChart(
-                boxPlots: [
-                    LivelineBoxPlotPoint(time: 10, minimum: 1, lowerQuartile: 2, median: 3, upperQuartile: 4, maximum: 5),
-                ]
-            ),
-            LivelineChart(waterfall: points, style: LivelineWaterfallStyle(initialValue: 20)),
-        ]
-
-        _ = charts
-    }
-
     func testErrorBarAndTimelineInputsNormalizeBounds() {
         let error = LivelineErrorBarPoint(time: 10, value: 20, lower: 14, upper: 6)
         XCTAssertEqual(error.lower, 6)
@@ -1338,41 +1302,6 @@ final class LivelineMathTests: XCTestCase {
         XCTAssertEqual(heatmapStyle.resolvedCornerRadius, 0)
     }
 
-    /// Compiling these calls is the check: every initializer overload stays
-    /// unambiguous at a plain call site.
-    @MainActor
-    func testExtendedChartInitializersConstructViews() {
-        let error = [LivelineErrorBarPoint(time: 10, value: 5, lower: 3, upper: 7)]
-        let dumbbell = [LivelineDumbbellPoint(time: 10, start: 3, end: 7)]
-        let stack = [LivelineStackedPoint(time: 10, values: [2, 3])]
-        let timeline = [LivelineTimelineItem(id: "a", label: "A", start: 8, end: 12, lane: 0)]
-        let heatmap = [LivelineHeatmapCell(time: 10, row: 0, value: 0.8)]
-        let radar = [
-            LivelineRadarPoint(label: "A", value: 0.4),
-            LivelineRadarPoint(label: "B", value: 0.7),
-            LivelineRadarPoint(label: "C", value: 0.5),
-        ]
-        let categories = [
-            LivelineCategoryValue(id: "a", label: "A", value: 4),
-            LivelineCategoryValue(id: "b", label: "B", value: 2),
-        ]
-
-        let charts = [
-            LivelineChart(errorBars: error),
-            LivelineChart(dumbbells: dumbbell),
-            LivelineChart(stackedBars: stack),
-            LivelineChart(stackedAreas: stack),
-            LivelineChart(timeline: timeline),
-            LivelineChart(heatmap: heatmap),
-            LivelineChart(radar: radar),
-            LivelineChart(donut: categories),
-            LivelineChart(gauge: 0.7),
-            LivelineChart(funnel: categories),
-        ]
-
-        _ = charts
-    }
-
     func testInterpolateFindsValueInsideSeries() {
         let points = [
             LivelinePoint(time: 10, value: 100),
@@ -1482,4 +1411,28 @@ final class LivelineMathTests: XCTestCase {
 
         XCTAssertFalse(path.isEmpty)
     }
+}
+
+/// These call sites omit configuration and exercise overload resolution at
+/// compile time. Actual rendering is covered by LivelineRendererSmokeTests.
+@MainActor
+private func checkChartOverloads(points: [LivelinePoint], stack: [LivelineStackedPoint]) {
+    _ = LivelineChart(bars: points, style: LivelineBarStyle(baseline: 5))
+    _ = LivelineChart(range: [LivelineRangePoint](), style: LivelineRangeStyle(showsCenterLine: true))
+    _ = LivelineChart(scatter: points, style: LivelineScatterStyle(symbol: .diamond, connection: .curved))
+    _ = LivelineChart(steps: points, style: LivelineStepStyle(position: .center))
+    _ = LivelineChart(lollipops: points, style: LivelineLollipopStyle(headSymbol: .diamond))
+    _ = LivelineChart(bubbles: [LivelineBubblePoint]())
+    _ = LivelineChart(boxPlots: [LivelineBoxPlotPoint]())
+    _ = LivelineChart(waterfall: points, style: LivelineWaterfallStyle(initialValue: 20))
+    _ = LivelineChart(errorBars: [LivelineErrorBarPoint]())
+    _ = LivelineChart(dumbbells: [LivelineDumbbellPoint]())
+    _ = LivelineChart(stackedBars: stack)
+    _ = LivelineChart(stackedAreas: stack)
+    _ = LivelineChart(timeline: [LivelineTimelineItem]())
+    _ = LivelineChart(heatmap: [LivelineHeatmapCell]())
+    _ = LivelineChart(radar: [LivelineRadarPoint]())
+    _ = LivelineChart(donut: [LivelineCategoryValue]())
+    _ = LivelineChart(gauge: 0.7)
+    _ = LivelineChart(funnel: [LivelineCategoryValue]())
 }

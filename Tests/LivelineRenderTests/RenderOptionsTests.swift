@@ -5,14 +5,6 @@ import XCTest
 @testable import LivelineRender
 
 final class RenderOptionsTests: XCTestCase {
-    func testMinimumVideoDimensionsAreSupported() throws {
-        var options = RenderOptions()
-        options.width = 320
-        options.height = 180
-
-        XCTAssertNoThrow(try options.validate())
-    }
-
     func testDimensionsTooSmallForAUsableChartAreRejected() {
         var options = RenderOptions()
         options.width = 160
@@ -24,26 +16,21 @@ final class RenderOptionsTests: XCTestCase {
         }
     }
 
-    func testSubframeDurationIsRejected() {
+    func testDurationsBelowTwoFramesAreRejected() {
         var options = RenderOptions()
         options.fps = 30
-        options.duration = 0.01
-
-        XCTAssertThrowsError(try options.validate()) { error in
-            XCTAssertTrue(error.localizedDescription.contains("at least two frames"))
+        for duration in [0.01, 1.0 / 30] {
+            options.duration = duration
+            XCTAssertThrowsError(try options.validate(), "duration \(duration)") { error in
+                XCTAssertTrue(error.localizedDescription.contains("at least two frames"))
+            }
         }
     }
 
-    func testSingleFrameDurationIsRejectedToPreserveVideoFrameRate() {
+    func testMinimumDimensionsAndTwoFrameDurationAreAccepted() {
         var options = RenderOptions()
-        options.fps = 30
-        options.duration = 0.0333333333333333
-
-        XCTAssertThrowsError(try options.validate())
-    }
-
-    func testTwoFrameDurationIsAccepted() {
-        var options = RenderOptions()
+        options.width = 320
+        options.height = 180
         options.fps = 30
         options.duration = 0.0666666666666666
 
