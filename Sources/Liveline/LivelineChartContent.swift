@@ -501,10 +501,10 @@ extension LivelineChartContent {
                activeWindow > 0,
                let latestTime {
                 let rightEdge = latestTime + activeWindow * LivelineRenderer.windowBufferNoBadge
-                windowedPrimary = LivelineSeriesSelector.visibleSlices(
+                windowedPrimary = LivelineSeriesSelector.firstVisibleSlice(
                     series: renderable,
                     visibleRange: LivelineRenderer.sampleRange(leftEdge: rightEdge - activeWindow, rightEdge: rightEdge)
-                ).first
+                )
             } else {
                 windowedPrimary = nil
             }
@@ -517,11 +517,10 @@ extension LivelineChartContent {
                 kind: .series,
                 capabilities: .series,
                 currentValue: primary?.value ?? 0,
-                momentumPoints: windowedPrimary?.points ?? primary?.data ?? [],
+                momentumPoints: windowedPrimary?.momentumPoints ?? primary?.data ?? [],
                 latestTime: latestTime,
                 seriesIDs: series.map(\.id),
-                // The momentum points are a window's worth of one series; the
-                // pan domain has to span every series in full.
+                // Pan and zoom use full histories, even for windowed momentum.
                 earliestTime: timeSeries.compactMap { $0.data.first?.time }.min(),
                 sampleCount: primary?.data.count ?? 0
             )
@@ -585,7 +584,12 @@ extension LivelineSeries {
 
 struct LivelineVisibleSeries {
     var series: LivelineSeries
-    var points: [LivelinePoint]
+    var points: ArraySlice<LivelinePoint>
+
+    var momentumPoints: [LivelinePoint] {
+        if points.count == series.data.count { return series.data }
+        return Array(points.suffix(LivelineMath.momentumLookback))
+    }
 }
 
 struct LivelineDrawnSeries {
@@ -595,21 +599,21 @@ struct LivelineDrawnSeries {
     /// The samples its value is read between, which can lie outside it.
     var line: [LivelinePoint]
 
-    /// Whether `visibleSlices` has it too. Only those series can be the primary
-    /// one or get a tooltip row; the others are just drawn.
+    /// Only series with a visible slice can be primary or get a tooltip row.
     var hasVisibleSlice: Bool { points.count >= 2 }
 }
 
 enum LivelineSeriesSelector {
-    static func visibleSlices(
+    static func firstVisibleSlice(
         series: [LivelineSeries],
         visibleRange: ClosedRange<TimeInterval>
-    ) -> [LivelineVisibleSeries] {
-        series.compactMap { entry in
-            let points = entry.data.livelineVisible(in: visibleRange)
-            guard points.count >= 2 else { return nil }
+    ) -> LivelineVisibleSeries? {
+        for entry in series {
+            let points = entry.data.livelineVisibleSlice(in: visibleRange)
+            guard points.count >= 2 else { continue }
             return LivelineVisibleSeries(series: entry, points: points)
         }
+        return nil
     }
 
     /// Every series with a line in the window: the visible slices, plus the

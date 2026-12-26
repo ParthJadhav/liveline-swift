@@ -17,11 +17,14 @@ extension LivelineHeatmapCell: LivelineTimedDatum {}
 
 extension Array where Element: LivelineTimedDatum {
     func livelineVisible(in range: ClosedRange<TimeInterval>) -> [Element] {
-        guard !isEmpty else { return [] }
+        Array(livelineVisibleSlice(in: range))
+    }
+
+    func livelineVisibleSlice(in range: ClosedRange<TimeInterval>) -> ArraySlice<Element> {
         let lower = lowerBound(for: range.lowerBound)
         let upper = upperBound(for: range.upperBound)
         guard lower < upper else { return [] }
-        return Array(self[lower..<upper])
+        return self[lower..<upper]
     }
 
     func livelineVisibleIncludingBoundaryPoints(
