@@ -18,6 +18,7 @@ final class LivelineRenderState: ObservableObject {
     var arrowDown: Double = 0
     var shakeAmplitude: CGFloat = 0
     var particles: [Particle] = []
+    var orderbookSummary: LivelineOrderbookSummary?
     var orderbookLabels: [OrderbookLabel] = []
     var orderbookSpawnTimer: TimeInterval = 0
     var orderbookSpeed: CGFloat = 60
@@ -457,6 +458,7 @@ final class LivelineRenderState: ObservableObject {
         arrowDown = 0
         shakeAmplitude = 0
         particles.removeAll(keepingCapacity: true)
+        orderbookSummary = nil
         orderbookLabels.removeAll(keepingCapacity: true)
         orderbookSpawnTimer = 0
         orderbookSpeed = 60

@@ -1,6 +1,67 @@
 import Foundation
 import SwiftUI
 
+final class LivelineOrderbookSummary {
+    // Retain both buffers so an interior edit triggers copy-on-write and
+    // changes the storage identity checked by matches(_:).
+    private let source: LivelineOrderbookData
+    let bidTotal: Double
+    let askTotal: Double
+    let totalWeight: Double
+    let maxSize: Double
+
+    init?(_ orderbook: LivelineOrderbookData) {
+        guard !orderbook.bids.isEmpty || !orderbook.asks.isEmpty else { return nil }
+        source = orderbook
+        var weight = 0.0
+        var largest = 0.001
+        func sum(_ levels: [LivelineOrderbookLevel]) -> Double {
+            var total = 0.0
+            for level in levels {
+                total += level.size
+                weight += max(0, level.size)
+                largest = max(largest, level.size)
+            }
+            return total
+        }
+        // Weight is one continuous sum across bids then asks. Adding the
+        // two side totals instead can round differently at a pick boundary.
+        bidTotal = sum(orderbook.bids)
+        askTotal = sum(orderbook.asks)
+        totalWeight = weight
+        maxSize = largest
+    }
+
+    func matches(_ orderbook: LivelineOrderbookData) -> Bool {
+        source.bids.livelineSharesStorage(with: orderbook.bids)
+            && source.asks.livelineSharesStorage(with: orderbook.asks)
+    }
+
+    func pick(randomUnit: Double) -> (size: Double, isBid: Bool) {
+        // Preserve the seeded draw's subtraction order, including its
+        // first-level fallback if rounding leaves a positive remainder.
+        var remaining = randomUnit * totalWeight
+        for level in source.bids {
+            remaining -= max(0, level.size)
+            if remaining <= 0 { return (level.size, true) }
+        }
+        for level in source.asks {
+            remaining -= max(0, level.size)
+            if remaining <= 0 { return (level.size, false) }
+        }
+        if let first = source.bids.first { return (first.size, true) }
+        return (source.asks[0].size, false)
+    }
+}
+
+extension LivelineRenderState {
+    func orderbookSummary(for orderbook: LivelineOrderbookData) -> LivelineOrderbookSummary? {
+        if let orderbookSummary, orderbookSummary.matches(orderbook) { return orderbookSummary }
+        orderbookSummary = LivelineOrderbookSummary(orderbook)
+        return orderbookSummary
+    }
+}
+
 extension LivelineRenderer {
     static func drawOrderbook(
         context: inout GraphicsContext,
@@ -14,10 +75,10 @@ extension LivelineRenderer {
         swingMagnitude: Double,
         alpha: Double
     ) {
-        guard alpha > 0.01, !orderbook.bids.isEmpty || !orderbook.asks.isEmpty else { return }
+        guard alpha > 0.01, let summary = state.orderbookSummary(for: orderbook) else { return }
 
-        let bidTotal = orderbook.bids.reduce(0) { $0 + $1.size }
-        let askTotal = orderbook.asks.reduce(0) { $0 + $1.size }
+        let bidTotal = summary.bidTotal
+        let askTotal = summary.askTotal
         let previousTotal = state.previousBidTotal + state.previousAskTotal
         var churn = 0.0
         if previousTotal > 0 {
@@ -35,31 +96,20 @@ extension LivelineRenderer {
         state.orderbookSpawnTimer += deltaTime
         let bottomY = layout.bottomY - 6
         let topY = layout.padding.top
-        let allLevels = orderbook.bids.map { ($0.size, true) } + orderbook.asks.map { ($0.size, false) }
-        let maxSize = max(0.001, allLevels.map(\.0).max() ?? 1)
-        let totalWeight = allLevels.reduce(0) { $0 + max(0, $1.0) }
 
-        while state.orderbookSpawnTimer >= 40, state.orderbookLabels.count < 50, totalWeight > 0 {
+        while state.orderbookSpawnTimer >= 40, state.orderbookLabels.count < 50, summary.totalWeight > 0 {
             state.orderbookSpawnTimer -= 40
             if state.orderbookLabels.contains(where: { abs($0.y - bottomY) < 22 }) { break }
             let randomUnit = randomSeed.map { state.nextRandom(seed: $0) } ?? Double.random(in: 0..<1)
-            var remaining = randomUnit * totalWeight
-            var picked = allLevels[0]
-            for level in allLevels {
-                remaining -= max(0, level.0)
-                if remaining <= 0 {
-                    picked = level
-                    break
-                }
-            }
+            let picked = summary.pick(randomUnit: randomUnit)
             state.orderbookLabels.append(
                 OrderbookLabel(
                     y: bottomY,
-                    text: "+ \(formatOrderSize(picked.0))",
-                    isBid: picked.1,
+                    text: "+ \(formatOrderSize(picked.size))",
+                    isBid: picked.isBid,
                     life: 6,
                     maxLife: 6,
-                    intensity: 0.5 + min(picked.0 / maxSize, 1) * 0.5
+                    intensity: 0.5 + min(picked.size / summary.maxSize, 1) * 0.5
                 )
             )
         }
