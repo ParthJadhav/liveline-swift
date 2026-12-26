@@ -507,7 +507,7 @@ extension LivelineAdvancedChartContent {
 
         case .heikinAshi(let series, _):
             let transformed = series.candles
-            let visible = transformed.filter { visibleRange.contains($0.time) }
+            let visible = transformed.livelineVisible(in: visibleRange)
             let source = visible.isEmpty ? transformed : visible
             return timedPrepared(
                 primary: visible.map { LivelinePoint(time: $0.time, value: $0.close) },
@@ -525,7 +525,7 @@ extension LivelineAdvancedChartContent {
             )
 
         case .ohlcVolume(let values, _):
-            let visible = values.filter { visibleRange.contains($0.time) }
+            let visible = values.livelineVisible(in: visibleRange)
             let source = visible.isEmpty ? values : visible
             return timedPrepared(
                 primary: visible.map { LivelinePoint(time: $0.time, value: $0.close) },

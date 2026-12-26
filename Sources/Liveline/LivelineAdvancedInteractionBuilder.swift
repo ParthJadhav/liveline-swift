@@ -579,8 +579,7 @@ enum LivelineAdvancedInteractionBuilder {
             }
 
         case .heikinAshi(let series, _):
-            let visible = series.candles
-                .filter { $0.time >= layout.leftEdge - 2 && $0.time <= layout.rightEdge }
+            let visible = series.candles.livelineVisible(in: layout.sampleRange)
             return nearestTimed(
                 visible, targetLocation: targetLocation, layout: layout, time: \.time
             )

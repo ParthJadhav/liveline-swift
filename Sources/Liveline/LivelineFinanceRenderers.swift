@@ -126,9 +126,7 @@ extension LivelineRenderer {
         drawMarks: Bool
     ) {
         guard drawMarks else { return }
-        let candles = candles.filter {
-            $0.time >= layout.leftEdge - 2 && $0.time <= layout.rightEdge
-        }
+        let candles = candles.livelineVisible(in: layout.sampleRange)
         guard !candles.isEmpty else { return }
         let width = bucketWidth(
             sortedTimes: candles.lazy.map(\.time), layout: layout, ratio: style.resolvedWidthRatio,

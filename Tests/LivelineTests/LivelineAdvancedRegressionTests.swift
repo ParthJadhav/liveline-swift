@@ -55,6 +55,41 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(candles.values[0].volume / candles.maximumVolume, 1)
     }
 
+    func testFinancialWindowsIncludeBothPaddedBoundsAfterNormalization() {
+        // The plot spans 0...2. Place a candle one representable step outside each sample bound.
+        let samples: [(Double, Double)] = [
+            (Double(2).nextUp, 100), (2, 7), (1, 9), (1, 4), (0, 3), (-2, 2), (Double(-2).nextDown, 1),
+        ]
+        let candles = samples.map { time, price in
+            LivelineCandle(time: time, open: price, high: price, low: price, close: price)
+        }
+        let volumes = samples.map { time, price in
+            LivelineCandleVolume(time: time, open: price, high: price, low: price, close: price, volume: price)
+        }
+        let charts: [LivelineAdvancedChartContent] = [
+            .heikinAshi(.init(source: candles), .init()), .ohlcVolume(volumes, .init()),
+        ]
+        for chart in charts {
+            let content = chart.normalized()
+            let prepared = content.prepared(leftEdge: 0, rightEdge: 2, configuration: .init())
+            XCTAssertEqual(prepared.primaryVisible.map(\.time), [-2, 0, 1, 2])
+            XCTAssertEqual(prepared.primaryVisible.map(\.value), [2, 3, 4, 7])
+            XCTAssertEqual(prepared.rangePointsMaximum, 7)
+            XCTAssertEqual(prepared.primaryValue, 100)
+
+            let targets = LivelineAdvancedInteractionBuilder.targets(
+                content: content, layout: layout, palette: .resolve(accent: .blue, mode: .light, lineWidth: 2),
+                configuration: .init(), targetLocation: nil, textScale: .standard)
+            XCTAssertEqual(targets.map(\.selection.hover.time), [-2, 0, 1, 2])
+            XCTAssertEqual(targets.map(\.selection.hover.value), [2, 3, 4, 7])
+
+            let pastEnd = content.prepared(leftEdge: 8, rightEdge: 10, configuration: .init())
+            XCTAssertTrue(pastEnd.primaryVisible.isEmpty)
+            XCTAssertEqual(pastEnd.rangePointsMinimum, 1)
+            XCTAssertEqual(pastEnd.rangePointsMaximum, 100)
+        }
+    }
+
     func testPolarAreaAndNetworkGeometryAreInvariantToWeightUnits() throws {
         func polar(scale: Double) -> LivelinePolarAreaLayout {
             LivelineAdvancedLayout.polarArea(
