@@ -8,6 +8,7 @@ extension LivelineRenderer {
         layout: LivelineLayout,
         palette: LivelinePalette,
         points: [LivelinePoint],
+        preparedLineState: LivelineRenderState? = nil,
         smoothValue: Double,
         now: TimeInterval,
         includesLiveValue: Bool,
@@ -28,7 +29,8 @@ extension LivelineRenderer {
         // Dense feeds carry far more samples than the plot has columns. Thin
         // them to what the stroke can resolve; the callers that need every
         // sample read the prepared chart instead of this geometry.
-        let points = LivelineDecimator.decimated(points: points, plotWidth: layout.chartWidth)
+        let points = preparedLineState?.decimatedLinePoints(points, plotWidth: layout.chartWidth)
+            ?? LivelineDecimator.decimated(points: points, plotWidth: layout.chartWidth)
 
         let centerY = layout.padding.top + layout.chartHeight / 2
         let amplitude = layout.chartHeight * loadingAmplitudeRatio

@@ -76,6 +76,7 @@ extension LivelineRenderer {
                 layout: layout,
                 palette: palette,
                 points: input.prepared.primaryVisible,
+                preparedLineState: state,
                 smoothValue: input.smoothValue,
                 now: input.anchor,
                 includesLiveValue: state.includesLiveValue,
