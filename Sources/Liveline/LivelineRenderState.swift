@@ -77,6 +77,7 @@ final class LivelineRenderState: ObservableObject {
     private(set) var textScale: LivelineTextScale = .standard
     private var preparedChartKey: LivelinePreparedChartKey?
     private var preparedChartCache: LivelinePreparedChart?
+    private var lineDecimation: (limit: Int, points: [LivelinePoint])?
     /// Retaining the source keeps its array buffers shared while the pointer-
     /// based key is live. A caller's next mutation must then use Swift copy-on-
     /// write and receive a new storage identity instead of silently reusing a
@@ -196,9 +197,29 @@ final class LivelineRenderState: ObservableObject {
         for key: LivelinePreparedChartKey,
         retaining source: LivelineChartContent
     ) {
+        // A new time bucket can still contain the very same visible buffer.
+        if lineDecimation != nil,
+           preparedChartCache?.primaryVisible.livelineSharesStorage(with: chart.primaryVisible) != true {
+            lineDecimation = nil
+        }
         preparedChartKey = key
         preparedChartCache = chart
         preparedChartSource = source
+    }
+
+    /// Keep one stroke sample set. The prepared chart already retains its
+    /// source, so edits copy on write. An exact-window fallback can differ
+    /// from the retained bucket and must not read or replace its samples.
+    func decimatedLinePoints(_ points: [LivelinePoint], plotWidth: CGFloat) -> [LivelinePoint] {
+        let limit = LivelineDecimator.sampleLimit(plotWidth: plotWidth)
+        guard points.count > limit else { return points }
+        guard let preparedChartCache, preparedChartCache.primaryVisible.livelineSharesStorage(with: points) else {
+            return LivelineDecimator.decimated(points: points, plotWidth: plotWidth)
+        }
+        if let lineDecimation, lineDecimation.limit == limit { return lineDecimation.points }
+        let result = LivelineDecimator.decimated(points: points, plotWidth: plotWidth)
+        lineDecimation = (limit, result)
+        return result
     }
 
     /// Waterfall segments are a running total over the *entire* dataset, so
@@ -483,6 +504,7 @@ final class LivelineRenderState: ObservableObject {
         candleLineDensityProgress = 0
         candleLineDensityTransition = nil
         ditherGeometryCache = nil
+        lineDecimation = nil
         preparedChartKey = nil
         preparedChartCache = nil
         preparedChartSource = nil
