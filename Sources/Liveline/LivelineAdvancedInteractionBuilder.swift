@@ -123,29 +123,37 @@ enum LivelineAdvancedInteractionBuilder {
         case .gantt(let tasks, let style):
             let geometry = LivelineAdvancedLayout.gantt(
                 tasks: tasks, style: style, layout: layout, textScale: textScale)
-            return LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
+            let indices = LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
                 tasks, layout: layout
-            ).compactMap { index in
+            )
+            // Keep the deferred tooltip from copying the entire configuration and palette.
+            let formatTime = configuration.formatTime
+            let gridLabel = palette.gridLabel
+            let line = palette.line
+            var hits = DirectTargets(location: targetLocation, count: indices.count)
+            for index in indices {
                 let task = tasks[index]
                 let rect = geometry.rect(for: task, layout: layout).intersection(geometry.plot)
-                guard !rect.isEmpty else { return nil }
-                return target(
+                guard !rect.isEmpty else { continue }
+                let mark = DirectMark(
                     time: task.start,
                     value: task.end - task.start,
                     anchor: CGPoint(x: rect.midX, y: rect.midY),
+                    shape: .rect(rect))
+                guard let region = hits.region(for: mark) else { continue }
+                hits.append(mark.target(
                     heading: task.label,
                     rows: [
-                        row(
-                            LivelineStrings.labelStart, configuration.formatTime(task.start), palette.gridLabel),
-                        row(LivelineStrings.labelEnd, configuration.formatTime(task.end), palette.line),
+                        row(LivelineStrings.labelStart, formatTime(task.start), gridLabel),
+                        row(LivelineStrings.labelEnd, formatTime(task.end), line),
                         row(
                             LivelineStrings.labelProgress,
                             (task.progress * 100).formatted(.number.precision(.fractionLength(0))) + "%",
-                            palette.line),
+                            line),
                     ],
-                    region: .rect(rect)
-                )
+                    region: region))
             }
+            return hits.targets(recordMarks: recordMarks)
 
         case .bump(let series, let style):
             guard

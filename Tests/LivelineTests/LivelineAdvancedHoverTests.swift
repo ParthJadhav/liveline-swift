@@ -56,6 +56,14 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                 .init(id: "a", label: "A", values: [5, 1, 2, 2, 3, .nan]),
                 .init(id: "b", label: "B", values: [1, 2, 3, 4]),
             ], .init()), 1, 0),
+            (.gantt([
+                .init(id: "before", label: "Before", start: -2, end: -1, lane: 0),
+                .init(id: "span", label: "Span", start: -1, end: 2, lane: 0),
+                .init(id: "a", label: "A", start: 0.1, end: 0.4, lane: 0, progress: 0.75),
+                .init(id: "b", label: "B", start: 0.1, end: 0.4, lane: 0),
+                .init(id: "short", label: "Short", start: 0.5, end: 0.5, lane: 1),
+                .init(id: "after", label: "After", start: 2, end: 3, lane: 1),
+            ], .init()), 0, 2),
             (.ternary([
                 .init(id: "a", label: "A", a: 1, b: 1, c: 1),
                 .init(id: "b", label: "B", a: 1, b: 1, c: 1.1),
@@ -115,6 +123,13 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                 let miss = snapshot(CGPoint(x: -100, y: -100))
                 XCTAssertTrue(miss.targets.isEmpty)
                 let first = snapshot(probes[0])
+                if case .gantt = chart {
+                    XCTAssertEqual(full.targets.map(\.selection.heading), ["Span", "A", "B", "Short"])
+                    XCTAssertEqual(miss.hoverMarks.count, 4)
+                    let tied = snapshot(full.targets[1].selection.anchor)
+                    XCTAssertEqual(tied.targets.first?.selection.heading, "A")
+                    XCTAssertEqual(tied.targets.first?.selection.rows.map(\.value), ["0.1", "0.4", 75.formatted() + "%"])
+                }
                 var hits = 0
                 for point in probes {
                     let context = "\(chart.kind) RTL=\(rtl) at \(point)"
