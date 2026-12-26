@@ -34,19 +34,29 @@ extension Array where Element: LivelineTimedDatum {
 /// it can read: data, the values beside it, and the style fields that change
 /// what is derived. Equal fingerprints mean derived results can be reused.
 struct LivelineContentFingerprint: Equatable {
+    /// Keep numeric histories in their original arrays. Array equality can
+    /// skip shared storage and still compare separately allocated copies by value.
+    enum Samples: Equatable {
+        case points([LivelinePoint])
+        case candles([LivelineCandle])
+        case candlesWithVolume([LivelineCandleVolume])
+        case priceLevels([LivelinePriceVolume])
+        case orderBook([LivelineOrderBookLevel])
+    }
+
     var kind: LivelineChartKind
     var shapes: [LivelineDataShape] = []
     var hierarchy: LivelineHierarchyFingerprint? = nil
     var identifiers: [String] = []
     var variants: [Double] = []
+    var samples: Samples? = nil
 }
 
 extension LivelineChartContent {
     var fingerprint: LivelineContentFingerprint {
         switch self {
         case let .advanced(chart):
-            let descriptor = chart.accessibilityCacheDescriptor
-            return .init(kind: chart.kind, shapes: descriptor.shapes, identifiers: descriptor.identifiers, variants: descriptor.variants)
+            return chart.accessibilityCacheDescriptor
 
         case let .line(data, value):
             return .init(kind: .line, shapes: [data.livelineShape(lastValue: data.last?.value ?? 0)], variants: [value])

@@ -567,6 +567,41 @@ final class LivelineAdvancedChartTests: XCTestCase {
         }
     }
 
+    func testNumericFingerprintsShareStorageAndDetectInteriorRevisions() {
+        var values = (0..<1_000).map { index in
+            LivelineCandleVolume(time: Double(index), open: 3, high: 5, low: 2, close: 4, volume: 10)
+        }
+        func key(_ data: [LivelineCandleVolume]) -> LivelineContentFingerprint {
+            LivelineChartContent.advanced(.ohlcVolume(data, .init())).fingerprint
+        }
+
+        let original = key(values)
+        guard case let .candlesWithVolume(samples)? = original.samples else {
+            return XCTFail("Expected the original candle array")
+        }
+        XCTAssertTrue(samples.livelineSharesStorage(with: values))
+        XCTAssertTrue(original.variants.isEmpty)
+        XCTAssertEqual(original, key(values.map { $0 }))
+
+        values[500].volume += 1
+        XCTAssertNotEqual(original, key(values))
+        XCTAssertEqual(samples[500].volume, 10)
+        values[500].volume -= 1
+        XCTAssertEqual(original, key(values))
+    }
+
+    func testPointFingerprintsDistinguishKindAndDerivedSeriesSettings() {
+        let points = (0..<20).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        func renko(size: Double) -> LivelineContentFingerprint {
+            let style = LivelineRenkoStyle(brickSize: size)
+            return LivelineChartContent.advanced(.renko(.init(points: points, style: style), style)).fingerprint
+        }
+        let horizon = LivelineChartContent.advanced(.horizon(points, .init())).fingerprint
+        XCTAssertNotEqual(horizon, renko(size: 1))
+        XCTAssertNotEqual(renko(size: 1), renko(size: 2))
+        XCTAssertEqual(renko(size: 1), renko(size: 1))
+    }
+
     func testFingerprintPreservesNestedRecordBoundaries() {
         func parallel(_ a: [Double], _ b: [Double]) -> LivelineContentFingerprint {
             LivelineChartContent.advanced(.parallelCoordinates([
