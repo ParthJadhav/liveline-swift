@@ -16,14 +16,18 @@ enum LivelineInteractionBuilder {
         displayScale: CGFloat? = nil,
         state: LivelineRenderState? = nil
     ) -> LivelineInteractionSnapshot {
-        LivelineInteractionSnapshot(
+        var snapshot = LivelineInteractionSnapshot(
             layout: layout,
             points: behavior == .discrete
                 ? prepared.hoverPoints.livelineVisible(in: selectableRange(for: content, in: layout))
                 : prepared.hoverPoints,
             behavior: behavior,
             isEnabled: configuration.resolvesTooltipSelection,
-            targets: includeTargets ? targets(
+            targetScope: targetScope(for: content, at: targetLocation),
+            centeredStackBounds: centeredStackBounds(for: content, prepared: prepared)
+        )
+        if includeTargets {
+            snapshot.targets = targets(
                 content: content,
                 prepared: prepared,
                 layout: layout,
@@ -33,11 +37,11 @@ enum LivelineInteractionBuilder {
                 targetLocation: targetLocation,
                 textScale: textScale,
                 displayScale: displayScale,
-                state: state
-            ) : [],
-            targetScope: targetScope(for: content, at: targetLocation),
-            centeredStackBounds: centeredStackBounds(for: content, prepared: prepared)
-        )
+                state: state,
+                recordMarks: { snapshot.hoverMarks = $0 }
+            )
+        }
+        return snapshot
     }
 
     private static func centeredStackBounds(
@@ -85,7 +89,8 @@ enum LivelineInteractionBuilder {
         targetLocation: CGPoint?,
         textScale: LivelineTextScale,
         displayScale: CGFloat?,
-        state: LivelineRenderState?
+        state: LivelineRenderState?,
+        recordMarks: ([LivelineAdvancedInteractionBuilder.DirectMark]) -> Void
     ) -> [LivelineInteractionTarget] {
         let value = configuration.formatValue
         let time = configuration.formatTime
@@ -541,7 +546,8 @@ enum LivelineInteractionBuilder {
                 targetLocation: targetLocation,
                 textScale: textScale,
                 displayScale: displayScale,
-                state: state
+                state: state,
+                recordMarks: recordMarks
             )
 
         case let .candle(_, _, candles, candleWidth, liveCandle, lineData, _):

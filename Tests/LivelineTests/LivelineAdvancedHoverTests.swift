@@ -45,13 +45,13 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                     size: CGSize(width: 160, height: 112),
                     padding: .init(top: 8, right: 8, bottom: 8, left: 8),
                     minValue: 0, maxValue: 10, leftEdge: 0, rightEdge: 1, isRTL: rtl)
-                func snapshot(_ location: CGPoint?) -> LivelineInteractionSnapshot {
+                func snapshot(_ location: CGPoint?, includeTargets: Bool = true) -> LivelineInteractionSnapshot {
                     LivelineInteractionBuilder.snapshot(
                         content: content, prepared: prepared, layout: layout,
                         palette: .resolve(accent: .blue, mode: .light, lineWidth: 2),
                         configuration: config, hiddenSeries: [],
                         behavior: content.semantics().capabilities.hoverBehavior,
-                        targetLocation: location)
+                        includeTargets: includeTargets, targetLocation: location)
                 }
                 let full = snapshot(nil)
                 XCTAssertGreaterThan(full.targets.count, 1)
@@ -61,12 +61,29 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                         probes.append(CGPoint(x: x, y: y))
                     }
                 }
+                // Replay a whole burst against one frame, including a frame
+                // drawn on a miss. A callback needs no tooltip text.
+                let idle = snapshot(nil, includeTargets: false)
+                XCTAssertTrue(idle.needsTargets(at: .zero))
+                XCTAssertTrue(idle.hoverMarks.isEmpty)
+                XCTAssertTrue(full.hoverMarks.isEmpty)
+                let miss = snapshot(CGPoint(x: -100, y: -100))
+                XCTAssertTrue(miss.targets.isEmpty)
+                let first = snapshot(probes[0])
                 var hits = 0
                 for point in probes {
                     let context = "\(chart.kind) RTL=\(rtl) at \(point)"
                     let expected = LivelineHoverResolver.resolveSelection(location: point, snapshot: full)
                     valueCalls = 0
                     timeCalls = 0
+                    for frame in [miss, first] {
+                        XCTAssertFalse(frame.needsTargets(at: point), context)
+                        XCTAssertEqual(
+                            LivelineHoverResolver.resolve(location: point, snapshot: frame),
+                            expected?.hover, context)
+                    }
+                    XCTAssertEqual(valueCalls, 0, context)
+                    XCTAssertEqual(timeCalls, 0, context)
                     let narrowed = snapshot(point)
                     let actual = LivelineHoverResolver.resolveSelection(location: point, snapshot: narrowed)
                     XCTAssertEqual(actual?.hover, expected?.hover, context)
@@ -81,8 +98,10 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                     if expected != nil {
                         hits += 1
                         let moved = CGPoint(x: point.x, y: point.y + 1)
-                        XCTAssertTrue(narrowed.needsTargets(at: moved), context)
-                        XCTAssertNil(LivelineHoverResolver.resolve(location: moved, snapshot: narrowed), context)
+                        XCTAssertNil(LivelineHoverResolver.resolveSelection(location: moved, snapshot: narrowed), context)
+                        XCTAssertEqual(
+                            LivelineHoverResolver.resolve(location: moved, snapshot: narrowed),
+                            LivelineHoverResolver.resolve(location: moved, snapshot: full), context)
                     }
                 }
                 XCTAssertGreaterThan(hits, 0, "\(chart.kind)")
@@ -94,5 +113,45 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testCloserMissDoesNotHideAnOverlappingLargerMarker() throws {
+        let content = LivelineChartContent.advanced(.ternary([
+            .init(id: "small", label: "Small", a: 1, b: 1, c: 1.1, magnitude: 0),
+            .init(id: "large", label: "Large", a: 1, b: 1, c: 1, magnitude: 1),
+        ], .init(pointSizeRange: 4...40)))
+        let layout = LivelineLayout(
+            size: CGSize(width: 320, height: 240),
+            padding: .init(top: 8, right: 8, bottom: 8, left: 8),
+            minValue: 0, maxValue: 1, leftEdge: 0, rightEdge: 1)
+        var formatted: [Double] = []
+        var config = LivelineChartConfiguration()
+        config.scrub = true
+        config.formatValue = { formatted.append($0); return String($0) }
+        let prepared = LivelineChartPreparer.prepare(
+            for: content, hiddenSeries: [], leftEdge: 0, rightEdge: 1, config: config)
+        func snapshot(_ location: CGPoint?) -> LivelineInteractionSnapshot {
+            LivelineInteractionBuilder.snapshot(
+                content: content, prepared: prepared, layout: layout,
+                palette: .resolve(accent: .blue, mode: .light, lineWidth: 2),
+                configuration: config, hiddenSeries: [], behavior: .none, targetLocation: location)
+        }
+        let full = snapshot(nil)
+        let small = try XCTUnwrap(full.targets.first?.selection.anchor)
+        let large = try XCTUnwrap(full.targets.last?.selection.anchor)
+        let dx = small.x - large.x
+        let dy = small.y - large.y
+        let distance = hypot(dx, dy)
+        XCTAssertGreaterThan(distance, 0)
+        XCTAssertLessThan(distance, 9)
+        // A point 11 pt beyond the small center misses its 10 pt radius
+        // while remaining within the large marker's 20 pt radius.
+        let point = CGPoint(x: small.x + 11 * dx / distance, y: small.y + 11 * dy / distance)
+        formatted.removeAll()
+        let frame = snapshot(point)
+        XCTAssertEqual(frame.targets.first?.selection.heading, "Large")
+        XCTAssertEqual(LivelineHoverResolver.resolve(location: small, snapshot: frame)?.time, 0)
+        XCTAssertEqual(LivelineHoverResolver.resolve(location: point, snapshot: frame)?.time, 1)
+        XCTAssertEqual(formatted, [1])
     }
 }
