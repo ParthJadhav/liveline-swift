@@ -124,6 +124,31 @@ final class LivelineMathTests: XCTestCase {
         )
     }
 
+    func testSquarifiedRectsRestartEachRowWithTheRejectedItem() {
+        // The sixes fill a vertical strip. The four and a two fill a
+        // horizontal strip. The remaining twos share a strip on a tie.
+        let frame = CGRect(x: 0, y: 0, width: 6, height: 4)
+        let rects = LivelineMath.squarifiedRects(values: [2, 6, 1, 4, 2, 1, 6, 2], in: frame)
+        XCTAssertEqual(rects, [
+            CGRect(x: 5, y: 0, width: 1, height: 2),
+            CGRect(x: 0, y: 0, width: 3, height: 2),
+            CGRect(x: 5, y: 2, width: 1, height: 1),
+            CGRect(x: 3, y: 0, width: 2, height: 2),
+            CGRect(x: 3, y: 2, width: 2, height: 1),
+            CGRect(x: 5, y: 3, width: 1, height: 1),
+            CGRect(x: 0, y: 2, width: 3, height: 2),
+            CGRect(x: 3, y: 3, width: 2, height: 1),
+        ])
+    }
+
+    func testSquarifiedRectsDistinguishATieFromTheNextSmallerArea() {
+        let frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let tied = LivelineMath.squarifiedRects(values: [1, 1], in: frame)
+        let split = LivelineMath.squarifiedRects(values: [1, Double(1).nextDown], in: frame)
+        XCTAssertEqual(tied[0], CGRect(x: 0, y: 0, width: 1, height: 0.5))
+        XCTAssertEqual(split[0], CGRect(x: 0, y: 0, width: 0.5, height: 1))
+    }
+
     func testSquarifiedRectsAreDeterministicAcrossRuns() {
         let values = [5.0, 5, 3, 3, 1]
         let frame = CGRect(x: 4, y: 6, width: 220, height: 140)
