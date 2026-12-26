@@ -2,6 +2,29 @@ import XCTest
 @testable import Liveline
 
 final class LivelinePreparationTests: XCTestCase {
+    func testBoxPlotNormalizationChecksMutationsBeforeReusingInput() {
+        let points = (0..<100).map { index in
+            LivelineBoxPlotPoint(
+                time: Double(index), minimum: -3, lowerQuartile: 1, median: 1, upperQuartile: 2, maximum: 4
+            )
+        }
+        XCTAssertTrue(LivelineInputNormalizer.boxPlots(points).livelineSharesStorage(with: points))
+
+        var edited = points[50]
+        edited.median = -10
+        edited.maximum = .greatestFiniteMagnitude
+        var invalid = points[60]
+        invalid.lowerQuartile = .nan
+        var late = points[70]
+        late.time = .greatestFiniteMagnitude
+        let result = LivelineInputNormalizer.boxPlots([late, points[50], invalid, edited, points[0]])
+        XCTAssertEqual(result.map(\.time), [0, 50, LivelineScalar.maximumTimeMagnitude])
+        XCTAssertEqual(result[1], LivelineBoxPlotPoint(
+            time: 50, minimum: -10, lowerQuartile: -3, median: 1,
+            upperQuartile: 2, maximum: LivelineScalar.maximumValueMagnitude
+        ))
+    }
+
     func testContentNormalizationOrdersDeduplicatesAndDropsInvalidPoints() throws {
         let content = LivelineChartContent.line(
             data: [

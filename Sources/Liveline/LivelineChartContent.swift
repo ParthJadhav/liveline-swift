@@ -740,6 +740,18 @@ enum LivelineInputNormalizer {
 
     static func boxPlots(_ source: [LivelineBoxPlotPoint]) -> [LivelineBoxPlotPoint] {
         timed(source) { point in
+            // The initializer already sorted these five values. Check the
+            // bounds and ordering before allocating and sorting them again.
+            // Public fields can still have been edited since initialization.
+            if abs(point.time) <= LivelineScalar.maximumTimeMagnitude,
+               point.minimum >= -LivelineScalar.maximumValueMagnitude,
+               point.minimum <= point.lowerQuartile,
+               point.lowerQuartile <= point.median,
+               point.median <= point.upperQuartile,
+               point.upperQuartile <= point.maximum,
+               point.maximum <= LivelineScalar.maximumValueMagnitude {
+                return point
+            }
             let values = [point.minimum, point.lowerQuartile, point.median, point.upperQuartile, point.maximum]
             guard let time = LivelineScalar.time(point.time), values.allSatisfy(\.isFinite) else { return nil }
             return LivelineBoxPlotPoint(
