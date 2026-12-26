@@ -213,6 +213,22 @@ final class LivelineDataStreamTests: XCTestCase {
         XCTAssertEqual(updates(of: stream) { stream.append(point(0.5)) }, [[1, 2, 3]])
     }
 
+    @MainActor
+    func testDuplicateReplacementPreservesSignedZeroInSnapshots() {
+        let stream = LivelineDataStream(capacity: 1)
+        stream.append(point(0))
+        var snapshots: [LivelinePoint] = []
+        let token = stream.$points.dropFirst().sink { snapshots.append(contentsOf: $0) }
+        defer { token.cancel() }
+
+        stream.append(LivelinePoint(time: 0, value: -0.0))
+        stream.append(contentsOf: [LivelinePoint(time: -0.0, value: -0.0)])
+
+        XCTAssertEqual(snapshots.map { $0.time.sign }, [.plus, .minus])
+        XCTAssertEqual(snapshots.map { $0.value.sign }, [.minus, .minus])
+        XCTAssertEqual(stream.points.first?.time.sign, .minus)
+    }
+
     /// Whatever the order, appending must match sorting everything the stream
     /// has seen, keeping the last value for each time, and trimming.
     @MainActor
@@ -370,6 +386,31 @@ final class LivelineDataStreamTests: XCTestCase {
     }
 
     @MainActor
+    func testConsumeBatchedCountsAnInFlightPublicationAgainstReadAhead() async throws {
+        let samples = (1...8_192).map { point(TimeInterval($0)) }
+        let source = GatedSamples(samples, busyUntilRequest: 4_096, pauseBeforeRequest: 2_049)
+        let stream = LivelineDataStream(capacity: samples.count)
+        var delivered = 0
+        let token = stream.$points.dropFirst().sink { snapshot in
+            if delivered == 0 {
+                // Let the reader fill a second batch while the first is still publishing.
+                XCTAssertEqual(snapshot.count, 2_048)
+                source.resumeAndWaitForReads()
+            }
+            // Even a partial flush must finish before the next window of reads.
+            if delivered < 4_096 { XCTAssertLessThanOrEqual(source.requestCount, 4_096) }
+            delivered = snapshot.count
+        }
+        defer { token.cancel() }
+
+        let consumer = Task { try await stream.consumeBatched(source) }
+        await source.readWhileMainActorIsBusy()
+        try await consumer.value
+
+        XCTAssertEqual(stream.points, samples)
+    }
+
+    @MainActor
     func testConsumeBatchedStopsReadingWhenTooManySamplesWait() async throws {
         let source = GatedSamples((0..<10_000).map { point(TimeInterval($0)) }, busyUntilRequest: 4_096)
         let stream = LivelineDataStream(capacity: 9_000)
@@ -416,14 +457,21 @@ private final class GatedSamples: AsyncSequence, AsyncIteratorProtocol, @uncheck
     private let samples: [LivelinePoint]
     private let ending: Ending
     private let busyUntilRequest: Int
+    private let pauseBeforeRequest: Int?
     private let start = DispatchSemaphore(value: 0)
     private let read = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var requests = 0
 
-    init(_ samples: [LivelinePoint], ending: Ending = .finished, busyUntilRequest: Int? = nil) {
+    init(
+        _ samples: [LivelinePoint],
+        ending: Ending = .finished,
+        busyUntilRequest: Int? = nil,
+        pauseBeforeRequest: Int? = nil
+    ) {
         self.samples = samples
         self.ending = ending
+        self.pauseBeforeRequest = pauseBeforeRequest
         self.busyUntilRequest = busyUntilRequest ?? (samples.count + 1)
     }
 
@@ -446,16 +494,16 @@ private final class GatedSamples: AsyncSequence, AsyncIteratorProtocol, @uncheck
         }
     }
 
-    /// Hold the main actor until the specified call to next(), by default
-    /// the call after the last sample has been queued.
+    /// Release the reader and hold the main actor until the next gate.
+    /// By default that is the request after the last sample was queued.
     @MainActor
     func readWhileMainActorIsBusy() async {
         while requestCount == 0 { await Task.yield() }
-        waitForReads()
+        resumeAndWaitForReads()
     }
 
     @MainActor
-    private func waitForReads() {
+    func resumeAndWaitForReads() {
         start.signal()
         XCTAssertEqual(read.wait(timeout: .now() + 10), .success)
     }
@@ -465,7 +513,8 @@ private final class GatedSamples: AsyncSequence, AsyncIteratorProtocol, @uncheck
             requests += 1
             return requests
         }
-        if request == 1 { start.wait() }
+        if request == pauseBeforeRequest { read.signal() }
+        if request == 1 || request == pauseBeforeRequest { start.wait() }
         if request == busyUntilRequest { read.signal() }
         return request - 1
     }

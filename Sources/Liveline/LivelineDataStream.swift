@@ -149,8 +149,9 @@ public final class LivelineDataStream: ObservableObject {
     ///
     /// The first sample schedules a main-actor update without a timer. Samples
     /// that arrive before it runs share that update. Unlike ``consume(_:)``,
-    /// this may skip intermediate states and read ahead by up to 4,096 pending
-    /// samples. Updates merge with the buffer as it stands on the main actor.
+    /// this may skip intermediate states. Every 4,096 reads, the consumer
+    /// waits for publication, including any update already in progress.
+    /// Updates merge with the buffer as it stands on the main actor.
     ///
     /// Completion, failure and cancellation wait for queued samples to publish.
     /// When switching feeds, cancel and await the old consumer before clearing
@@ -160,19 +161,24 @@ public final class LivelineDataStream: ObservableObject {
         var iterator = sequence.makeAsyncIterator()
         let inbox = LivelineDataStreamInbox()
         var flush: Task<Void, Never>?
+        var readAhead = 0
         do {
             while !Task.isCancelled, let point = try await iterator.next() {
                 guard !Task.isCancelled else { break }
-                let count = inbox.add(point)
-                if count == 1 {
+                if inbox.add(point) {
                     flush = Task { @MainActor in
                         let batch = LivelineInputNormalizer.points(inbox.drain())
                         if let merged = self.mergedPoints(batch) {
                             self.points = merged
                         }
                     }
-                } else if count == LivelineDataStreamInbox.limit {
+                }
+                // Draining the inbox starts an update. Subscribers may still be
+                // processing it while the reader fills the inbox again.
+                readAhead += 1
+                if readAhead == LivelineDataStreamInbox.limit {
                     await flush?.value
+                    readAhead = 0
                 }
             }
         } catch {
@@ -209,7 +215,9 @@ public final class LivelineDataStream: ObservableObject {
                 index += 1
             }
             if index < old.count, old[index].time == point.time {
-                changed = changed || old[index] != point
+                // A replacement can change the sign of zero without changing ==.
+                changed = changed || old[index].value.bitPattern != point.value.bitPattern
+                    || old[index].time.bitPattern != point.time.bitPattern
                 index += 1
             } else {
                 changed = true
@@ -270,17 +278,17 @@ public final class LivelineDataStream: ObservableObject {
 #if compiler(>=6.0)
 /// Samples read from a transferable feed and not yet appended.
 private final class LivelineDataStreamInbox: @unchecked Sendable {
-    /// Reading waits for the main actor once this many samples are pending.
+    /// Maximum reads between waits for the main actor.
     static let limit = 4_096
 
     private let lock = NSLock()
     private var samples: [LivelinePoint] = []
 
-    /// Returns the number of samples now pending.
-    func add(_ point: LivelinePoint) -> Int {
+    /// Returns true for the first arrival, which must schedule the flush.
+    func add(_ point: LivelinePoint) -> Bool {
         lock.withLock {
             samples.append(point)
-            return samples.count
+            return samples.count == 1
         }
     }
 

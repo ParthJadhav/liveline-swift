@@ -698,9 +698,10 @@ opt-in for `Sendable` sources such as `AsyncStream<LivelinePoint>`:
 The first sample schedules a main-actor update immediately. Samples waiting
 when it runs are merged into the current buffer together. Subscribers to
 `$points` can skip intermediate states and receive no update for an unchanged
-batch. The reader waits for publication at 4,096 pending samples. Completion,
-errors and cancellation also wait for queued samples. When switching feeds,
-cancel and await the old consumer before clearing or replacing the buffer.
+batch. Every 4,096 samples, the reader waits for all updates so far to finish,
+including any still being delivered to subscribers. Completion, errors and
+cancellation also wait for queued samples. When switching feeds, cancel and
+await the old consumer before clearing or replacing the buffer.
 
 ## Image export
 
