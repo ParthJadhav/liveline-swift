@@ -157,7 +157,7 @@ enum LivelineAdvancedInteractionBuilder {
                     index: index, colors: style.colors, palette: palette)
                 let line = geometry.clippedPoints(in: entry.points)
                 guard !line.isEmpty else { return [] }
-                let lineRegion = polylineRegion(
+                lazy var lineRegion = polylineRegion(
                     line.map { CGPoint(x: geometry.x(time: $0.time), y: geometry.y(rank: $0.rank)) },
                     hitWidth: max(style.resolvedLineWidth, 12))
                 let markers = geometry.visibleIndexRange(in: entry.points, includingBoundaryPoints: false)
