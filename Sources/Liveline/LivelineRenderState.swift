@@ -97,6 +97,8 @@ final class LivelineRenderState: ObservableObject {
     /// write and receive a new storage identity instead of silently reusing a
     /// stale prepared chart after an in-place interior edit.
     private var preparedChartSource: LivelineChartContent?
+    private var lastLineFallback: ClosedRange<TimeInterval>?
+    private var replacedBucketTimes: ClosedRange<TimeInterval>?
     private var waterfallKey: LivelineWaterfallKey?
     private var waterfallCache: [LivelineWaterfallSegment] = []
     private var waterfallSource: [LivelinePoint]?
@@ -242,7 +244,37 @@ final class LivelineRenderState: ObservableObject {
     /// Frames repeat far more often than data changes. Reuse the derived
     /// arrays whenever the identity behind them is untouched.
     func preparedChart(for key: LivelinePreparedChartKey) -> LivelinePreparedChart? {
-        preparedChartKey == key ? preparedChartCache : nil
+        replacedBucketTimes == nil && preparedChartKey == key ? preparedChartCache : nil
+    }
+
+    /// A bucket that spills past both edges cannot serve another window
+    /// of the same width. Its sample times suffice to reject it on a pan.
+    func replacedLineBucket(for key: LivelinePreparedChartKey) -> ClosedRange<TimeInterval>? {
+        guard let replacedBucketTimes, preparedChartKey == key else { return nil }
+        return replacedBucketTimes
+    }
+
+    func exactLine(
+        in window: ClosedRange<TimeInterval>,
+        replacing bucketTimes: ClosedRange<TimeInterval>,
+        for key: LivelinePreparedChartKey,
+        retaining source: LivelineChartContent,
+        build: () -> LivelinePreparedChart
+    ) -> LivelinePreparedChart {
+        guard lastLineFallback == window else {
+            // Drop the unusable bucket or previous exact line. Remember only
+            // the time bounds until the same exact window repeats.
+            preparedChartCache = nil
+            replacedBucketTimes = bucketTimes
+            lastLineFallback = window
+            return build()
+        }
+        if let preparedChartCache { return preparedChartCache }
+        let chart = build()
+        storePreparedChart(chart, for: key, retaining: source)
+        replacedBucketTimes = bucketTimes
+        lastLineFallback = window
+        return chart
     }
 
     func storePreparedChart(
@@ -258,6 +290,8 @@ final class LivelineRenderState: ObservableObject {
         preparedChartKey = key
         preparedChartCache = chart
         preparedChartSource = source
+        lastLineFallback = nil
+        replacedBucketTimes = nil
     }
 
     /// Keep one stroke sample set. The prepared chart already retains its
@@ -707,6 +741,8 @@ final class LivelineRenderState: ObservableObject {
         lineDecimation = nil
         preparedChartKey = nil
         preparedChartCache = nil
+        lastLineFallback = nil
+        replacedBucketTimes = nil
         preparedChartSource = nil
         // The body may already have computed the incoming chart's semantics.
         if semanticsCache?.result.identity != identity { semanticsCache = nil }

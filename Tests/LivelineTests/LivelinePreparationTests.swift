@@ -238,6 +238,115 @@ final class LivelinePreparationTests: XCTestCase {
         )
     }
 
+    func testRepeatingAOneSidedLineFallbackKeepsTheReusableBucket() {
+        var points = (0..<200).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        points.insert(LivelinePoint(time: 160.105, value: 500), at: 161)
+        let content = LivelineChartContent.line(data: points, value: 199)
+        let configuration = LivelineChartConfiguration(window: 60)
+        let state = LivelineRenderState()
+        func prepare(_ left: Double) -> LivelinePreparedChart {
+            LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: left, rightEdge: left + 60,
+                config: configuration, includesLiveValue: false, state: state
+            )
+        }
+
+        let bucket = prepare(100.11)
+        XCTAssertEqual(bucket.rangePointsMaximum, 500)
+        for _ in 0..<3 {
+            XCTAssertEqual(prepare(100.1).rangePointsMaximum, 160)
+        }
+        XCTAssertTrue(prepare(100.11).primaryVisible.livelineSharesStorage(with: bucket.primaryVisible))
+    }
+
+    func testRepeatedExactLineReplacesAnUnusableBucketAndRequiresBothEdges() throws {
+        var points = (0..<200).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        points += [
+            LivelinePoint(time: 98.09, value: -500),
+            LivelinePoint(time: 160.105, value: 500),
+            LivelinePoint(time: 160.125, value: 900),
+        ]
+        points.sort { $0.time < $1.time }
+        let content = LivelineChartContent.line(data: points, value: 199)
+        let configuration = LivelineChartConfiguration(window: 60)
+        let state = LivelineRenderState()
+
+        func prepare(_ left: Double, _ right: Double, using state: LivelineRenderState?) -> LivelinePreparedChart {
+            LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: left, rightEdge: right,
+                config: configuration, includesLiveValue: false, state: state
+            )
+        }
+
+        let key = try XCTUnwrap(LivelineChartPreparer.cacheKey(
+            for: content, hiddenSeries: [], leftEdge: 100.1, rightEdge: 160.1,
+            config: configuration, includesLiveValue: false
+        ))
+        // During motion only the unusable bucket's time bounds are needed.
+        let first = prepare(100.1, 160.1, using: state)
+        let times = try XCTUnwrap(state.replacedLineBucket(for: key))
+        XCTAssertEqual(times, 98.09...160.125)
+        XCTAssertNil(state.preparedChart(for: key))
+        XCTAssertEqual(prepare(100.11, 160.11, using: state).rangePointsMaximum, 500)
+        let returned = prepare(100.1, 160.1, using: state)
+        XCTAssertEqual(returned.rangePointsMaximum, 160)
+        XCTAssertFalse(returned.primaryVisible.livelineSharesStorage(with: first.primaryVisible))
+        let second = prepare(100.1, 160.1, using: state)
+        let third = prepare(100.1, 160.1, using: state)
+        XCTAssertNil(state.preparedChart(for: key))
+        XCTAssertFalse(returned.primaryVisible.livelineSharesStorage(with: second.primaryVisible))
+        XCTAssertTrue(second.primaryVisible.livelineSharesStorage(with: third.primaryVisible))
+        XCTAssertTrue(second.hoverPoints.livelineSharesStorage(with: third.hoverPoints))
+
+        // Check either edge moving by one ULP, crossing both outliers, and returning.
+        var previous = third
+        for (left, right) in [
+            (100.1.nextUp, 160.1), (100.1.nextUp, 160.1.nextUp),
+            (100.11, 160.11), (100.1, 160.1), (100.13, 160.13), (100.11, 160.11),
+        ] {
+            let actual = prepare(left, right, using: state)
+            let expected = prepare(left, right, using: nil)
+            XCTAssertEqual(actual.primaryVisible, expected.primaryVisible)
+            XCTAssertEqual(actual.hoverPoints, expected.hoverPoints)
+            XCTAssertEqual(actual.rangePointsMinimum, expected.rangePointsMinimum)
+            XCTAssertEqual(actual.rangePointsMaximum, expected.rangePointsMaximum)
+            XCTAssertFalse(actual.primaryVisible.livelineSharesStorage(with: previous.primaryVisible))
+            previous = actual
+        }
+        let settled = prepare(100.11, 160.11, using: state)
+        XCTAssertFalse(settled.primaryVisible.livelineSharesStorage(with: previous.primaryVisible))
+        XCTAssertTrue(prepare(100.11, 160.11, using: state).primaryVisible.livelineSharesStorage(
+            with: settled.primaryVisible
+        ))
+    }
+
+    func testExactLineInvalidatesOnMutationLiveEdgeAndReconcile() {
+        var points = (0..<200).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        points.insert(LivelinePoint(time: 160.105, value: 500), at: 161)
+        points.insert(LivelinePoint(time: 98.09, value: -500), at: 99)
+        let state = LivelineRenderState()
+        let configuration = LivelineChartConfiguration(window: 60)
+        func prepare(live: Bool = false) -> LivelinePreparedChart {
+            LivelineChartPreparer.prepare(
+                for: .line(data: points, value: 199), hiddenSeries: [], leftEdge: 100.1, rightEdge: 160.1,
+                config: configuration, includesLiveValue: live, state: state
+            )
+        }
+        _ = prepare()
+        let frozen = prepare()
+        XCTAssertTrue(prepare().primaryVisible.livelineSharesStorage(with: frozen.primaryVisible))
+        XCTAssertFalse(prepare(live: true).primaryVisible.livelineSharesStorage(with: frozen.primaryVisible))
+        _ = prepare()
+        let restored = prepare()
+        points[120].value = 999
+        XCTAssertEqual(prepare().rangePointsMaximum, 999)
+        let edited = prepare()
+        XCTAssertFalse(edited.primaryVisible.livelineSharesStorage(with: restored.primaryVisible))
+        XCTAssertTrue(prepare().primaryVisible.livelineSharesStorage(with: edited.primaryVisible))
+        state.reconcile(identity: .init(kind: .bars), anchorValue: 0, window: 60)
+        XCTAssertFalse(prepare().primaryVisible.livelineSharesStorage(with: edited.primaryVisible))
+    }
+
     func testPreparedChartCacheInvalidatesAfterAnInteriorArrayMutation() throws {
         var points = (0..<200).map {
             LivelinePoint(time: Double($0), value: Double($0))
