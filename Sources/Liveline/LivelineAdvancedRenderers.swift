@@ -81,7 +81,7 @@ extension LivelineRenderer {
                 reveal: reveal, textScale: textScale, drawMarks: drawMarks, drawLabels: drawLabels)
         case .gantt(let data, let style):
             drawGantt(
-                context: &context, tasks: data, style: style, layout: layout, palette: palette,
+                context: &context, state: state, tasks: data, style: style, layout: layout, palette: palette,
                 configuration: configuration, reveal: reveal, textScale: textScale, drawMarks: drawMarks,
                 drawLabels: drawLabels)
         case .bump(let data, let style):
@@ -386,6 +386,7 @@ extension LivelineRenderer {
 
     static func drawGantt(
         context: inout GraphicsContext,
+        state: LivelineRenderState,
         tasks: [LivelineGanttTask],
         style: LivelineGanttStyle,
         layout: LivelineLayout,
@@ -404,14 +405,16 @@ extension LivelineRenderer {
         let visibleTaskIndices = LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
             tasks, layout: layout)
 
-        if drawMarks, style.showsDependencies {
-            let taskByID = LivelineAdvancedLayout.ganttTasksByID(tasks)
+        if drawMarks, style.showsDependencies,
+           visibleTaskIndices.contains(where: { !tasks[$0].dependencyIDs.isEmpty }) {
+            let indexByID = state.ganttTaskIndicesByID(tasks)
             var connectors = context
             connectors.opacity *= reveal
             for index in visibleTaskIndices {
                 let task = tasks[index]
                 for dependencyID in task.dependencyIDs {
-                    guard let dependency = taskByID[dependencyID] else { continue }
+                    guard let dependencyIndex = indexByID[dependencyID] else { continue }
+                    let dependency = tasks[dependencyIndex]
                     let start = CGPoint(
                         x: layout.x(for: dependency.end), y: geometry.laneCenterY(dependency.lane))
                     let end = CGPoint(x: layout.x(for: task.start), y: geometry.laneCenterY(task.lane))
