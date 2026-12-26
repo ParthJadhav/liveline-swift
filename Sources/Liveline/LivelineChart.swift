@@ -520,7 +520,10 @@ public struct LivelineChart: View {
                     semantics: semantics,
                     motion: motion,
                     snapshotElapsedTime: resolvedSnapshotElapsedTime,
-                    accessibilityModel: accessibilityModel
+                    accessibilityModel: .init(
+                        model: accessibilityModel,
+                        spokenValue: accessibilityValue(accessibilityModel)
+                    )
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

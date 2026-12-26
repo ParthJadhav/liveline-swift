@@ -7,11 +7,8 @@ extension LivelineChart {
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
-        accessibilityModel: LivelineChartAccessibilityModel
+        accessibilityModel: LivelineAccessibilityPresentation
     ) -> some View {
-        // Resolve the selection with this view's formatters before the
-        // timeline starts. Frames only need the resulting text.
-        let spokenValue = accessibilityValue(accessibilityModel)
         if motion.requiresTimeline {
             TimelineView(.animation(minimumInterval: motion.minimumInterval)) { timeline in
                 chartCanvas(
@@ -20,8 +17,7 @@ extension LivelineChart {
                     semantics: semantics,
                     motion: motion,
                     snapshotElapsedTime: snapshotElapsedTime,
-                    accessibilityModel: accessibilityModel,
-                    spokenValue: spokenValue
+                    accessibilityModel: accessibilityModel
                 )
             }
         } else {
@@ -31,8 +27,7 @@ extension LivelineChart {
                 semantics: semantics,
                 motion: motion,
                 snapshotElapsedTime: snapshotElapsedTime,
-                accessibilityModel: accessibilityModel,
-                spokenValue: spokenValue
+                accessibilityModel: accessibilityModel
             )
         }
     }
@@ -43,10 +38,10 @@ extension LivelineChart {
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
-        accessibilityModel: LivelineChartAccessibilityModel,
-        spokenValue: String
+        accessibilityModel presentation: LivelineAccessibilityPresentation
     ) -> some View {
-        scrubbableChartCanvas(
+        let accessibilityModel = presentation.model
+        return scrubbableChartCanvas(
             wallTimestamp: wallTimestamp,
             configuration: configuration,
             semantics: semantics,
@@ -67,7 +62,7 @@ extension LivelineChart {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityModel.label))
-        .accessibilityValue(Text(spokenValue))
+        .accessibilityValue(Text(presentation.spokenValue))
         .accessibilityHint(Text(accessibilityModel.hint))
         .accessibilityAdjustableAction { direction in
             if accessibilityModel.entries.isEmpty,

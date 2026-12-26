@@ -11,6 +11,13 @@ enum LivelineAccessibilityAdjustment {
     case decrement
 }
 
+/// Resolve the selected entry with the current view's formatters before
+/// entering the timeline. Frames can read the same text without formatting.
+struct LivelineAccessibilityPresentation {
+    let model: LivelineChartAccessibilityModel
+    let spokenValue: String
+}
+
 /// A compact, adjustable accessibility representation for the Canvas-backed
 /// chart. VoiceOver users hear the chart summary first and can then swipe up
 /// or down to inspect every supplied datum without relying on visual scrubbing.
