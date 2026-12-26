@@ -5,16 +5,42 @@ import XCTest
 final class LivelineRuntimeTests: XCTestCase {
     func testDuplicateSeriesIDsCannotHideTheLastVisibleSeries() {
         let ids = ["a", "a", "b"]
-        XCTAssertFalse(LivelineSelectionReconciler.canToggleSeries(
-            "a", hidden: ["b"], availableIDs: ids))
+        XCTAssertEqual(
+            LivelineSelectionReconciler.toggleableSeriesIDs(hidden: ["b"], availableIDs: ids),
+            ["b"]
+        )
         XCTAssertNil(LivelineSelectionReconciler.toggledSeries(
             "a", hidden: ["b"], availableIDs: ids))
-        XCTAssertFalse(LivelineSelectionReconciler.canToggleSeries(
-            "a", hidden: [], availableIDs: ["a", "a"]))
+        XCTAssertTrue(LivelineSelectionReconciler.toggleableSeriesIDs(
+            hidden: [], availableIDs: ["a", "a"]).isEmpty)
         XCTAssertNil(LivelineSelectionReconciler.toggledSeries(
             "a", hidden: [], availableIDs: ["a", "a"]))
-        XCTAssertTrue(LivelineSelectionReconciler.canToggleSeries(
-            "b", hidden: ["b"], availableIDs: ids))
+    }
+
+    func testSeriesToggleEligibilityMatchesActionsAcrossSelectionChanges() {
+        let ids = ["b", "a", "b", "c"]
+        let selections: [Set<String>] = [
+            [], ["removed", "c"], ["a", "c"], ["removed", "a", "b", "c"]
+        ]
+        for hidden in selections {
+            let eligible = LivelineSelectionReconciler.toggleableSeriesIDs(
+                hidden: hidden,
+                availableIDs: ids
+            )
+            for id in ["a", "b", "c", "removed", "unknown"] {
+                XCTAssertEqual(
+                    eligible.contains(id),
+                    LivelineSelectionReconciler.toggledSeries(id, hidden: hidden, availableIDs: ids) != nil,
+                    "id = \(id), hidden = \(hidden)"
+                )
+            }
+        }
+        XCTAssertEqual(
+            LivelineSelectionReconciler.toggleableSeriesIDs(hidden: Set(ids), availableIDs: ids),
+            ["a", "c"]
+        )
+        XCTAssertTrue(LivelineSelectionReconciler.toggleableSeriesIDs(
+            hidden: ["removed"], availableIDs: []).isEmpty)
     }
 
     func testScrubPanAcceptsHorizontalVelocityInEitherDirection() {
@@ -158,19 +184,9 @@ final class LivelineRuntimeTests: XCTestCase {
                 availableIDs: ["a", "b"]
             )
         )
-        XCTAssertFalse(
-            LivelineSelectionReconciler.canToggleSeries(
-                "b",
-                hidden: ["a"],
-                availableIDs: ["a", "b"]
-            )
-        )
-        XCTAssertTrue(
-            LivelineSelectionReconciler.canToggleSeries(
-                "a",
-                hidden: ["a"],
-                availableIDs: ["a", "b"]
-            )
+        XCTAssertEqual(
+            LivelineSelectionReconciler.toggleableSeriesIDs(hidden: ["a"], availableIDs: ["a", "b"]),
+            ["a"]
         )
     }
 
