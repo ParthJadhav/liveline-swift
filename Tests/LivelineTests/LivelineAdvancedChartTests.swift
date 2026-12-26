@@ -603,20 +603,20 @@ final class LivelineAdvancedChartTests: XCTestCase {
     }
 
     func testGanttAccessibilityCacheTracksTaskEditsAndDependencyVisibility() {
-        let state = LivelineRenderState()
         let config = LivelineChartConfiguration()
-        func read(_ tasks: [LivelineGanttTask], showsDependencies: Bool = true) -> [LivelineAccessibilityEntry] {
+        func read(_ tasks: [LivelineGanttTask], showsDependencies: Bool = true)
+            -> (key: LivelineAccessibilityModelKey, model: LivelineChartAccessibilityModel)
+        {
             let content = LivelineChartContent.advanced(.gantt(tasks, .init(showsDependencies: showsDependencies)))
             let semantics = content.semantics()
             let key = LivelineAccessibilityModelKey.make(
                 content: content, semantics: semantics, configuration: config,
                 hiddenSeries: [], includeEntries: true
             )
-            return state.accessibilityModel(for: key, retaining: content) {
-                LivelineChartAccessibilityModel.make(
-                    content: content, semantics: semantics, configuration: config, hiddenSeries: []
-                )
-            }.entries
+            let model = LivelineChartAccessibilityModel.make(
+                content: content, semantics: semantics, configuration: config, hiddenSeries: []
+            )
+            return (key, model)
         }
 
         var tasks = [
@@ -625,19 +625,26 @@ final class LivelineAdvancedChartTests: XCTestCase {
             LivelineGanttTask(id: "ship", label: "Ship", start: 2, end: 3, lane: 2, dependencyIDs: ["build"]),
         ]
         let original = read(tasks)
-        XCTAssertEqual(read(tasks.map { $0 }), original)
-        XCTAssertEqual(state.accessibilityModelBuildCount, 1)
+        XCTAssertEqual(read(tasks.map { $0 }).key, original.key)
 
         tasks[1].progress = 0.5
-        XCTAssertNotEqual(read(tasks)[1].value, original[1].value)
+        let revised = read(tasks)
+        XCTAssertNotEqual(revised.key, original.key)
+        XCTAssertNotEqual(revised.model.entries[1].value, original.model.entries[1].value)
+
         tasks[1].label = "Compile"
         let renamed = read(tasks)
-        XCTAssertEqual(renamed[1].label, "Compile")
-        XCTAssertTrue(renamed[2].value.contains("Compile"))
+        XCTAssertNotEqual(renamed.key, revised.key)
+        XCTAssertEqual(renamed.model.entries[1].label, "Compile")
+        XCTAssertTrue(renamed.model.entries[2].value.contains("Compile"))
 
         tasks[2].dependencyIDs = ["plan"]
-        XCTAssertTrue(read(tasks)[2].value.contains("Plan"))
-        XCTAssertFalse(read(tasks, showsDependencies: false)[2].value.contains("Plan"))
+        let relinked = read(tasks)
+        XCTAssertNotEqual(relinked.key, renamed.key)
+        XCTAssertTrue(relinked.model.entries[2].value.contains("Plan"))
+        let hidden = read(tasks, showsDependencies: false)
+        XCTAssertNotEqual(hidden.key, relinked.key)
+        XCTAssertFalse(hidden.model.entries[2].value.contains("Plan"))
     }
 
     func testFingerprintPreservesNestedRecordBoundaries() {
