@@ -158,6 +158,16 @@ enum LivelineRenderer {
             state.smoothValue = LivelineMath.lerp(previousSmooth, currentValue, speed: adaptiveSpeed, deltaTime: dt)
         }
         let smoothValue = state.smoothValue ?? currentValue
+        if state.pendingWake != nil && (
+            !hasRenderableData
+            || followsClock(input: input, timestamp: presentationTimestamp, window: effectiveWindow, rightEdge: rightEdge)
+            || effectiveWindow != input.activeWindow
+            || rightEdge != (input.frozenRightEdge ?? liveRightEdge)
+            || state.chartReveal != targetReveal
+            || previousSmooth != smoothValue
+        ) {
+            state.keepMoving()
+        }
 
         let range = valueRange(
             renderData: renderData,
@@ -201,6 +211,7 @@ enum LivelineRenderer {
             if abs(nextMax - range.upperBound) < pixelThreshold { nextMax = range.upperBound }
             state.displayMin = nextMin
             state.displayMax = nextMax
+            if nextMin != range.lowerBound || nextMax != range.upperBound { state.keepMoving() }
         }
 
         let layout = LivelineLayout(
@@ -551,6 +562,21 @@ extension LivelineRenderer {
             return latest
         }
         return max(timelineTimestamp, latest)
+    }
+
+    /// Whether the clock alone can still change the drawing: it scrolls a chart
+    /// until ``anchorTime(latestTime:timelineTimestamp:window:)`` settles on
+    /// the newest sample, and a viewport panned back past that sample hides
+    /// the live edge whatever the time is.
+    static func followsClock(
+        input: LivelineRenderInput,
+        timestamp: TimeInterval,
+        window: TimeInterval,
+        rightEdge: TimeInterval
+    ) -> Bool {
+        guard let latest = input.semantics.latestTime else { return input.semantics.capabilities.usesTimeAxis }
+        if input.frozenRightEdge != nil, latest > rightEdge { return false }
+        return timestamp - latest <= window * 2
     }
 
     static func revealRamp(_ reveal: Double, _ start: Double, _ end: Double) -> Double {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Set `configuration.motion.pausesWhenSettled = true` to let charts stop
+  redrawing while the data, viewport and animations are still.
 - Histograms of nearly constant samples with a spike no longer crash the app.
 - Scrubbing a candle chart formats at most two nearby tooltips. Histogram
   tooltips reuse the chart’s bins until the samples or binning rule change.

@@ -18,6 +18,7 @@ public struct LivelineChart: View {
     @Environment(\.accessibilityReduceMotion) var accessibilityReduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) var accessibilityVoiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) var accessibilitySwitchControlEnabled
+    @Environment(\.scenePhase) var scenePhase
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.layoutDirection) var layoutDirection
     @Environment(\.colorScheme) var colorScheme
@@ -488,6 +489,15 @@ public struct LivelineChart: View {
             rendersSettledFrame: rendersSettledFrame
         )
 
+        // Read interaction state here so entering inspection wakes a paused
+        // timeline even when the location is otherwise read only by Canvas.
+        let canRest = motion.canRest && !includeAccessibilityEntries && !isInspectingChart
+        // A visible UIHostingController can report .background. Observe phase
+        // changes to issue a fresh token, but let rendered frames determine
+        // whether the chart has been still long enough to pause.
+        let _ = canRest ? scenePhase : nil
+        let timelineInput = canRest ? renderState.nextTimelineInput() : nil
+
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 6) {
                 if configuration.showValue {
@@ -516,6 +526,8 @@ public struct LivelineChart: View {
                 }
 
                 chartSurface(
+                    timelineInput: timelineInput,
+                    size: proxy.size,
                     configuration: configuration,
                     semantics: semantics,
                     motion: motion,

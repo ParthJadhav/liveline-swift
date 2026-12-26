@@ -177,6 +177,7 @@ extension LivelineRenderer {
 
         let dotAlpha = state.chartReveal < 0.3 ? 0 : (state.chartReveal - 0.3) / 0.7
         if config.endpointDecorations, dotAlpha > 0.01 {
+            if config.pulse { state.keepMoving() }
             drawDot(context: &context, at: lastPoint, palette: palette, momentum: momentum, showPulse: config.pulse && !state.isPaused, scrubAmount: config.fadeEffects ? scrubAmount : 0, alpha: dotAlpha, timestamp: timestamp)
         }
 
@@ -310,6 +311,7 @@ extension LivelineRenderer {
         horizontalDirection: CGFloat = 1
     ) {
         guard alpha > 0.01, momentum != .flat else { return }
+        state.keepMoving()
         let upTarget = momentum == .up ? 1.0 : 0.0
         let downTarget = momentum == .down ? 1.0 : 0.0
         state.arrowUp = LivelineMath.lerp(state.arrowUp, (state.arrowDown < 0.02 ? upTarget : 0), speed: upTarget > state.arrowUp ? 0.08 : 0.04, deltaTime: deltaTime)

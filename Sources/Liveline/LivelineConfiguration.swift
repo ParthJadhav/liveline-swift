@@ -189,6 +189,10 @@ public struct LivelineChartMotion {
     public var paused: Bool
     public var lerpSpeed: Double
 
+    /// Allows a settled chart to suspend automatic frames until its inputs change.
+    /// Leave this off for formatters that read changing values outside the chart.
+    public var pausesWhenSettled = false
+
     public init(loading: Bool = false, paused: Bool = false, lerpSpeed: Double = 0.08) {
         self.loading = loading
         self.paused = paused

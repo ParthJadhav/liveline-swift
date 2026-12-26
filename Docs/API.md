@@ -422,6 +422,7 @@ Important options:
 | `degen` | `nil` | Enables particle bursts and chart shake. |
 | `loading` | `false` | Shows the breathing loading line. |
 | `paused` | `false` | Freezes animation progress visually. |
+| `motion.pausesWhenSettled` | `false` | Allows the timeline to pause after three seconds of settled animation time. New input resumes drawing. Leave off for formatters that rely on an external clock. |
 | `orderbook` | `nil` | Draws streaming bid/ask size labels behind the line. |
 | `referenceLine` | `nil` | Keeps a horizontal reference value visible, and widens the automatic value range to include it. |
 | `referenceLines` | `[]` | Additional annotation lines on either axis. Draw-time only: they never widen the value range. |

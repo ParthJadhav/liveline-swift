@@ -13,6 +13,17 @@ final class LivelineRenderState: ObservableObject {
     var displayWindow: TimeInterval?
     var chartReveal: Double = 0
     var isPaused = false
+    /// Animation seconds since a frame last had a reason to differ from the
+    /// one before it. New input resets it, and so does every frame that eases,
+    /// follows the clock or draws a repeating effect; see ``keepMoving()``.
+    private(set) var stillTime: TimeInterval = 0
+    /// Set by the view once it stops asking for frames.
+    private(set) var isResting = false
+    private var wakeCount = 0
+    private var timelineInput: Int?
+    private var timelineSize: CGSize = .zero
+    private(set) var pendingWake: Int?
+    private var wokeAt: TimeInterval?
     var previousMomentum: LivelineMomentum = .flat
     var arrowUp: Double = 0
     var arrowDown: Double = 0
@@ -399,7 +410,111 @@ final class LivelineRenderState: ObservableObject {
         }
         let effectiveDelta = isPaused ? 0 : deltaMilliseconds
         animationElapsed += effectiveDelta / 1000
+        if pendingWake != nil { stillTime += effectiveDelta / 1000 }
         return LivelineAnimationFrame(deltaMilliseconds: effectiveDelta, elapsed: animationElapsed)
+    }
+
+    /// Reports that the next frame can differ from this one with no new input.
+    /// Anything that draws from the animation clock must call this on every
+    /// frame it is visible, or the chart comes to rest in the middle of it.
+    func keepMoving() {
+        if stillTime != 0 { stillTime = 0 }
+    }
+
+    /// How long until the chart may rest, or 0 once it can.
+    var restDelay: TimeInterval {
+        max(LivelineMotionPolicy.settleTime - stillTime, 0)
+    }
+
+    /// Capture a fresh value in the geometry closure, even when an input
+    /// such as the frozen end time is otherwise read only inside Canvas.
+    func nextTimelineInput() -> Int {
+        wakeCount &+= 1
+        return wakeCount
+    }
+
+    /// Invalidate the previous deadline even when switching to a static canvas
+    /// or a continuously animating chart. Both must leave the resting state.
+    func updateTimeline(
+        input: Int?,
+        size: CGSize,
+        at now: @autoclosure () -> TimeInterval
+    ) -> Int? {
+        guard timelineInput != input || (input != nil && timelineSize != size) else { return pendingWake }
+        timelineInput = input
+        timelineSize = size
+        // A resize back to an earlier size must not reuse its paused token.
+        pendingWake = input == nil ? nil : nextTimelineInput()
+        resetRest(at: now())
+        return pendingWake
+    }
+
+    /// SwiftUI can start the task again with the same token when a retained
+    /// view reappears. Never reuse the pause or deadline from its last visit.
+    func beginTimeline(ifCurrent wake: Int, at now: @autoclosure () -> TimeInterval) -> Bool {
+        guard pendingWake == wake else { return false }
+        resetRest(at: now())
+        return true
+    }
+
+    private func resetRest(at now: @autoclosure () -> TimeInterval) {
+        keepMoving()
+        if isResting {
+            isResting = false
+            // The time spent resting is not animation time. Without this the
+            // first eased step would be as long as a dropped frame's.
+            lastTimestamp = nil
+            wokeAt = now()
+        }
+    }
+
+    /// Sleep only estimates when to check again. Only rendered frames count
+    /// toward the deadline, and a new input invalidates a suspended check.
+    @MainActor
+    func waitForRest(
+        ifCurrent wake: Int,
+        sleep: @MainActor (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) async -> Bool {
+        while !Task.isCancelled, pendingWake == wake {
+            if rest(ifCurrent: wake) { return true }
+            let delay = max(restDelay, 0.5)
+            do {
+                try await sleep(UInt64(delay * 1_000_000_000))
+            } catch {
+                return false
+            }
+        }
+        return false
+    }
+
+    func rest(ifCurrent wake: Int) -> Bool {
+        guard pendingWake == wake, restDelay == 0 else { return false }
+        isResting = true
+        return true
+    }
+
+    /// SwiftUI can reuse the paused date for several draws before the first
+    /// fresh tick. A wall clock correction can also put that date in the future.
+    func frameTimestamp(_ timestamp: TimeInterval, now: @autoclosure () -> TimeInterval) -> TimeInterval {
+        guard let wokeAt else { return timestamp }
+        let current = now()
+        guard timestamp >= wokeAt, timestamp <= current else {
+            self.wokeAt = current
+            return current
+        }
+        self.wokeAt = nil
+        return timestamp
+    }
+
+    /// A pan can start long after the last frame. Keep the drawn buffer but
+    /// advance its anchor just as the renderer would, even across a feed stall.
+    func gestureLiveEdge(
+        latest: TimeInterval?, window: TimeInterval, now: @autoclosure () -> TimeInterval
+    ) -> TimeInterval? {
+        guard isResting, let liveRightEdge, let lastTimestamp else { return liveRightEdge ?? latest }
+        let previous = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: lastTimestamp, window: window)
+        let current = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: now(), window: window)
+        return liveRightEdge + (current - previous)
     }
 
     /// The delta ``frame(for:isPaused:)`` will report for this timestamp, read
