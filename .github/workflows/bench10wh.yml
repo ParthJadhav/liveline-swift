@@ -1,0 +1,38 @@
+name: 10WH hosted timeline check
+on: { push: { branches: ["10wh-bench/**"] } }
+permissions: { contents: read }
+jobs:
+  ios:
+    timeout-minutes: 18
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install project generator and instrument draw entry
+        run: |
+          scripts/install-xcodegen.sh "$RUNNER_TEMP/xcodegen"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Sources/Liveline/LivelineRenderer.swift")
+          sig="static func draw(context: inout GraphicsContext, state: LivelineRenderState, input: LivelineRenderInput) {"
+          s=p.read_text()
+          assert s.count(sig)==1
+          p.write_text(s.replace(sig,sig+'\n        NotificationCenter.default.post(name:Notification.Name("10WHFrame"),object:nil,userInfo:["value":input.semantics.currentValue, "width":Double(input.size.width)])'))
+          PY
+          cd bench10wh
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Run hosted timeline tests
+        working-directory: bench10wh
+        run: |
+          set -o pipefail
+          id=""
+          for x in "$(xcode-select -p)" /Applications/Xcode_26*.app/Contents/Developer /Applications/Xcode_16.4.app/Contents/Developer; do
+            [ -d "$x" ] || continue
+            export DEVELOPER_DIR="$x"
+            xcodebuild -version
+            xcodebuild -showdestinations -project WakeProbe.xcodeproj -scheme WakeProbe >destinations || continue
+            id=$(python3 -c 'import re; print(next((m[1] for line in open("destinations") if "iOS Simulator" in line and "name:iPhone " in line and (m:=re.search(r"id:\s*([a-fA-F0-9-]{36})",line))),""))')
+            if [ -n "$id" ]; then break; fi
+            cat destinations
+          done
+          if [ -z "$id" ]; then cat destinations; exit 1; fi
+          xcodebuild test -project WakeProbe.xcodeproj -scheme WakeProbe -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO | tee test.log | grep -E 'Test |WAKE |error:|Executed|failed|passed|XCTest'
