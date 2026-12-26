@@ -364,6 +364,60 @@ final class LivelineCoreRegressionTests: XCTestCase {
         )
     }
 
+    func testHeatmapRowCountTracksInteriorEditsAndEmptyData() {
+        let state = LivelineRenderState()
+        var cells = [
+            LivelineHeatmapCell(time: 1, row: 0, value: 1),
+            LivelineHeatmapCell(time: 2, row: 2, value: 2),
+            LivelineHeatmapCell(time: 3, row: 1, value: 3),
+        ]
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 3)
+        cells[1].row = 7
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 8)
+        cells[1].row = 0
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 2)
+        cells.removeAll()
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 1)
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: ["A", "B"], state: state), 2)
+    }
+
+    func testHeatmapRangeAndHoverTrackLabelsAndOffscreenRows() throws {
+        let state = LivelineRenderState()
+        let configuration = LivelineChartConfiguration(scrub: true, paused: true)
+        var cells = [
+            LivelineHeatmapCell(time: 2, row: 0, value: 1),
+            LivelineHeatmapCell(time: 20, row: 2, value: 2),
+            LivelineHeatmapCell(time: 30, row: 1, value: 3),
+        ]
+        var layout = self.layout
+        layout.isRTL = true
+
+        func check(labels: [String], rows: Int) throws {
+            let content = LivelineChartContent.heatmap(data: cells, style: .init(rowLabels: labels))
+            let prepared = LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
+                config: configuration, state: state
+            )
+            XCTAssertEqual(prepared.rangeOverride, -0.5...(Double(rows) - 0.5))
+            let snapshot = LivelineInteractionBuilder.snapshot(
+                content: content, prepared: prepared, layout: layout, palette: palette,
+                configuration: configuration, hiddenSeries: [], behavior: .none, state: state
+            )
+            XCTAssertEqual(snapshot.targets.count, 1)
+            let selection = try XCTUnwrap(snapshot.targets.first?.selection)
+            XCTAssertEqual(selection.anchor.x, layout.x(for: 2), accuracy: 0.0001)
+            XCTAssertEqual(selection.anchor.y, layout.padding.top + layout.chartHeight / CGFloat(rows) / 2, accuracy: 0.0001)
+            if let label = labels.first { XCTAssertEqual(selection.rows.first?.label, label) }
+        }
+
+        try check(labels: [], rows: 3)
+        try check(labels: ["A", "B", "C", "D"], rows: 4)
+        try check(labels: ["A"], rows: 3)
+        try check(labels: ["Renamed"], rows: 3)
+        cells[1].row = 5
+        try check(labels: ["Renamed"], rows: 6)
+    }
+
     func testOffscreenActivePointDoesNotExpandVisibleValueRange() {
         let prepared = LivelinePreparedChart(
             primaryVisible: [
