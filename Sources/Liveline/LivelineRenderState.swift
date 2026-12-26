@@ -393,7 +393,7 @@ final class LivelineRenderState: ObservableObject {
     /// Anything that draws from the animation clock must call this on every
     /// frame it is visible, or the chart comes to rest in the middle of it.
     func keepMoving() {
-        stillTime = 0
+        if stillTime != 0 { stillTime = 0 }
     }
 
     /// How long until the chart may rest, or 0 once it can.
@@ -420,7 +420,20 @@ final class LivelineRenderState: ObservableObject {
         timelineSize = size
         // A resize back to an earlier size must not reuse its paused token.
         pendingWake = input == nil ? nil : nextTimelineInput()
-        stillTime = 0
+        resetRest(at: now())
+        return pendingWake
+    }
+
+    /// SwiftUI can start the task again with the same token when a retained
+    /// view reappears. Never reuse the pause or deadline from its last visit.
+    func beginTimeline(ifCurrent wake: Int, at now: @autoclosure () -> TimeInterval) -> Bool {
+        guard pendingWake == wake else { return false }
+        resetRest(at: now())
+        return true
+    }
+
+    private func resetRest(at now: @autoclosure () -> TimeInterval) {
+        keepMoving()
         if isResting {
             isResting = false
             // The time spent resting is not animation time. Without this the
@@ -428,7 +441,25 @@ final class LivelineRenderState: ObservableObject {
             lastTimestamp = nil
             wokeAt = now()
         }
-        return pendingWake
+    }
+
+    /// Sleep only estimates when to check again. Only rendered frames count
+    /// toward the deadline, and a new input invalidates a suspended check.
+    @MainActor
+    func waitForRest(
+        ifCurrent wake: Int,
+        sleep: @MainActor (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) async -> Bool {
+        while !Task.isCancelled, pendingWake == wake {
+            if rest(ifCurrent: wake) { return true }
+            let delay = max(restDelay, 0.5)
+            do {
+                try await sleep(UInt64(delay * 1_000_000_000))
+            } catch {
+                return false
+            }
+        }
+        return false
     }
 
     func rest(ifCurrent wake: Int) -> Bool {
@@ -452,10 +483,12 @@ final class LivelineRenderState: ObservableObject {
 
     /// A pan can start long after the last frame. Keep the drawn buffer but
     /// advance its anchor just as the renderer would, even across a feed stall.
-    func gestureLiveEdge(latest: TimeInterval?, window: TimeInterval, now: TimeInterval) -> TimeInterval? {
+    func gestureLiveEdge(
+        latest: TimeInterval?, window: TimeInterval, now: @autoclosure () -> TimeInterval
+    ) -> TimeInterval? {
         guard isResting, let liveRightEdge, let lastTimestamp else { return liveRightEdge ?? latest }
         let previous = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: lastTimestamp, window: window)
-        let current = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: now, window: window)
+        let current = LivelineRenderer.anchorTime(latestTime: latest, timelineTimestamp: now(), window: window)
         return liveRightEdge + (current - previous)
     }
 

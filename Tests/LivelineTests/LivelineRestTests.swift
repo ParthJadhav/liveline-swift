@@ -55,6 +55,83 @@ final class LivelineRestTests: XCTestCase {
         XCTAssertEqual(state.restDelay, 0)
     }
 
+    func testRetainedTimelineRestartsWithTheSameInputAndSize() throws {
+        let state = LivelineRenderState()
+        let input = state.nextTimelineInput()
+        let wake = try XCTUnwrap(state.updateTimeline(input: input, size: .zero, at: 0))
+        settle(state, startingAt: 0)
+        XCTAssertTrue(state.rest(ifCurrent: wake))
+
+        // A retained view can reappear without a new parent or layout pass.
+        XCTAssertTrue(state.beginTimeline(ifCurrent: wake, at: 600))
+        XCTAssertFalse(state.isResting)
+        XCTAssertFalse(state.rest(ifCurrent: wake))
+        XCTAssertEqual(state.restDelay, 3)
+        let timestamp = state.frameTimestamp(3.05, now: 600)
+        XCTAssertEqual(timestamp, 600)
+        XCTAssertEqual(state.frame(for: timestamp, isPaused: false).deltaMilliseconds, 16.667)
+        settle(state, startingAt: 600)
+        XCTAssertTrue(state.rest(ifCurrent: wake))
+    }
+
+    @MainActor
+    func testDeadlineWaitsForRenderedFramesAndRechecksMovement() async throws {
+        let state = LivelineRenderState()
+        let wake = try XCTUnwrap(state.updateTimeline(input: state.nextTimelineInput(), size: .zero, at: 0))
+        var delays: [UInt64] = []
+        let rested = await state.waitForRest(ifCurrent: wake) { delay in
+            delays.append(delay)
+            switch delays.count {
+            case 1:
+                break // The chart was covered. No frames arrived.
+            case 2:
+                self.settle(state, startingAt: 5)
+                state.keepMoving() // A visible effect resumed before the check.
+            case 3:
+                self.settle(state, startingAt: 10)
+            default:
+                throw CancellationError()
+            }
+        }
+        XCTAssertTrue(rested)
+        XCTAssertEqual(delays, [3_000_000_000, 3_000_000_000, 3_000_000_000])
+    }
+
+    @MainActor
+    func testCancelledOrReplacedDeadlineCannotPauseTheTimeline() async throws {
+        let state = LivelineRenderState()
+        let wake = try XCTUnwrap(state.updateTimeline(input: state.nextTimelineInput(), size: .zero, at: 0))
+        let cancelled = await state.waitForRest(ifCurrent: wake) { _ in
+            self.settle(state, startingAt: 0)
+            throw CancellationError()
+        }
+        XCTAssertFalse(cancelled)
+        XCTAssertFalse(state.isResting)
+        XCTAssertTrue(state.beginTimeline(ifCurrent: wake, at: 4))
+        let replaced = await state.waitForRest(ifCurrent: wake) { _ in
+            _ = state.updateTimeline(input: state.nextTimelineInput(), size: .zero, at: 5)
+            self.settle(state, startingAt: 5)
+        }
+        XCTAssertFalse(replaced)
+        XCTAssertFalse(state.isResting)
+        XCTAssertFalse(state.beginTimeline(ifCurrent: wake, at: 10))
+        XCTAssertEqual(state.restDelay, 0)
+    }
+
+    func testActiveChartDoesNotReadTheRestClock() {
+        let state = LivelineRenderState()
+        var reads = 0
+        func clock() -> TimeInterval {
+            reads += 1
+            return 100
+        }
+        state.liveRightEdge = 90
+        XCTAssertNil(state.updateTimeline(input: nil, size: .zero, at: clock()))
+        XCTAssertEqual(state.gestureLiveEdge(latest: 80, window: 30, now: clock()), 90)
+        XCTAssertEqual(state.frameTimestamp(99, now: clock()), 99)
+        XCTAssertEqual(reads, 0)
+    }
+
     func testLayoutAloneWakesTheChartAndIdenticalLayoutPreservesRest() throws {
         let state = LivelineRenderState()
         let input = state.nextTimelineInput()

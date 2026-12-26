@@ -20,16 +20,12 @@ private struct LivelineRestingTimeline<Content: View>: View {
             ))
         }
         .task(id: wake) { @MainActor in
-            guard let wake else { return }
-            while !Task.isCancelled, renderState.pendingWake == wake {
-                if renderState.rest(ifCurrent: wake) {
-                    restedWake = wake
-                    return
-                }
-                // Frames may arrive slower than planned, or not at all while
-                // the chart is covered, so ask again instead of trusting this.
-                let delay = max(renderState.restDelay, 0.5)
-                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            guard let wake, !Task.isCancelled,
+                  renderState.beginTimeline(ifCurrent: wake, at: Date().timeIntervalSince1970)
+            else { return }
+            if restedWake == wake { restedWake = nil }
+            if await renderState.waitForRest(ifCurrent: wake), !Task.isCancelled, renderState.pendingWake == wake {
+                restedWake = wake
             }
         }
     }
