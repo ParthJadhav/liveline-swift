@@ -98,6 +98,7 @@ final class LivelineRenderState: ObservableObject {
     private var waterfallKey: LivelineWaterfallKey?
     private var waterfallCache: [LivelineWaterfallSegment] = []
     private var waterfallSource: [LivelinePoint]?
+    private var heatmapRows: (cells: [LivelineHeatmapCell], count: Int)?
     private var histogramKey: LivelineHistogramKey?
     private var histogramCache: [LivelineHistogramBin] = []
     private var histogramSource: [Double]?
@@ -262,6 +263,17 @@ final class LivelineRenderState: ObservableObject {
         waterfallCache = segments
         waterfallSource = points
         return segments
+    }
+
+    /// Rows span the full history even when only a few cells are visible.
+    /// Retain the buffer so edits force copy-on-write. Labels apply separately.
+    func heatmapCellRowCount(_ cells: [LivelineHeatmapCell]) -> Int {
+        if let heatmapRows, heatmapRows.cells.livelineSharesStorage(with: cells) {
+            return heatmapRows.count
+        }
+        let count = cells.livelineCellRowCount
+        heatmapRows = (cells, count)
+        return count
     }
 
     /// Binning sorts and walks the whole sample set, which is far too much to
@@ -677,6 +689,8 @@ final class LivelineRenderState: ObservableObject {
         waterfallKey = nil
         waterfallCache.removeAll(keepingCapacity: true)
         waterfallSource = nil
+        // Preparation already populated this on the first heatmap frame.
+        if identity.kind != .heatmap { heatmapRows = nil }
         histogramKey = nil
         histogramCache.removeAll(keepingCapacity: true)
         histogramSource = nil

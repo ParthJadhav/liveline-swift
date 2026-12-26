@@ -253,7 +253,7 @@ enum LivelineInteractionBuilder {
             let visible = cells.livelineVisible(in: layout.visibleRange)
             let geometry = LivelineRenderer.heatmapGeometry(
                 cells: visible,
-                totalRowCount: cells.livelineRowCount(rowLabels: style.rowLabels),
+                totalRowCount: cells.livelineRowCount(rowLabels: style.rowLabels, state: state),
                 style: style,
                 layout: layout,
                 palette: palette,

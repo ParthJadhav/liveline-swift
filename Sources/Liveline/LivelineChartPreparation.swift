@@ -392,7 +392,7 @@ enum LivelineChartPreparer {
 
         case let .heatmap(data, style):
             let (_, source) = window(data, range: sampleRange)
-            let rowCount = data.livelineRowCount(rowLabels: style.rowLabels)
+            let rowCount = data.livelineRowCount(rowLabels: style.rowLabels, state: state)
             return LivelinePreparedChart(
                 primaryVisible: [],
                 rangePoints: source.map { LivelinePoint(time: $0.time, value: $0.value) },

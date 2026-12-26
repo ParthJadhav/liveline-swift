@@ -285,7 +285,7 @@ extension LivelineRenderer {
             let visible = data.livelineVisible(in: layout.visibleRange)
             let geometry = heatmapGeometry(
                 cells: visible,
-                totalRowCount: data.livelineRowCount(rowLabels: style.rowLabels),
+                totalRowCount: data.livelineRowCount(rowLabels: style.rowLabels, state: state),
                 style: style,
                 layout: layout,
                 palette: palette,
