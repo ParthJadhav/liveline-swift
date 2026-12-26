@@ -3,6 +3,51 @@ import XCTest
 @testable import Liveline
 
 final class LivelineAdvancedHoverTests: XCTestCase {
+    func testBumpHoverUsesMarkersOrTheConnectingLine() throws {
+        let layout = LivelineLayout(
+            size: CGSize(width: 320, height: 240),
+            padding: .init(top: 20, right: 20, bottom: 20, left: 20),
+            minValue: 0, maxValue: 10, leftEdge: 4, rightEdge: 6)
+        let config = LivelineChartConfiguration(scrub: true)
+        // The last series crosses the viewport with both markers offscreen.
+        for (times, showsPoints) in [([4.0, 6.0], true), ([4, 6], false), ([0, 10], true)] {
+            let series = [LivelineRankSeries(
+                id: "a", label: "A", points: times.map { .init(time: $0, rank: $0) })]
+            let style = LivelineBumpStyle(showsPoints: showsPoints)
+            let chart = LivelineChartContent.advanced(.bump(series, style))
+            let prepared = LivelineChartPreparer.prepare(
+                for: chart, hiddenSeries: [], leftEdge: 4, rightEdge: 6, config: config)
+            func snapshot(_ location: CGPoint?) -> LivelineInteractionSnapshot {
+                LivelineInteractionBuilder.snapshot(
+                    content: chart, prepared: prepared, layout: layout,
+                    palette: .resolve(accent: .blue, mode: .light, lineWidth: 2),
+                    configuration: config, hiddenSeries: [],
+                    behavior: chart.semantics().capabilities.hoverBehavior, targetLocation: location)
+            }
+            let full = snapshot(nil)
+            XCTAssertEqual(full.targets.map(\.selection.hover.time), [4, 6])
+            for target in full.targets {
+                let point = target.selection.anchor
+                XCTAssertEqual(
+                    LivelineHoverResolver.resolve(location: point, snapshot: snapshot(point)),
+                    target.selection.hover)
+            }
+            let geometry = try XCTUnwrap(LivelineAdvancedLayout.bump(
+                series: series, style: style, layout: layout, textScale: .standard))
+            let midpoint = CGPoint(x: geometry.x(time: 5), y: geometry.y(rank: 5))
+            let frame = snapshot(midpoint)
+            let hover = LivelineHoverResolver.resolve(location: midpoint, snapshot: frame)
+            XCTAssertEqual(hover, LivelineHoverResolver.resolveSelection(location: midpoint, snapshot: frame)?.hover)
+            if showsPoints && times == [4, 6] {
+                XCTAssertNil(hover)
+            } else {
+                let hit = try XCTUnwrap(hover)
+                XCTAssertEqual(hit.time, 5, accuracy: 0.001)
+                XCTAssertEqual(hit.value, 5, accuracy: 0.001)
+            }
+        }
+    }
+
     private var charts: [(chart: LivelineAdvancedChartContent, values: Int, times: Int)] {
         let style = LivelineRenkoStyle(brickSize: 1, showsWicks: true)
         let prices = [LivelinePoint(time: 0, value: 1), .init(time: 1, value: 9)]
@@ -11,6 +56,14 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                 .init(id: "a", label: "A", values: [5, 1, 2, 2, 3, .nan]),
                 .init(id: "b", label: "B", values: [1, 2, 3, 4]),
             ], .init()), 1, 0),
+            (.gantt([
+                .init(id: "before", label: "Before", start: -2, end: -1, lane: 0),
+                .init(id: "span", label: "Span", start: -1, end: 2, lane: 0),
+                .init(id: "a", label: "A", start: 0.1, end: 0.4, lane: 0, progress: 0.75),
+                .init(id: "b", label: "B", start: 0.1, end: 0.4, lane: 0),
+                .init(id: "short", label: "Short", start: 0.5, end: 0.5, lane: 1),
+                .init(id: "after", label: "After", start: 2, end: 3, lane: 1),
+            ], .init()), 0, 2),
             (.ternary([
                 .init(id: "a", label: "A", a: 1, b: 1, c: 1),
                 .init(id: "b", label: "B", a: 1, b: 1, c: 1.1),
@@ -70,6 +123,13 @@ final class LivelineAdvancedHoverTests: XCTestCase {
                 let miss = snapshot(CGPoint(x: -100, y: -100))
                 XCTAssertTrue(miss.targets.isEmpty)
                 let first = snapshot(probes[0])
+                if case .gantt = chart {
+                    XCTAssertEqual(full.targets.map(\.selection.heading), ["Span", "A", "B", "Short"])
+                    XCTAssertEqual(miss.hoverMarks.count, 4)
+                    let tied = snapshot(full.targets[1].selection.anchor)
+                    XCTAssertEqual(tied.targets.first?.selection.heading, "A")
+                    XCTAssertEqual(tied.targets.first?.selection.rows.map(\.value), ["0.1", "0.4", 75.formatted() + "%"])
+                }
                 var hits = 0
                 for point in probes {
                     let context = "\(chart.kind) RTL=\(rtl) at \(point)"

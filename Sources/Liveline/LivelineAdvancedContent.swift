@@ -98,8 +98,7 @@ extension LivelineAdvancedChartContent {
         case .calendarHeatmap(let data, let style):
             let values = LivelineAdvancedLayout.calendarValuesInSupportedSpan(data.map {
                 LivelineCalendarValue(date: $0.date, value: $0.value, label: $0.label)
-            }
-            .sorted { $0.date < $1.date }, calendar: style.calendar)
+            }, calendar: style.calendar)
             return .calendarHeatmap(values, style)
         case .gantt(let data, let style):
             let tasks = data.map {
@@ -290,10 +289,7 @@ extension LivelineAdvancedChartContent {
                 value: series.points.last?.value ?? 0, count: series.points.count,
                 capabilities: .advancedOrdinal)
         case .heikinAshi(let series, _):
-            let points = series.candles.map { LivelinePoint(time: $0.time, value: $0.close) }
-            return .timed(
-                value: series.candles.last?.close ?? 0, points: points,
-                capabilities: .advancedCartesian)
+            return .candles(series.candles, capabilities: .advancedCartesian) { $0.close }
         case .marketDepth(let levels, _):
             let bestBid = levels.filter { $0.bidSize > 0 }.map(\.price).max()
             let bestAsk = levels.filter { $0.askSize > 0 }.map(\.price).min()
@@ -301,9 +297,7 @@ extension LivelineAdvancedChartContent {
             return .untimed(
                 value: LivelineScalar.mean(inside), count: levels.count)
         case .ohlcVolume(let values, _):
-            let points = values.map { LivelinePoint(time: $0.time, value: $0.close) }
-            return .timed(
-                value: values.last?.close ?? 0, points: points, capabilities: .advancedTimeline)
+            return .candles(values, capabilities: .advancedTimeline) { $0.close }
         }
     }
 }
@@ -332,6 +326,21 @@ private struct LivelineAdvancedSemanticDescriptor {
             seriesIDs: seriesIDs,
             capabilities: capabilities
         )
+    }
+
+    static func candles<Datum: LivelineTimedDatum>(
+        _ data: [Datum],
+        capabilities: LivelineChartCapabilities,
+        close: (Datum) -> Double
+    ) -> Self {
+        // Only momentum uses the tail. Pan and zoom need the full time domain and count.
+        let points = data.suffix(LivelineMath.momentumLookback).map {
+            LivelinePoint(time: $0.time, value: close($0))
+        }
+        return .timed(
+            value: points.last?.value ?? 0, points: points,
+            earliest: data.first?.time, latest: data.last?.time, count: data.count,
+            capabilities: capabilities)
     }
 
     static func timed(
@@ -393,7 +402,8 @@ extension LivelineAdvancedChartContent {
     func prepared(
         leftEdge: TimeInterval,
         rightEdge: TimeInterval,
-        configuration: LivelineChartConfiguration
+        configuration: LivelineChartConfiguration,
+        state: LivelineRenderState? = nil
     ) -> LivelinePreparedChart {
         guard !isEmpty else {
             return LivelinePreparedChart(
@@ -406,12 +416,10 @@ extension LivelineAdvancedChartContent {
             // endpoints seed the fixed axis without treating sample values as dates.
             let bounds = [LivelinePoint(time: 0, value: 0), LivelinePoint(time: 1, value: 1)]
             return LivelinePreparedChart(primaryVisible: bounds, rangePoints: bounds, rangeOverride: 0...1, primaryValue: 1)
-        case .stripPlot(let series, _):
+        case .stripPlot(let series, _), .violin(let series, _), .ridgeline(let series, _):
             let values = series.flatMap(\.values)
-            return untimedPrepared(values: values, primaryValue: LivelineAdvancedMath.median(values))
-        case .violin(let series, _), .ridgeline(let series, _):
-            let values = series.flatMap(\.values)
-            return untimedPrepared(values: values, primaryValue: LivelineAdvancedMath.median(values))
+            let median = state?.cachedSemantics(for: self)?.currentValue ?? LivelineAdvancedMath.median(values)
+            return untimedPrepared(values: values, primaryValue: median)
 
         case .calendarHeatmap(let values, _):
             return untimedPrepared(values: values.map(\.value), primaryValue: values.last?.value ?? 0)
@@ -507,7 +515,7 @@ extension LivelineAdvancedChartContent {
 
         case .heikinAshi(let series, _):
             let transformed = series.candles
-            let visible = transformed.filter { visibleRange.contains($0.time) }
+            let visible = transformed.livelineVisible(in: visibleRange)
             let source = visible.isEmpty ? transformed : visible
             return timedPrepared(
                 primary: visible.map { LivelinePoint(time: $0.time, value: $0.close) },
@@ -525,7 +533,7 @@ extension LivelineAdvancedChartContent {
             )
 
         case .ohlcVolume(let values, _):
-            let visible = values.filter { visibleRange.contains($0.time) }
+            let visible = values.livelineVisible(in: visibleRange)
             let source = visible.isEmpty ? values : visible
             return timedPrepared(
                 primary: visible.map { LivelinePoint(time: $0.time, value: $0.close) },

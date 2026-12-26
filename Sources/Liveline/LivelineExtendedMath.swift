@@ -6,6 +6,45 @@ struct LivelineStackSegment: Equatable {
     var upper: Double
 }
 
+/// The same signed stack can be built all at once or one area band at a time.
+struct LivelineStackAccumulator {
+    private let mode: LivelineStackMode
+    private var positiveTotal = 0.0
+    private var negativeTotal = 0.0
+    private var positive = 0.0
+    private var negative = 0.0
+
+    init(values: [Double], mode: LivelineStackMode) {
+        self.mode = mode
+        if mode == .normalized {
+            for value in values where value.isFinite {
+                if value > 0 { positiveTotal += value }
+                if value < 0 { negativeTotal -= value }
+            }
+        }
+    }
+
+    mutating func append(_ rawValue: Double) -> LivelineStackSegment {
+        var value = rawValue.isFinite ? rawValue : 0
+        if mode == .normalized {
+            if value > 0 { value /= positiveTotal }
+            if value < 0 { value /= negativeTotal }
+        }
+
+        if value >= 0 {
+            let lower = positive
+            positive += value
+            return LivelineStackSegment(lower: lower, upper: positive)
+        }
+
+        let upper = negative
+        negative += value
+        return LivelineStackSegment(lower: negative, upper: upper)
+    }
+
+    var centeredOffset: Double { -(positive + negative) / 2 }
+}
+
 struct LivelineGaugeGeometry: Equatable {
     var center: CGPoint
     var radius: CGFloat
@@ -146,37 +185,8 @@ extension LivelineMath {
     }
 
     static func stackedSegments(values: [Double], mode: LivelineStackMode) -> [LivelineStackSegment] {
-        let finite = values.map { $0.isFinite ? $0 : 0 }
-        let positiveTotal = finite.filter { $0 > 0 }.reduce(0, +)
-        let negativeTotal = abs(finite.filter { $0 < 0 }.reduce(0, +))
-        var positive = 0.0
-        var negative = 0.0
-
-        return finite.map { rawValue in
-            let value: Double
-            switch mode {
-            case .standard:
-                value = rawValue
-            case .normalized:
-                if rawValue > 0 {
-                    value = positiveTotal > 0 ? rawValue / positiveTotal : 0
-                } else if rawValue < 0 {
-                    value = negativeTotal > 0 ? rawValue / negativeTotal : 0
-                } else {
-                    value = 0
-                }
-            }
-
-            if value >= 0 {
-                let lower = positive
-                positive += value
-                return LivelineStackSegment(lower: lower, upper: positive)
-            }
-
-            let upper = negative
-            negative += value
-            return LivelineStackSegment(lower: negative, upper: upper)
-        }
+        var stack = LivelineStackAccumulator(values: values, mode: mode)
+        return values.map { stack.append($0) }
     }
 
     static func stackedRangePoints(
@@ -417,8 +427,12 @@ struct LivelineSankeyGraph: Equatable {
     var total: Double { links.reduce(0) { $0 + $1.value } }
 
     /// Node indices in each column, in first-appearance order.
-    func indices(inColumn column: Int) -> [Int] {
-        nodes.indices.filter { nodes[$0].column == column }
+    func nodeIndicesByColumn() -> [[Int]] {
+        var columns = [[Int]](repeating: [], count: columnCount)
+        for index in nodes.indices {
+            columns[nodes[index].column].append(index)
+        }
+        return columns
     }
 }
 
@@ -446,24 +460,15 @@ extension LivelineMath {
         let areas = items.map { $0.element * scale }
 
         var remaining = rect
-        var row: [Int] = []
+        var rowStart = 0
+        var rowEnd = 0
         var rowArea = 0.0
 
-        /// The worst aspect ratio in `row` if it were closed against a strip of
-        /// length `side` — the quantity squarify minimizes.
-        func worst(_ row: [Int], _ extra: Double?, _ side: Double) -> Double {
-            var sum = rowArea
-            var maximum = 0.0
-            var minimum = Double.greatestFiniteMagnitude
-            for index in row {
-                maximum = Swift.max(maximum, areas[index])
-                minimum = Swift.min(minimum, areas[index])
-            }
-            if let extra {
-                sum += extra
-                maximum = Swift.max(maximum, extra)
-                minimum = Swift.min(minimum, extra)
-            }
+        /// Each row is a contiguous run of descending areas, so its endpoints
+        /// give both extrema for the worst aspect ratio in constant time.
+        func worst(_ sum: Double, through last: Int, side: Double) -> Double {
+            let maximum = areas[rowStart]
+            let minimum = areas[last]
             guard sum > 0, side > 0, minimum < .greatestFiniteMagnitude else { return .greatestFiniteMagnitude }
             let sideSquared = side * side
             let sumSquared = sum * sum
@@ -471,17 +476,12 @@ extension LivelineMath {
         }
 
         func closeRow() {
-            guard !row.isEmpty else { return }
             let vertical = remaining.width >= remaining.height
             let along = vertical ? Double(remaining.height) : Double(remaining.width)
-            guard along > 0 else {
-                row.removeAll()
-                rowArea = 0
-                return
-            }
+            guard along > 0 else { return }
             let thickness = CGFloat(rowArea / along)
             var offset = vertical ? remaining.minY : remaining.minX
-            for index in row {
+            for index in rowStart..<rowEnd {
                 let extent = CGFloat(areas[index] / rowArea) * (vertical ? remaining.height : remaining.width)
                 result[items[index].offset] = vertical
                     ? CGRect(x: remaining.minX, y: offset, width: thickness, height: extent)
@@ -503,20 +503,20 @@ extension LivelineMath {
                     height: Swift.max(remaining.height - thickness, 0)
                 )
             }
-            row.removeAll()
-            rowArea = 0
         }
 
-        var index = 0
-        while index < areas.count {
+        while rowEnd < areas.count {
             let side = Double(Swift.min(remaining.width, remaining.height))
-            if row.isEmpty || worst(row, areas[index], side) <= worst(row, nil, side) {
-                row.append(index)
-                rowArea += areas[index]
-                index += 1
+            let nextArea = rowArea + areas[rowEnd]
+            if rowStart == rowEnd
+                || worst(nextArea, through: rowEnd, side: side) <= worst(rowArea, through: rowEnd - 1, side: side) {
+                rowArea = nextArea
+                rowEnd += 1
             } else {
                 closeRow()
                 if remaining.width <= 0 || remaining.height <= 0 { return result }
+                rowStart = rowEnd
+                rowArea = 0
             }
         }
         closeRow()

@@ -67,11 +67,11 @@ enum LivelineInteractionBuilder {
     ) -> LivelineInteractionSnapshot.TargetScope {
         guard let location else { return .all }
         switch content {
-        case .advanced(.contour), .timeline, .heatmap, .histogram, .treemap:
+        case .advanced(.contour), .advanced(.calendarHeatmap), .timeline, .heatmap, .histogram, .treemap:
             return .location(location)
         case .candle, .advanced(.horizon), .advanced(.heikinAshi), .advanced(.ohlcVolume), .advanced(.bump):
             return .x(location.x)
-        case .advanced(.ecdf), .advanced(.parallelCoordinates), .advanced(.marketDepth),
+        case .advanced(.ecdf), .advanced(.gantt), .advanced(.parallelCoordinates), .advanced(.marketDepth),
              .advanced(.renko), .advanced(.ternary):
             return .location(location)
         default:
@@ -253,7 +253,7 @@ enum LivelineInteractionBuilder {
             let visible = cells.livelineVisible(in: layout.visibleRange)
             let geometry = LivelineRenderer.heatmapGeometry(
                 cells: visible,
-                totalRowCount: cells.livelineRowCount(rowLabels: style.rowLabels),
+                totalRowCount: cells.livelineRowCount(rowLabels: style.rowLabels, state: state),
                 style: style,
                 layout: layout,
                 palette: palette,
@@ -693,7 +693,7 @@ enum LivelineInteractionBuilder {
     /// Rect-region kinds cannot be narrowed by time, but the resolver only ever
     /// selects a mark whose slack-expanded rect contains the pointer. Everything
     /// outside that box would have its rows formatted and then discarded.
-    private static func interactionMarks<Element>(
+    static func interactionMarks<Element>(
         _ marks: [Element],
         nearestTo location: CGPoint?,
         rect: (Element) -> CGRect

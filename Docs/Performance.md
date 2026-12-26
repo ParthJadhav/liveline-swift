@@ -116,6 +116,18 @@ and rejected: constructing the path was faster, but filling a CGPath-backed
 `Path` in `GraphicsContext` cost far more per frame than native `addRect`
 construction saves. Keep rect paths native.
 
+## Pausing settled charts
+
+Set `configuration.motion.pausesWhenSettled = true` for charts that spend long
+periods showing the same data. After three seconds of rendered animation time
+without movement or new input, the chart can pause its timeline. A scrolling
+time axis, live candle, pulse or momentum animation keeps it running. So do
+gestures, pointer inspection, VoiceOver and Switch Control. Updates to data,
+layout, appearance or interaction resume drawing.
+
+The default is `false`. Leave it off if a formatter depends on wall time or
+other state that can change without updating the chart.
+
 ## Multi-chart Storybook workload
 
 The Storybook gallery is also sampled as a whole-process workload in the iOS

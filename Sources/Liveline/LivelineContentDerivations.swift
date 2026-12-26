@@ -94,8 +94,13 @@ extension Array where Element == LivelineTimelineItem {
 }
 
 extension Array where Element == LivelineHeatmapCell {
-    func livelineRowCount(rowLabels: [String]) -> Int {
-        Swift.max((map(\.row).max() ?? 0) + 1, rowLabels.count, 1)
+    var livelineCellRowCount: Int {
+        reduce(0) { Swift.max($0, $1.row) } + 1
+    }
+
+    func livelineRowCount(rowLabels: [String], state: LivelineRenderState? = nil) -> Int {
+        let rows = state?.heatmapCellRowCount(self) ?? livelineCellRowCount
+        return Swift.max(rows, rowLabels.count)
     }
 }
 

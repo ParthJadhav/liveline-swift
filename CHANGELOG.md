@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Set `configuration.motion.pausesWhenSettled = true` to let charts stop
+  redrawing while the data, viewport and animations are still.
 - Histograms of nearly constant samples with a spike no longer crash the app.
 - Scrubbing a candle chart formats at most two nearby tooltips. Histogram
   tooltips reuse the chart’s bins until the samples or binning rule change.
@@ -12,20 +14,33 @@
   respond faster to hovering and scrubbing by formatting only the selected tooltip.
 - Time reference bands draw at full width in right-to-left layouts, instead of
   shrinking to a hairline or disappearing at the edge of the window.
+- VoiceOver's Audio Graph reads only the samples in the window, so charts with a
+  long history, stacked bars and areas above all, take less work to describe.
 - Stacked areas with `baseline: .centered` sit in the middle of the plot and fill
   its height, instead of leaving a gap on one side. Their `onHover` position is
   now the top of the stack; its value is still the stack total.
+- `LivelineDataStream` publishes one trimmed snapshot per finite sample, including
+  repeats, without first publishing an oversized buffer. `consume(_:)` still
+  processes one sample at a time. With a Swift 6 compiler, `consumeBatched(_:)`
+  lets `Sendable` feeds group waiting samples and skip unchanged snapshots.
 - Panning back with `zoomAndPan` fits the value axis to the samples in view, plus
   any `referenceLine`. The off-screen live value no longer flattens older data or
   moves the scale; it counts again once the live edge is back in view.
+- Calendar heatmaps draw and respond to hover much faster. The chart works out
+  its days once, instead of again on every frame.
 - Lines, multi-series lines, steps, range bands and stacked areas start at the
   edge of the plot however far apart their samples are, instead of at the first
   sample in view. The value axis fits what they show there, and tooltips select
   only samples inside the plot.
+- `liveline-render --chart timeline` spends less time preparing each frame of
+  timelines with thousands of values.
 - Timeline items keep their color when older ones leave the window.
 - Donut and funnel legends list only the categories the chart draws, so each row
   matches the color of its slice or stage. A category at zero no longer has a row
   or shifts the colors after it.
+- With VoiceOver or Switch Control on, charts format spoken entries as you
+  visit them. Custom formatters run on first inspection of each entry, and
+  returning to it reuses its wording until the accessibility model changes.
 
 ## 0.9.0 - 2026-12-22
 

@@ -34,18 +34,29 @@ extension Array where Element: LivelineTimedDatum {
 /// it can read: data, the values beside it, and the style fields that change
 /// what is derived. Equal fingerprints mean derived results can be reused.
 struct LivelineContentFingerprint: Equatable {
+    /// Keep numeric histories in their original arrays. Array equality can
+    /// skip shared storage and still compare separately allocated copies by value.
+    enum Samples: Equatable {
+        case points([LivelinePoint])
+        case candles([LivelineCandle])
+        case candlesWithVolume([LivelineCandleVolume])
+        case priceLevels([LivelinePriceVolume])
+        case orderBook([LivelineOrderBookLevel])
+    }
+
     var kind: LivelineChartKind
     var shapes: [LivelineDataShape] = []
+    var hierarchy: LivelineHierarchyFingerprint? = nil
     var identifiers: [String] = []
     var variants: [Double] = []
+    var samples: Samples? = nil
 }
 
 extension LivelineChartContent {
     var fingerprint: LivelineContentFingerprint {
         switch self {
         case let .advanced(chart):
-            let descriptor = chart.accessibilityCacheDescriptor
-            return .init(kind: chart.kind, shapes: descriptor.shapes, identifiers: descriptor.identifiers, variants: descriptor.variants)
+            return chart.accessibilityCacheDescriptor
 
         case let .line(data, value):
             return .init(kind: .line, shapes: [data.livelineShape(lastValue: data.last?.value ?? 0)], variants: [value])
@@ -162,30 +173,10 @@ extension LivelineChartContent {
             )
 
         case let .treemap(nodes, style):
-            // Each node carries its child count so moving a child to another
-            // parent changes the key even when the flattened lists match.
-            return .init(
-                kind: .treemap,
-                identifiers: nodes.flatMap { node in
-                    [node.id, node.label] + node.children.flatMap { [$0.id, $0.label] }
-                } + ["\(style.showsValues)"],
-                variants: nodes.flatMap { node in
-                    [node.resolvedValue, Double(node.children.count)] + node.children.map(\.resolvedValue)
-                }
-            )
+            return .init(kind: .treemap, hierarchy: .treemap(nodes, showsValues: style.showsValues))
 
         case let .sunburst(nodes, style):
-            // Each node carries its child count so moving a child to another
-            // parent changes the key even when the flattened lists match.
-            return .init(
-                kind: .sunburst,
-                identifiers: nodes.flatMap { node in
-                    [node.id, node.label] + node.children.flatMap { [$0.id, $0.label] }
-                } + ["\(style.showsValues)"],
-                variants: nodes.flatMap { node in
-                    [node.resolvedValue, Double(node.children.count)] + node.children.map(\.resolvedValue)
-                }
-            )
+            return .init(kind: .sunburst, hierarchy: .sunburst(nodes, showsValues: style.showsValues))
 
         case let .sankey(links, _):
             return .init(
@@ -221,6 +212,49 @@ extension LivelineChartContent {
                 identifiers: series.flatMap { [$0.id, $0.label ?? ""] },
                 variants: series.map { $0.label.presence }
             )
+        }
+    }
+}
+
+/// Retain the roots so a nested edit must copy their storage and an old
+/// buffer address cannot be recycled while the fingerprint is live.
+enum LivelineHierarchyFingerprint: Equatable {
+    case treemap([LivelineTreemapNode], showsValues: Bool)
+    case sunburst([LivelineSunburstNode], showsValues: Bool)
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case let (.treemap(a, showA), .treemap(b, showB)):
+            return showA == showB && a.matchesHierarchy(b)
+        case let (.sunburst(a, showA), .sunburst(b, showB)):
+            return showA == showB && a.matchesHierarchy(b)
+        default:
+            return false
+        }
+    }
+}
+
+private protocol LivelineHierarchyNode {
+    var id: String { get }
+    var label: String { get }
+    var resolvedValue: Double { get }
+    var children: [Self] { get }
+}
+
+extension LivelineTreemapNode: LivelineHierarchyNode {}
+extension LivelineSunburstNode: LivelineHierarchyNode {}
+
+private extension Array where Element: LivelineHierarchyNode {
+    func matchesHierarchy(_ other: Self) -> Bool {
+        if livelineSharesStorage(with: other) { return true }
+        // Compare rebuilt trees one parent at a time. Equal ordered child
+        // weights imply equal parent totals, including folded descendants.
+        return elementsEqual(other) { a, b in
+            guard a.id == b.id, a.label == b.label, a.children.count == b.children.count else { return false }
+            if a.children.isEmpty { return a.resolvedValue == b.resolvedValue }
+            return a.children.livelineSharesStorage(with: b.children) || a.children.elementsEqual(b.children) {
+                $0.id == $1.id && $0.label == $1.label && $0.resolvedValue == $1.resolvedValue
+            }
         }
     }
 }

@@ -270,6 +270,54 @@ final class LivelineCoreRegressionTests: XCTestCase {
         )
     }
 
+    func testSeriesMomentumUsesOnlyTheWindowButKeepsTheFullDomain() {
+        // An outlier just outside the lookback must not flatten the rising tail.
+        let cases: [(Int, LivelineMomentum)] = [(4, .flat), (5, .up), (20, .flat), (21, .up)]
+        for (count, expected) in cases {
+            var data = [LivelinePoint(time: 0, value: 1000)]
+            for index in 0..<count {
+                let value: Double = count >= 20 && index == 0 ? 1000 : Double(index)
+                data.append(LivelinePoint(time: Double(100 + index), value: value))
+            }
+            let content = LivelineChartContent.series([
+                LivelineSeries(id: "primary", data: data, value: 42, color: .blue),
+                LivelineSeries(id: "other", data: [
+                    LivelinePoint(time: -10, value: 1), LivelinePoint(time: 125, value: 2),
+                ], value: 2, color: .red),
+            ])
+
+            let semantics = content.semantics(activeWindow: 30)
+            XCTAssertEqual(semantics.momentum, expected, "visible count \(count)")
+            XCTAssertEqual(semantics.currentValue, 42)
+            XCTAssertEqual(semantics.earliestTime, -10)
+            XCTAssertEqual(semantics.latestTime, 125)
+            XCTAssertEqual(semantics.sampleCount, data.count)
+        }
+    }
+
+    func testSeriesSemanticsFallsBackToFullHistoryWithoutAWindowedPrimary() {
+        let history = [0, 1, 2, 3, 100].map { LivelinePoint(time: Double($0), value: -Double($0)) }
+        let content = LivelineChartContent.series([
+            LivelineSeries(id: "empty", data: [], value: 0, color: .blue),
+            LivelineSeries(id: "sparse", data: history, value: -101, color: .red),
+            LivelineSeries(id: "dense", data: [
+                LivelinePoint(time: 99, value: 1), LivelinePoint(time: 100, value: 2),
+            ], value: 2, color: .green),
+        ])
+
+        XCTAssertEqual(content.semantics(activeWindow: 10).currentValue, 2)
+        for semantics in [
+            content.semantics(),
+            content.semantics(hiddenSeries: ["dense"], activeWindow: 10),
+            content.semantics(hiddenSeries: ["empty", "sparse", "dense"], activeWindow: 10),
+        ] {
+            XCTAssertEqual(semantics.currentValue, -101)
+            XCTAssertEqual(semantics.momentum, .down)
+            XCTAssertEqual(semantics.sampleCount, history.count)
+            XCTAssertEqual(semantics.identity.seriesIDs, ["empty", "sparse", "dense"])
+        }
+    }
+
     func testTimelineAndUnlabeledHeatmapUseGlobalLaneAndRowCounts() throws {
         let timeline = LivelineChartContent.timeline(
             data: [
@@ -361,6 +409,60 @@ final class LivelineCoreRegressionTests: XCTestCase {
             expectedLastRowCenter,
             accuracy: 0.0001
         )
+    }
+
+    func testHeatmapRowCountTracksInteriorEditsAndEmptyData() {
+        let state = LivelineRenderState()
+        var cells = [
+            LivelineHeatmapCell(time: 1, row: 0, value: 1),
+            LivelineHeatmapCell(time: 2, row: 2, value: 2),
+            LivelineHeatmapCell(time: 3, row: 1, value: 3),
+        ]
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 3)
+        cells[1].row = 7
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 8)
+        cells[1].row = 0
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 2)
+        cells.removeAll()
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: [], state: state), 1)
+        XCTAssertEqual(cells.livelineRowCount(rowLabels: ["A", "B"], state: state), 2)
+    }
+
+    func testHeatmapRangeAndHoverTrackLabelsAndOffscreenRows() throws {
+        let state = LivelineRenderState()
+        let configuration = LivelineChartConfiguration(scrub: true, paused: true)
+        var cells = [
+            LivelineHeatmapCell(time: 2, row: 0, value: 1),
+            LivelineHeatmapCell(time: 20, row: 2, value: 2),
+            LivelineHeatmapCell(time: 30, row: 1, value: 3),
+        ]
+        var layout = self.layout
+        layout.isRTL = true
+
+        func check(labels: [String], rows: Int) throws {
+            let content = LivelineChartContent.heatmap(data: cells, style: .init(rowLabels: labels))
+            let prepared = LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
+                config: configuration, state: state
+            )
+            XCTAssertEqual(prepared.rangeOverride, -0.5...(Double(rows) - 0.5))
+            let snapshot = LivelineInteractionBuilder.snapshot(
+                content: content, prepared: prepared, layout: layout, palette: palette,
+                configuration: configuration, hiddenSeries: [], behavior: .none, state: state
+            )
+            XCTAssertEqual(snapshot.targets.count, 1)
+            let selection = try XCTUnwrap(snapshot.targets.first?.selection)
+            XCTAssertEqual(selection.anchor.x, layout.x(for: 2), accuracy: 0.0001)
+            XCTAssertEqual(selection.anchor.y, layout.padding.top + layout.chartHeight / CGFloat(rows) / 2, accuracy: 0.0001)
+            if let label = labels.first { XCTAssertEqual(selection.rows.first?.label, label) }
+        }
+
+        try check(labels: [], rows: 3)
+        try check(labels: ["A", "B", "C", "D"], rows: 4)
+        try check(labels: ["A"], rows: 3)
+        try check(labels: ["Renamed"], rows: 3)
+        cells[1].row = 5
+        try check(labels: ["Renamed"], rows: 6)
     }
 
     func testOffscreenActivePointDoesNotExpandVisibleValueRange() {

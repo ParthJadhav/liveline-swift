@@ -566,6 +566,41 @@ final class LivelineAdvancedChartTests: XCTestCase {
         }
     }
 
+    func testNumericFingerprintsShareStorageAndDetectInteriorRevisions() {
+        var values = (0..<1_000).map { index in
+            LivelineCandleVolume(time: Double(index), open: 3, high: 5, low: 2, close: 4, volume: 10)
+        }
+        func key(_ data: [LivelineCandleVolume]) -> LivelineContentFingerprint {
+            LivelineChartContent.advanced(.ohlcVolume(data, .init())).fingerprint
+        }
+
+        let original = key(values)
+        guard case let .candlesWithVolume(samples)? = original.samples else {
+            return XCTFail("Expected the original candle array")
+        }
+        XCTAssertTrue(samples.livelineSharesStorage(with: values))
+        XCTAssertTrue(original.variants.isEmpty)
+        XCTAssertEqual(original, key(values.map { $0 }))
+
+        values[500].volume += 1
+        XCTAssertNotEqual(original, key(values))
+        XCTAssertEqual(samples[500].volume, 10)
+        values[500].volume -= 1
+        XCTAssertEqual(original, key(values))
+    }
+
+    func testPointFingerprintsDistinguishKindAndDerivedSeriesSettings() {
+        let points = (0..<20).map { LivelinePoint(time: Double($0), value: Double($0)) }
+        func renko(size: Double) -> LivelineContentFingerprint {
+            let style = LivelineRenkoStyle(brickSize: size)
+            return LivelineChartContent.advanced(.renko(.init(points: points, style: style), style)).fingerprint
+        }
+        let horizon = LivelineChartContent.advanced(.horizon(points, .init())).fingerprint
+        XCTAssertNotEqual(horizon, renko(size: 1))
+        XCTAssertNotEqual(renko(size: 1), renko(size: 2))
+        XCTAssertEqual(renko(size: 1), renko(size: 1))
+    }
+
     func testFingerprintPreservesNestedRecordBoundaries() {
         func parallel(_ a: [Double], _ b: [Double]) -> LivelineContentFingerprint {
             LivelineChartContent.advanced(.parallelCoordinates([
@@ -909,6 +944,48 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(topology([0, 1, 0, 0.51]), Set([[0, 1], [2, 3]]))
     }
 
+    func testGanttDependencyIndexKeepsFirstMatchAcrossViewportsAndRefreshesAfterEdits() {
+        var tasks = [
+            LivelineGanttTask(id: "plan", label: "Plan", start: 0, end: 1, lane: 0),
+            LivelineGanttTask(id: "build", label: "Build", start: 1, end: 2, lane: 1),
+            LivelineGanttTask(id: "build", label: "Rebuild", start: 6, end: 7, lane: 2),
+            LivelineGanttTask(
+                id: "ship", label: "Ship", start: 8, end: 9, lane: 3,
+                dependencyIDs: ["build", "missing", "plan"]),
+        ]
+        let state = LivelineRenderState()
+        state.reconcile(identity: .init(kind: .gantt), anchorValue: 1, window: 5)
+        var layout = LivelineLayout(
+            size: CGSize(width: 360, height: 240),
+            padding: LivelineResolvedPadding(top: 20, right: 20, bottom: 20, left: 20),
+            minValue: 0, maxValue: 4, leftEdge: 0, rightEdge: 5)
+        XCTAssertEqual(
+            LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(tasks, layout: layout),
+            [0, 1])
+        let first = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(first["build"], 1)
+
+        layout.leftEdge = 5
+        layout.rightEdge = 10
+        XCTAssertEqual(
+            LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(tasks, layout: layout),
+            [2, 3])
+        let reused = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(tasks[3].dependencyIDs.compactMap { reused[$0] }, [1, 0])
+        XCTAssertEqual(state.ganttIndexBuildCount, 1)
+
+        tasks[1].id = "prototype"
+        let revised = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(revised["prototype"], 1)
+        XCTAssertEqual(revised["build"], 2)
+        XCTAssertEqual(state.ganttIndexBuildCount, 2)
+
+        state.reconcile(identity: .init(kind: .line), anchorValue: 1, window: 5)
+        state.reconcile(identity: .init(kind: .gantt), anchorValue: 1, window: 5)
+        _ = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(state.ganttIndexBuildCount, 3)
+    }
+
     func testContourGeometryCacheTracksDataStyleAndPlotChanges() {
         let samples = (0..<3).flatMap { y in
             (0..<3).map { x in
@@ -1166,6 +1243,36 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(parallelTargets[0].selection.anchor.x, parallel.x(axis: 1), accuracy: 0.001)
     }
 
+    func testParallelCoordinateRangesUseOnlyRecordsThatReachEachAxis() {
+        let records = [
+            LivelineParallelRecord(id: "empty", label: "Empty", values: []),
+            LivelineParallelRecord(id: "short", label: "Short", values: [2]),
+            LivelineParallelRecord(id: "long", label: "Long", values: [7, -4, 9, -3]),
+            LivelineParallelRecord(id: "middle", label: "Middle", values: [3, -8, 9]),
+        ]
+        XCTAssertEqual(
+            LivelineAdvancedLayout.parallelCoordinateRanges(records: records, axisCount: 5),
+            [2...7, -8 ... -4, 9...9, -3 ... -3, 0...1])
+        XCTAssertEqual(
+            LivelineAdvancedLayout.parallelCoordinateRanges(records: records, axisCount: 1),
+            [2...7])
+        XCTAssertEqual(
+            LivelineAdvancedLayout.parallelCoordinateRanges(records: [], axisCount: 0), [])
+    }
+
+    func testParallelCoordinateRangesPreserveTiesAndNormalizedValues() throws {
+        let maximum = Double.greatestFiniteMagnitude
+        let records = [
+            LivelineParallelRecord(id: "a", label: "A", values: [-0.0, .nan, maximum, -2]),
+            LivelineParallelRecord(id: "b", label: "B", values: [0, .infinity, -maximum, -.infinity]),
+        ]
+        let ranges = LivelineAdvancedLayout.parallelCoordinateRanges(records: records, axisCount: 4)
+        XCTAssertEqual(ranges, [0...0, 0...0, -maximum...maximum, -2...0])
+        let tied = try XCTUnwrap(ranges.first)
+        XCTAssertEqual(tied.lowerBound.sign, .minus)
+        XCTAssertEqual(tied.upperBound.sign, .minus)
+    }
+
     func testTernaryAudioSharesTheCompositionScaleWithRelativeMagnitude() {
         let audio = LivelineAdvancedAudioGraph.make(content: .ternary([
             .init(id: "a", label: "A", a: 2, b: 8, c: 0, magnitude: 250_000),
@@ -1207,6 +1314,43 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertNil(selection(large, offset: 21))
         XCTAssertEqual(selection(small, offset: 9), "Small")
         XCTAssertNil(selection(small, offset: 11))
+    }
+
+    func testNetworkAudioCountsEachEdgeOncePerEndpointOnTheFirstMatchingNode() throws {
+        let network = LivelineAdvancedChartContent.network(
+            [
+                .init(id: "a", label: "Alpha"),
+                .init(id: "a", label: "Copy"),
+                .init(id: "b", label: "Beta"),
+                .init(id: "c", label: "Isolated"),
+            ],
+            [
+                .init(source: "a", target: "b", value: 2),
+                .init(source: "a", target: "b", value: 3),
+                .init(source: "a", target: "a", value: 4),
+                .init(source: "missing", target: "b", value: 5),
+                .init(source: "b", target: "missing", value: 0),
+            ], .init())
+        let audio = LivelineAdvancedAudioGraph.make(content: network, visibleRange: nil)
+        let connections = try XCTUnwrap(
+            audio.series.first { $0.name == LivelineStrings.labelConnections })
+        XCTAssertEqual(connections.points.map(\.value), [3, 0, 4, 0])
+        let flow = try XCTUnwrap(audio.series.first { $0.name == LivelineStrings.labelFlow })
+        XCTAssertEqual(flow.points.map(\.value), [2, 3, 4, 5])
+        let format = LivelineStrings.labelFlowRouteFormat
+        let routes = [
+            String(format: format, "Alpha", "Beta"),
+            String(format: format, "Alpha", "Beta"),
+            String(format: format, "Alpha", "Alpha"),
+            String(format: format, "missing", "Beta"),
+        ]
+        XCTAssertEqual(flow.points.compactMap(\.category), routes)
+        XCTAssertEqual(audio.categoryOrder, ["Alpha", "Copy", "Beta", "Isolated"] + routes)
+
+        let normalized = LivelineAdvancedAudioGraph.make(
+            content: network.normalized(), visibleRange: nil)
+        let counts = normalized.series.first { $0.name == LivelineStrings.labelConnections }
+        XCTAssertEqual(counts?.points.map(\.value), [2, 0, 2, 0])
     }
 
     func testFinancialAudioPreservesPricesThatRoundToTheSameLabel() {

@@ -97,14 +97,8 @@ struct ChartScene: View {
             ))
 
         case .timeline:
-            let labels = resolvedLabels(defaults: ["Design", "Build", "Test", "Ship"], count: max(values.count, 4))
-            let items = values.enumerated().map { index, value in
-                let start = baseTime - Double(max(values.count - index, 1)) * sampleInterval
-                let duration = max(abs(value), 1) / max(values.map(abs).max() ?? 1, 1) * sampleInterval * 3
-                return LivelineTimelineItem(id: "item-\(index)", label: labels[index], start: start, end: start + duration, lane: index % 4)
-            }
             return AnyView(LivelineChart(
-                timeline: items,
+                timeline: timelineItems(values),
                 color: accent,
                 style: LivelineTimelineStyle(colors: palette, showsLabels: true),
                 configuration: configuration
@@ -242,6 +236,20 @@ struct ChartScene: View {
                 time: baseTime - Double(values.count - index - 1) * sampleInterval,
                 values: [magnitude * (0.42 + wave), magnitude * (0.33 - wave * 0.5), magnitude * (0.25 - wave * 0.5)]
             )
+        }
+    }
+
+    /// Finds the peak once: this runs for every output frame, so scanning the
+    /// values again for each item adds up on long timelines. Generic so tests
+    /// can count the reads.
+    func timelineItems<Values: Collection>(_ values: Values) -> [LivelineTimelineItem] where Values.Element == Double {
+        let count = values.count
+        let peak = max(values.map(abs).max() ?? 1, 1)
+        let labels = resolvedLabels(defaults: ["Design", "Build", "Test", "Ship"], count: max(count, 4))
+        return values.enumerated().map { index, value in
+            let start = baseTime - Double(max(count - index, 1)) * sampleInterval
+            let duration = max(abs(value), 1) / peak * sampleInterval * 3
+            return LivelineTimelineItem(id: "item-\(index)", label: labels[index], start: start, end: start + duration, lane: index % 4)
         }
     }
 

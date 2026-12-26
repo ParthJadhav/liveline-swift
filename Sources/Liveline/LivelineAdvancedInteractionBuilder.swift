@@ -103,18 +103,15 @@ enum LivelineAdvancedInteractionBuilder {
         case .calendarHeatmap(let values, let style):
             guard
                 let geometry = LivelineAdvancedLayout.calendar(
-                    values: values, style: style, layout: layout, textScale: textScale)
+                    values: values, style: style, layout: layout, textScale: textScale, state: state)
             else { return [] }
-            let collapsed = LivelineAdvancedLayout.calendarValuesByDay(
-                LivelineAdvancedLayout.calendarValuesInSupportedSpan(
-                    values, calendar: geometry.calendar),
-                calendar: geometry.calendar).values.sorted { $0.date < $1.date }
-            return collapsed.compactMap { entry in
-                let day = LivelineAdvancedLayout.calendarDayOffset(
-                    from: geometry.firstDay, to: entry.date, calendar: geometry.calendar)
-                guard day >= 0, day < geometry.totalDays else { return nil }
-                let rect = geometry.rect(dayOffset: day)
-                return target(
+            let marks = geometry.plan.days.compactMap { day in
+                day.entry.map { (entry: $0, rect: geometry.rect(dayOffset: day.offset)) }
+            }
+            return LivelineInteractionBuilder.interactionMarks(
+                marks, nearestTo: targetLocation, rect: { $0.rect }
+            ).map { entry, rect in
+                target(
                     time: entry.date.timeIntervalSince1970, value: entry.value,
                     anchor: CGPoint(x: rect.midX, y: rect.midY),
                     heading: entry.label ?? configuration.formatTime(entry.date.timeIntervalSince1970),
@@ -126,29 +123,37 @@ enum LivelineAdvancedInteractionBuilder {
         case .gantt(let tasks, let style):
             let geometry = LivelineAdvancedLayout.gantt(
                 tasks: tasks, style: style, layout: layout, textScale: textScale)
-            return LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
+            let indices = LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(
                 tasks, layout: layout
-            ).compactMap { index in
+            )
+            // Keep the deferred tooltip from copying the entire configuration and palette.
+            let formatTime = configuration.formatTime
+            let gridLabel = palette.gridLabel
+            let line = palette.line
+            var hits = DirectTargets(location: targetLocation, count: indices.count)
+            for index in indices {
                 let task = tasks[index]
                 let rect = geometry.rect(for: task, layout: layout).intersection(geometry.plot)
-                guard !rect.isEmpty else { return nil }
-                return target(
+                guard !rect.isEmpty else { continue }
+                let mark = DirectMark(
                     time: task.start,
                     value: task.end - task.start,
                     anchor: CGPoint(x: rect.midX, y: rect.midY),
+                    shape: .rect(rect))
+                guard let region = hits.region(for: mark) else { continue }
+                hits.append(mark.target(
                     heading: task.label,
                     rows: [
-                        row(
-                            LivelineStrings.labelStart, configuration.formatTime(task.start), palette.gridLabel),
-                        row(LivelineStrings.labelEnd, configuration.formatTime(task.end), palette.line),
+                        row(LivelineStrings.labelStart, formatTime(task.start), gridLabel),
+                        row(LivelineStrings.labelEnd, formatTime(task.end), line),
                         row(
                             LivelineStrings.labelProgress,
                             (task.progress * 100).formatted(.number.precision(.fractionLength(0))) + "%",
-                            palette.line),
+                            line),
                     ],
-                    region: .rect(rect)
-                )
+                    region: region))
             }
+            return hits.targets(recordMarks: recordMarks)
 
         case .bump(let series, let style):
             guard
@@ -160,7 +165,7 @@ enum LivelineAdvancedInteractionBuilder {
                     index: index, colors: style.colors, palette: palette)
                 let line = geometry.clippedPoints(in: entry.points)
                 guard !line.isEmpty else { return [] }
-                let lineRegion = polylineRegion(
+                lazy var lineRegion = polylineRegion(
                     line.map { CGPoint(x: geometry.x(time: $0.time), y: geometry.y(rank: $0.rank)) },
                     hitWidth: max(style.resolvedLineWidth, 12))
                 let markers = geometry.visibleIndexRange(in: entry.points, includingBoundaryPoints: false)
@@ -239,7 +244,6 @@ enum LivelineAdvancedInteractionBuilder {
                     center: geometry.center, radius: max(geometry.innerRadius - 1, 0))
                 let bounds = path.boundingRect
                 let anchor = CGPoint(x: bounds.midX, y: bounds.midY)
-                let colorIndex = geometry.arcs.first { $0.label == ribbon.link.source }?.index ?? 0
                 return target(
                     time: Double(ribbon.index), value: ribbon.link.value, anchor: anchor,
                     heading: String(
@@ -250,7 +254,7 @@ enum LivelineAdvancedInteractionBuilder {
                             LivelineStrings.labelValue,
                             configuration.formatValue(ribbon.link.value),
                             LivelineRenderer.advancedColor(
-                                index: colorIndex, colors: style.colors, palette: palette))
+                                index: ribbon.sourceArcIndex, colors: style.colors, palette: palette))
                     ],
                     region: .path(path))
             }
@@ -592,8 +596,7 @@ enum LivelineAdvancedInteractionBuilder {
             }
 
         case .heikinAshi(let series, _):
-            let visible = series.candles
-                .filter { $0.time >= layout.leftEdge - 2 && $0.time <= layout.rightEdge }
+            let visible = series.candles.livelineVisible(in: layout.sampleRange)
             return nearestTimed(
                 visible, targetLocation: targetLocation, layout: layout, time: \.time
             )
