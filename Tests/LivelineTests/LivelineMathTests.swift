@@ -279,13 +279,29 @@ final class LivelineMathTests: XCTestCase {
         XCTAssertEqual(graph.nodes.map(\.label), ["A", "B", "D", "C"])
         XCTAssertEqual(graph.nodes.map(\.column), [0, 1, 2, 1])
         XCTAssertEqual(graph.columnCount, 3)
-        XCTAssertEqual(graph.indices(inColumn: 1), [1, 3])
+        XCTAssertEqual(graph.nodeIndicesByColumn(), [[0], [1, 3], [2]])
         XCTAssertEqual(graph.nodes[0].outflow, 17)
         XCTAssertEqual(graph.nodes[0].inflow, 0)
         XCTAssertEqual(graph.nodes[2].inflow, 12)
         XCTAssertEqual(graph.nodes[2].throughput, 12)
         XCTAssertEqual(graph.total, 27)
         XCTAssertTrue(graph.droppedLinkIndices.isEmpty)
+    }
+
+    func testSankeyGroupingPreservesEmptyColumnsAndFirstAppearanceOrder() {
+        var graph = LivelineMath.sankeyGraph(links: [
+            LivelineSankeyLink(source: "Z", target: "Y", value: 3),
+            LivelineSankeyLink(source: "A", target: "B", value: 2),
+            LivelineSankeyLink(source: "Z", target: "Y", value: 1),
+        ])
+        XCTAssertEqual(graph.nodeIndicesByColumn(), [[0, 2], [1, 3]])
+
+        // Leave a gap between the two layers and a trailing empty column.
+        graph.nodes[1].column = 2
+        graph.nodes[3].column = 2
+        graph.columnCount = 4
+        XCTAssertEqual(graph.nodeIndicesByColumn(), [[0, 2], [], [1, 3], []])
+        XCTAssertEqual(LivelineMath.sankeyGraph(links: []).nodeIndicesByColumn(), [])
     }
 
     func testSankeyGraphBreaksCyclesAtTheRepeatedNodeAndTerminates() {
@@ -311,6 +327,7 @@ final class LivelineMathTests: XCTestCase {
         XCTAssertEqual(tangled.links.map(\.linkIndex), [0])
         XCTAssertEqual(tangled.nodes.map(\.label), ["A", "B", "C"])
         XCTAssertEqual(tangled.nodes.map(\.column), [0, 1, 0])
+        XCTAssertEqual(tangled.nodeIndicesByColumn(), [[0, 2], [1]])
 
         XCTAssertEqual(LivelineMath.sankeyGraph(links: []).nodes.count, 0)
     }

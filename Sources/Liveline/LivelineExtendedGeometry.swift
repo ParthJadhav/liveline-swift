@@ -810,7 +810,7 @@ extension LivelineRenderer {
 
         let nodeWidth = min(style.resolvedNodeWidth, plotRect.width / CGFloat(max(graph.columnCount, 1)) / 2)
         let spacing = style.resolvedNodeSpacing
-        let columns = (0..<graph.columnCount).map { graph.indices(inColumn: $0) }
+        let columns = graph.nodeIndicesByColumn()
 
         // One value-to-pixel scale shared by every column, so a node's height
         // means the same thing wherever it sits.
