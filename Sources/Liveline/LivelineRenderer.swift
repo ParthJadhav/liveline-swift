@@ -283,6 +283,8 @@ enum LivelineRenderer {
 
         if let orderbook = config.orderbook, capabilities.isLiveLine {
             drawOrderbook(context: &layer, layout: layout, palette: palette, state: state, orderbook: orderbook, randomSeed: config.randomSeed, textScale: textScale, deltaTime: dt, swingMagnitude: swingMagnitude, alpha: state.chartReveal)
+        } else {
+            state.orderbookSummary = nil
         }
 
         let interactionSnapshot = LivelineInteractionBuilder.snapshot(
