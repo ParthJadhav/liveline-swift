@@ -450,24 +450,15 @@ extension LivelineMath {
         let areas = items.map { $0.element * scale }
 
         var remaining = rect
-        var row: [Int] = []
+        var rowStart = 0
+        var rowEnd = 0
         var rowArea = 0.0
 
-        /// The worst aspect ratio in `row` if it were closed against a strip of
-        /// length `side` — the quantity squarify minimizes.
-        func worst(_ row: [Int], _ extra: Double?, _ side: Double) -> Double {
-            var sum = rowArea
-            var maximum = 0.0
-            var minimum = Double.greatestFiniteMagnitude
-            for index in row {
-                maximum = Swift.max(maximum, areas[index])
-                minimum = Swift.min(minimum, areas[index])
-            }
-            if let extra {
-                sum += extra
-                maximum = Swift.max(maximum, extra)
-                minimum = Swift.min(minimum, extra)
-            }
+        /// Each row is a contiguous run of descending areas, so its endpoints
+        /// give both extrema for the worst aspect ratio in constant time.
+        func worst(_ sum: Double, through last: Int, side: Double) -> Double {
+            let maximum = areas[rowStart]
+            let minimum = areas[last]
             guard sum > 0, side > 0, minimum < .greatestFiniteMagnitude else { return .greatestFiniteMagnitude }
             let sideSquared = side * side
             let sumSquared = sum * sum
@@ -475,17 +466,12 @@ extension LivelineMath {
         }
 
         func closeRow() {
-            guard !row.isEmpty else { return }
             let vertical = remaining.width >= remaining.height
             let along = vertical ? Double(remaining.height) : Double(remaining.width)
-            guard along > 0 else {
-                row.removeAll()
-                rowArea = 0
-                return
-            }
+            guard along > 0 else { return }
             let thickness = CGFloat(rowArea / along)
             var offset = vertical ? remaining.minY : remaining.minX
-            for index in row {
+            for index in rowStart..<rowEnd {
                 let extent = CGFloat(areas[index] / rowArea) * (vertical ? remaining.height : remaining.width)
                 result[items[index].offset] = vertical
                     ? CGRect(x: remaining.minX, y: offset, width: thickness, height: extent)
@@ -507,20 +493,20 @@ extension LivelineMath {
                     height: Swift.max(remaining.height - thickness, 0)
                 )
             }
-            row.removeAll()
-            rowArea = 0
         }
 
-        var index = 0
-        while index < areas.count {
+        while rowEnd < areas.count {
             let side = Double(Swift.min(remaining.width, remaining.height))
-            if row.isEmpty || worst(row, areas[index], side) <= worst(row, nil, side) {
-                row.append(index)
-                rowArea += areas[index]
-                index += 1
+            let nextArea = rowArea + areas[rowEnd]
+            if rowStart == rowEnd
+                || worst(nextArea, through: rowEnd, side: side) <= worst(rowArea, through: rowEnd - 1, side: side) {
+                rowArea = nextArea
+                rowEnd += 1
             } else {
                 closeRow()
                 if remaining.width <= 0 || remaining.height <= 0 { return result }
+                rowStart = rowEnd
+                rowArea = 0
             }
         }
         closeRow()
