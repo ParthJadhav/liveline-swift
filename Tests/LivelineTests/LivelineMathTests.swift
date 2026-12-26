@@ -671,6 +671,49 @@ final class LivelineMathTests: XCTestCase {
 
     // MARK: - Streamgraph baseline
 
+    func testStackedAreaColumnsMatchCompleteStacksAcrossRaggedBands() {
+        let rows: [[Double]] = [
+            [], [0, 0], [-3, -1], [6, -2, -4], [4, 0, -1, -2],
+            [1, .nan, 3, .infinity, -1, -.infinity, -3],
+            Array(repeating: 0.1, count: 257),
+        ]
+        for mode in LivelineStackMode.allCases {
+            for baseline in LivelineStackBaseline.allCases {
+                var columns = rows.map {
+                    LivelineStackedAreaColumn(values: $0, mode: mode, baseline: baseline)
+                }
+                let stacks = rows.map {
+                    LivelineMath.stackedSegments(values: $0, mode: mode, baseline: baseline)
+                }
+                let bandCount = stacks.map(\.count).max() ?? 0
+                for band in 0..<bandCount {
+                    for i in columns.indices {
+                        let stack = stacks[i]
+                        let edge = baseline == .centered ? (stack.last?.upper ?? 0) : 0
+                        let missing = LivelineStackSegment(lower: edge, upper: edge)
+                        XCTAssertEqual(
+                            columns[i].nextSegment(), band < stack.count ? stack[band] : missing,
+                            "\(mode) \(baseline), row \(i), band \(band)"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    func testStackedAreaColumnsKeepNonfiniteSlotsAndCollapseAfterANegativeBand() {
+        var column = LivelineStackedAreaColumn(
+            values: [3, .nan, 1, -2, .infinity, -2], mode: .normalized, baseline: .centered
+        )
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 0, upper: 0.75))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 0.75, upper: 0.75))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 0.75, upper: 1))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: -0.5, upper: 0))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: 1, upper: 1))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: -1, upper: -0.5))
+        XCTAssertEqual(column.nextSegment(), LivelineStackSegment(lower: -0.5, upper: -0.5))
+    }
+
     func testCenteredStackOffsetsHalveTheStackAroundZero() {
         let values = [2.0, 3.0, 5.0]
         let zero = LivelineMath.stackedSegments(values: values, mode: .standard, baseline: .zero)
