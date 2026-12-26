@@ -71,8 +71,8 @@ final class LivelineRenderState: ObservableObject {
     var legendGutterMeasureCount = 0
     var accessibilityModelBuildCount = 0
     var contourGeometryBuildCount = 0
-    var distributionProfileBuildCount = 0
     var ganttIndexBuildCount = 0
+    var distributionProfileBuildCount = 0
     /// Every cached text measurement was taken at this scale; a Dynamic Type
     /// change invalidates them all.
     private(set) var textScale: LivelineTextScale = .standard
