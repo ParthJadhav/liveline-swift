@@ -289,10 +289,7 @@ extension LivelineAdvancedChartContent {
                 value: series.points.last?.value ?? 0, count: series.points.count,
                 capabilities: .advancedOrdinal)
         case .heikinAshi(let series, _):
-            let points = series.candles.map { LivelinePoint(time: $0.time, value: $0.close) }
-            return .timed(
-                value: series.candles.last?.close ?? 0, points: points,
-                capabilities: .advancedCartesian)
+            return .candles(series.candles, capabilities: .advancedCartesian) { $0.close }
         case .marketDepth(let levels, _):
             let bestBid = levels.filter { $0.bidSize > 0 }.map(\.price).max()
             let bestAsk = levels.filter { $0.askSize > 0 }.map(\.price).min()
@@ -300,9 +297,7 @@ extension LivelineAdvancedChartContent {
             return .untimed(
                 value: LivelineScalar.mean(inside), count: levels.count)
         case .ohlcVolume(let values, _):
-            let points = values.map { LivelinePoint(time: $0.time, value: $0.close) }
-            return .timed(
-                value: values.last?.close ?? 0, points: points, capabilities: .advancedTimeline)
+            return .candles(values, capabilities: .advancedTimeline) { $0.close }
         }
     }
 }
@@ -331,6 +326,21 @@ private struct LivelineAdvancedSemanticDescriptor {
             seriesIDs: seriesIDs,
             capabilities: capabilities
         )
+    }
+
+    static func candles<Datum: LivelineTimedDatum>(
+        _ data: [Datum],
+        capabilities: LivelineChartCapabilities,
+        close: (Datum) -> Double
+    ) -> Self {
+        // Only momentum uses the tail. Pan and zoom need the full time domain and count.
+        let points = data.suffix(LivelineMath.momentumLookback).map {
+            LivelinePoint(time: $0.time, value: close($0))
+        }
+        return .timed(
+            value: points.last?.value ?? 0, points: points,
+            earliest: data.first?.time, latest: data.last?.time, count: data.count,
+            capabilities: capabilities)
     }
 
     static func timed(
