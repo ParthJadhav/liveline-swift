@@ -6,6 +6,8 @@
 - Renko and point-and-figure charts use any positive finite `brickSize` or
   `boxSize` as given, instead of limiting it to 0.000001–10,000. Decimal box
   sizes no longer lose a column's top box, and tiny price moves fill the plot.
+- Large ECDF, ternary, market depth, Renko, and parallel coordinates charts
+  respond faster to hovering and scrubbing by formatting only the selected tooltip.
 - Time reference bands draw at full width in right-to-left layouts, instead of
   shrinking to a hairline or disappearing at the edge of the window.
 - Stacked areas with `baseline: .centered` sit in the middle of the plot and fill

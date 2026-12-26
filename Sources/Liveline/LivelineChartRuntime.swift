@@ -247,6 +247,9 @@ struct LivelineInteractionSnapshot {
     var isEnabled: Bool
     var targets: [LivelineInteractionTarget] = []
     var targetScope: TargetScope = .all
+    // The formatted tooltip is location-specific. The frame's unformatted
+    // marks can answer any number of pointer callbacks, including misses.
+    var hoverMarks: [LivelineAdvancedInteractionBuilder.DirectMark] = []
     /// Layer bounds of a centered stack, whose total is not a height on the
     /// chart. Empty for every other chart.
     var centeredStackBounds: [LivelinePoint] = []
@@ -260,6 +263,10 @@ struct LivelineInteractionSnapshot {
     }
 
     func needsTargets(at location: CGPoint) -> Bool {
+        hoverMarks.isEmpty && needsTooltipTargets(at: location)
+    }
+
+    fileprivate func needsTooltipTargets(at location: CGPoint) -> Bool {
         guard isEnabled, behavior == .none else { return false }
         guard !targets.isEmpty else { return true }
         switch targetScope {
@@ -312,6 +319,9 @@ enum LivelineHoverResolver {
         // Advanced charts carry their own folded or pane-specific anchors.
         // Cartesian callbacks must still interpolate at the current pointer.
         if snapshot.behavior == .none {
+            if !snapshot.hoverMarks.isEmpty, snapshot.needsTooltipTargets(at: location) {
+                return LivelineAdvancedInteractionBuilder.DirectMark.hover(at: location, in: snapshot.hoverMarks)
+            }
             return resolveSelection(location: location, snapshot: snapshot)?.hover
         }
         if let direct = directHit(location, in: snapshot) { return direct.hover }
@@ -324,7 +334,7 @@ enum LivelineHoverResolver {
     ) -> LivelineTooltipSelection? {
         guard let location,
               let snapshot,
-              snapshot.isEnabled, !snapshot.needsTargets(at: location)
+              snapshot.isEnabled, !snapshot.needsTooltipTargets(at: location)
         else {
             return nil
         }
@@ -403,7 +413,7 @@ enum LivelineHoverResolver {
         }
     }
 
-    private static func contains(_ location: CGPoint, region: LivelineInteractionRegion) -> Bool {
+    static func contains(_ location: CGPoint, region: LivelineInteractionRegion) -> Bool {
         switch region {
         case .x:
             return false
@@ -438,7 +448,7 @@ enum LivelineHoverResolver {
         }
     }
 
-    private static func distanceSquared(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
+    static func distanceSquared(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
         let dx = lhs.x - rhs.x
         let dy = lhs.y - rhs.y
         return dx * dx + dy * dy
