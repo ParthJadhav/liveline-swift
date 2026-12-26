@@ -1115,6 +1115,78 @@ final class LivelinePreparationTests: XCTestCase {
         )
     }
 
+    func testTreemapPreparationReusesEqualCopiesAndInvalidatesOnReparenting() {
+        let state = LivelineRenderState()
+        let configuration = LivelineChartConfiguration()
+        func prepare(_ nodes: [LivelineTreemapNode], showsValues: Bool = true) -> [LivelinePoint] {
+            LivelineChartPreparer.prepare(
+                for: .treemap(nodes: nodes, style: .init(showsValues: showsValues)),
+                hiddenSeries: [],
+                leftEdge: 0,
+                rightEdge: 10,
+                config: configuration,
+                state: state
+            ).rangePoints
+        }
+        var nodes = [
+            LivelineTreemapNode(label: "A", children: [.init(label: "x", value: 2), .init(label: "y", value: 3)]),
+            LivelineTreemapNode(label: "B", children: [.init(label: "z", value: 4)]),
+        ]
+        let first = prepare(nodes)
+        XCTAssertEqual(first.map(\.value), [5, 4])
+        XCTAssertTrue(prepare(nodes).livelineSharesStorage(with: first))
+        let copy = nodes.map { LivelineTreemapNode(label: $0.label, children: $0.children.map { $0 }) }
+        XCTAssertTrue(prepare(copy).livelineSharesStorage(with: first))
+
+        let moved = nodes[0].children.removeLast()
+        nodes[1].children.insert(moved, at: 0)
+        let updated = prepare(nodes)
+        XCTAssertEqual(updated.map(\.value), [2, 7])
+        XCTAssertFalse(prepare(nodes, showsValues: false).livelineSharesStorage(with: updated))
+    }
+
+    func testSunburstKeyRetainsNestedValuesAndDistinguishesEqualTotals() {
+        let configuration = LivelineChartConfiguration()
+        func key(_ nodes: [LivelineSunburstNode], showsValues: Bool = false) -> LivelineAccessibilityModelKey {
+            let content = LivelineChartContent.sunburst(nodes: nodes, style: .init(showsValues: showsValues))
+            return .make(
+                content: content,
+                semantics: content.semantics(),
+                configuration: configuration,
+                hiddenSeries: [],
+                includeEntries: true
+            )
+        }
+        func makeNodes() -> [LivelineSunburstNode] {
+            [.init(label: "A", children: [
+                .init(label: "x", children: [.init(label: "folded", value: 2)]),
+                .init(label: "y", children: [.init(label: "folded", value: 3)]),
+            ])]
+        }
+
+        var nodes = makeNodes()
+        let first = key(nodes)
+        XCTAssertEqual(first, key(makeNodes()))
+        XCTAssertNotEqual(first, key(nodes, showsValues: true))
+
+        // Only the saved key still holds the old buffers after these edits.
+        let roots = nodes.livelineStorageIdentity
+        let children = nodes[0].children.livelineStorageIdentity
+        nodes[0].children[0].children[0].value += 1
+        nodes[0].children[1].children[0].value -= 1
+        XCTAssertNotEqual(roots, nodes.livelineStorageIdentity)
+        XCTAssertNotEqual(children, nodes[0].children.livelineStorageIdentity)
+        let redistributed = key(nodes)
+        XCTAssertEqual(first.currentValue, redistributed.currentValue)
+        XCTAssertNotEqual(first, redistributed)
+
+        nodes[0].children[1].label = "Renamed"
+        let renamed = key(nodes)
+        XCTAssertNotEqual(redistributed, renamed)
+        nodes[0].children[1].id = "new-id"
+        XCTAssertNotEqual(renamed, key(nodes))
+    }
+
     func testCategoryContentRebuiltWithTheSameCountIsNotServedFromTheCache() {
         let state = LivelineRenderState()
         let configuration = LivelineChartConfiguration()
