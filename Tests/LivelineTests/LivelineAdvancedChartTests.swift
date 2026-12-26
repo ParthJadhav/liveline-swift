@@ -910,6 +910,48 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(topology([0, 1, 0, 0.51]), Set([[0, 1], [2, 3]]))
     }
 
+    func testGanttDependencyIndexKeepsFirstMatchAcrossViewportsAndRefreshesAfterEdits() {
+        var tasks = [
+            LivelineGanttTask(id: "plan", label: "Plan", start: 0, end: 1, lane: 0),
+            LivelineGanttTask(id: "build", label: "Build", start: 1, end: 2, lane: 1),
+            LivelineGanttTask(id: "build", label: "Rebuild", start: 6, end: 7, lane: 2),
+            LivelineGanttTask(
+                id: "ship", label: "Ship", start: 8, end: 9, lane: 3,
+                dependencyIDs: ["build", "missing", "plan"]),
+        ]
+        let state = LivelineRenderState()
+        state.reconcile(identity: .init(kind: .gantt), anchorValue: 1, window: 5)
+        var layout = LivelineLayout(
+            size: CGSize(width: 360, height: 240),
+            padding: LivelineResolvedPadding(top: 20, right: 20, bottom: 20, left: 20),
+            minValue: 0, maxValue: 4, leftEdge: 0, rightEdge: 5)
+        XCTAssertEqual(
+            LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(tasks, layout: layout),
+            [0, 1])
+        let first = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(first["build"], 1)
+
+        layout.leftEdge = 5
+        layout.rightEdge = 10
+        XCTAssertEqual(
+            LivelineAdvancedLayout.ganttTaskIndicesIntersectingViewport(tasks, layout: layout),
+            [2, 3])
+        let reused = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(tasks[3].dependencyIDs.compactMap { reused[$0] }, [1, 0])
+        XCTAssertEqual(state.ganttIndexBuildCount, 1)
+
+        tasks[1].id = "prototype"
+        let revised = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(revised["prototype"], 1)
+        XCTAssertEqual(revised["build"], 2)
+        XCTAssertEqual(state.ganttIndexBuildCount, 2)
+
+        state.reconcile(identity: .init(kind: .line), anchorValue: 1, window: 5)
+        state.reconcile(identity: .init(kind: .gantt), anchorValue: 1, window: 5)
+        _ = state.ganttTaskIndicesByID(tasks)
+        XCTAssertEqual(state.ganttIndexBuildCount, 3)
+    }
+
     func testContourGeometryCacheTracksDataStyleAndPlotChanges() {
         let samples = (0..<3).flatMap { y in
             (0..<3).map { x in

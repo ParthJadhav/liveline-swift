@@ -72,6 +72,7 @@ final class LivelineRenderState: ObservableObject {
     var accessibilityModelBuildCount = 0
     var contourGeometryBuildCount = 0
     var distributionProfileBuildCount = 0
+    var ganttIndexBuildCount = 0
     /// Every cached text measurement was taken at this scale; a Dynamic Type
     /// change invalidates them all.
     private(set) var textScale: LivelineTextScale = .standard
@@ -94,6 +95,7 @@ final class LivelineRenderState: ObservableObject {
     private var sankeyKey: LivelineSankeyKey?
     private var sankeyCache: LivelineSankeyGraph?
     private var sankeySource: [LivelineSankeyLink]?
+    private var ganttIndex: (tasks: [LivelineGanttTask], indices: [String: Int])?
     private var rankSource: [LivelineRankSeries]?
     private var rankDomain: ClosedRange<Double>?
     private var contourKey: LivelineContourKey?
@@ -283,6 +285,20 @@ final class LivelineRenderState: ObservableObject {
         sankeyCache = graph
         sankeySource = links
         return graph
+    }
+
+    /// A visible task can depend on an offscreen task. Index the whole buffer
+    /// once, retaining it so even an interior edit triggers copy-on-write.
+    func ganttTaskIndicesByID(_ tasks: [LivelineGanttTask]) -> [String: Int] {
+        if let ganttIndex, ganttIndex.tasks.livelineSharesStorage(with: tasks) {
+            return ganttIndex.indices
+        }
+        let indices = Dictionary(
+            tasks.indices.lazy.map { (tasks[$0].id, $0) },
+            uniquingKeysWith: { first, _ in first })
+        ganttIndex = (tasks, indices)
+        ganttIndexBuildCount += 1
+        return indices
     }
 
     func bumpDomain(_ series: [LivelineRankSeries]) -> ClosedRange<Double>? {
@@ -498,6 +514,7 @@ final class LivelineRenderState: ObservableObject {
         sankeyKey = nil
         sankeyCache = nil
         sankeySource = nil
+        ganttIndex = nil
         rankSource = nil
         rankDomain = nil
         contourKey = nil
