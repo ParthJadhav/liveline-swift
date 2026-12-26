@@ -661,26 +661,20 @@ extension LivelineRenderer {
             height: layout.chartHeight
         )
         let total = nodes.reduce(0) { $0 + $1.resolvedValue }
-        // Frames use top-level node indices, which can skip flat siblings.
-        // Track the maximum while emitting cells, with no buffer for flat maps.
-        var groupReveals = Array(repeating: 0.0, count: tiling.groups.isEmpty ? 0 : nodes.count)
         let cells = tiles.enumerated().compactMap { index, tile -> LivelineTreemapCell? in
             guard let topIndex = tile.path.first, nodes.indices.contains(topIndex) else { return nil }
-            let localReveal = LivelineMath.staggeredReveal(index: index, count: tiles.count, reveal: reveal)
-            guard localReveal > 0.001 else { return nil }
             let parent = nodes[topIndex]
             let node: LivelineTreemapNode
             let childIndex: Int?
             if tile.path.count > 1, parent.children.indices.contains(tile.path[1]) {
                 node = parent.children[tile.path[1]]
                 childIndex = tile.path[1]
-                if !groupReveals.isEmpty {
-                    groupReveals[topIndex] = max(groupReveals[topIndex], localReveal)
-                }
             } else {
                 node = parent
                 childIndex = nil
             }
+            let localReveal = LivelineMath.staggeredReveal(index: index, count: tiles.count, reveal: reveal)
+            guard localReveal > 0.001 else { return nil }
             let base = node.color
                 ?? parent.color
                 ?? extendedSeriesColor(index: topIndex, colors: style.colors, palette: palette)
@@ -701,9 +695,20 @@ extension LivelineRenderer {
                 reveal: localReveal
             )
         }
+        var geometry = LivelineTreemapGeometry(progress: progress, plotRect: plotRect, total: total, cells: cells)
+        guard !tiling.groups.isEmpty, !cells.isEmpty else { return geometry }
+
+        // Frames use top-level node indices, which can skip flat siblings.
+        // Only visible children contribute to their group's reveal.
+        var groupReveals = Array(repeating: 0.0, count: nodes.count)
+        for cell in cells {
+            if let parent = cell.parentIndex {
+                groupReveals[parent] = max(groupReveals[parent], cell.reveal)
+            }
+        }
         // A group appears once its first child does, so the header never floats
         // over an empty frame mid-reveal.
-        let groups = tiling.groups.compactMap { frame -> LivelineTreemapGroupMark? in
+        geometry.groups = tiling.groups.compactMap { frame -> LivelineTreemapGroupMark? in
             guard nodes.indices.contains(frame.index) else { return nil }
             let node = nodes[frame.index]
             let childReveal = groupReveals[frame.index]
@@ -717,13 +722,7 @@ extension LivelineRenderer {
                 reveal: childReveal
             )
         }
-        return LivelineTreemapGeometry(
-            progress: progress,
-            plotRect: plotRect,
-            total: total,
-            cells: cells,
-            groups: groups
-        )
+        return geometry
     }
 
     /// Two concentric rings of annular segments. Radial kinds are never
