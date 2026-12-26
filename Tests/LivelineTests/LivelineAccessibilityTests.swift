@@ -489,6 +489,59 @@ final class LivelineAccessibilityTests: XCTestCase {
         XCTAssertEqual(formatCallCount, 2)
     }
 
+    func testCandleSummaryCountsMatchInspectableEntries() {
+        let points = [LivelinePoint(time: 1, value: 10), LivelinePoint(time: 2, value: 12)]
+        func check(
+            _ times: [Double],
+            live: Double?,
+            expected: Int,
+            data: [LivelinePoint] = [],
+            lineData: [LivelinePoint] = [],
+            lineMode: Bool = false,
+            line: UInt = #line
+        ) {
+            let content = LivelineChartContent.candle(
+                data: data,
+                value: 12,
+                candles: times.map { LivelineCandle(time: $0, open: 10, high: 15, low: 9, close: 11) },
+                candleWidth: 1,
+                liveCandle: live.map { LivelineCandle(time: $0, open: 10, high: 15, low: 9, close: 12) },
+                lineData: lineData,
+                lineValue: nil
+            )
+            var configuration = LivelineChartConfiguration()
+            configuration.lineMode = lineMode
+            func model(includeEntries: Bool) -> LivelineChartAccessibilityModel {
+                LivelineChartAccessibilityModel.make(
+                    content: content,
+                    semantics: content.semantics(),
+                    configuration: configuration,
+                    hiddenSeries: [],
+                    includeEntries: includeEntries
+                )
+            }
+
+            let summary = model(includeEntries: false)
+            XCTAssertTrue(summary.entries.isEmpty, line: line)
+            XCTAssertEqual(summary.entryCount, expected, line: line)
+            XCTAssertEqual(summary.entryCount, model(includeEntries: true).entries.count, line: line)
+        }
+
+        check([], live: nil, expected: 0)
+        check([], live: nil, expected: 2, data: points)
+        check([], live: 1, expected: 1, data: points)
+        check([1, 2, 3], live: nil, expected: 3, data: points)
+        check([1, 2, 3], live: 3, expected: 3)
+        check([1, 2, 3], live: 4, expected: 4)
+        check([1, 2, 3], live: 2, expected: 3)
+        check([1, 2, 3], live: 0, expected: 4)
+        check([1, 2, 3], live: Double(2).nextUp, expected: 4)
+        check([3, 3, 1], live: nil, expected: 3)
+        check([3, 3, 1], live: 3, expected: 3)
+        check([1, 3], live: 2, expected: 3, lineMode: true)
+        check([1, 3], live: 2, expected: 2, lineData: points, lineMode: true)
+    }
+
     func testNormalizedStackAccessibilityMatchesRenderedSemantics() {
         let content = LivelineChartContent.stackedAreas(
             data: [LivelineStackedPoint(time: 1, values: [10, -4])],

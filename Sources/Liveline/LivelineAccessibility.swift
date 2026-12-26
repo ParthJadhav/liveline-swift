@@ -544,10 +544,13 @@ struct LivelineChartAccessibilityModel: Equatable {
             if configuration.lineMode, !lineData.isEmpty {
                 return lineData.count
             }
-            if !candles.isEmpty || liveCandle != nil {
-                return LivelineMath.candles(candles, including: liveCandle).count
+            guard let liveCandle else {
+                return candles.isEmpty ? data.count : candles.count
             }
-            return data.count
+            // A matching time replaces one candle, even among duplicates. Search
+            // from the end to catch revisions to the latest candle immediately.
+            let isRevision = candles.lastIndex(where: { $0.time == liveCandle.time }) != nil
+            return isRevision ? candles.count : candles.count + 1
         case let .series(series):
             return series.livelineRenderable(hiding: hiddenSeries).reduce(0) { $0 + $1.data.count }
         }
