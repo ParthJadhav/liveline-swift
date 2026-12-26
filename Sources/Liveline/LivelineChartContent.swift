@@ -349,14 +349,7 @@ extension LivelineChartContent {
             )
 
         case let .range(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.midpoint) }
-            return semantics(
-                kind: .range,
-                capabilities: .interpolatedCartesian,
-                currentValue: data.last?.midpoint ?? 0,
-                momentumPoints: points,
-                latestTime: data.last?.time
-            )
+            return projectedSemantics(kind: .range, capabilities: .interpolatedCartesian, data: data) { $0.midpoint }
 
         case let .scatter(data, value, _):
             return semantics(kind: .scatter, capabilities: .discreteCartesian, currentValue: value, momentumPoints: data, latestTime: data.last?.time)
@@ -368,12 +361,10 @@ extension LivelineChartContent {
             return semantics(kind: .lollipops, capabilities: .discreteCartesian, currentValue: data.last?.value ?? 0, momentumPoints: data, latestTime: data.last?.time)
 
         case let .bubbles(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.value) }
-            return semantics(kind: .bubbles, capabilities: .discreteCartesian, currentValue: data.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .bubbles, capabilities: .discreteCartesian, data: data) { $0.value }
 
         case let .boxPlots(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.median) }
-            return semantics(kind: .boxPlots, capabilities: .discreteCartesian, currentValue: data.last?.median ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .boxPlots, capabilities: .discreteCartesian, data: data) { $0.median }
 
         case let .waterfall(data, style):
             let points = LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
@@ -381,28 +372,26 @@ extension LivelineChartContent {
             return semantics(kind: .waterfall, capabilities: .discreteCartesian, currentValue: points.last?.value ?? style.resolvedInitialValue, momentumPoints: points, latestTime: data.last?.time)
 
         case let .errorBars(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.value) }
-            return semantics(kind: .errorBars, capabilities: .discreteCartesian, currentValue: data.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .errorBars, capabilities: .discreteCartesian, data: data) { $0.value }
 
         case let .dumbbells(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.end) }
-            return semantics(kind: .dumbbells, capabilities: .discreteCartesian, currentValue: data.last?.end ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .dumbbells, capabilities: .discreteCartesian, data: data) { $0.end }
 
         case let .stackedBars(data, style):
-            let points = data.map { LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)) }
-            return semantics(kind: .stackedBars, capabilities: .discreteCartesian, currentValue: points.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .stackedBars, capabilities: .discreteCartesian, data: data) {
+                LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)
+            }
 
         case let .stackedAreas(data, style):
-            let points = data.map { LivelinePoint(time: $0.time, value: LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)) }
             // A centered stack is read by shape, not magnitude: the value axis
             // and its grid would label offsets no reader can interpret.
-            return semantics(
+            return projectedSemantics(
                 kind: .stackedAreas,
                 capabilities: style.baseline == .centered ? .stream : .discreteCartesian,
-                currentValue: points.last?.value ?? 0,
-                momentumPoints: points,
-                latestTime: data.last?.time
-            )
+                data: data
+            ) {
+                LivelineMath.stackedPrimaryValue(point: $0, mode: style.mode)
+            }
 
         case let .timeline(data, _):
             let points = data.enumerated().map { LivelinePoint(time: Double($0.offset), value: $0.element.end - $0.element.start) }
@@ -417,8 +406,7 @@ extension LivelineChartContent {
             )
 
         case let .heatmap(data, _):
-            let points = data.map { LivelinePoint(time: $0.time, value: $0.value) }
-            return semantics(kind: .heatmap, capabilities: .timeline, currentValue: data.last?.value ?? 0, momentumPoints: points, latestTime: data.last?.time)
+            return projectedSemantics(kind: .heatmap, capabilities: .timeline, data: data) { $0.value }
 
         case let .radar(data, _):
             let average = data.isEmpty ? 0 : data.map(\.value).reduce(0, +) / Double(data.count)
@@ -537,6 +525,27 @@ extension LivelineChartContent {
                 sampleCount: primary?.data.count ?? 0
             )
         }
+    }
+
+    private func projectedSemantics<Datum: LivelineTimedDatum>(
+        kind: LivelineChartKind,
+        capabilities: LivelineChartCapabilities,
+        data: [Datum],
+        value: (Datum) -> Double
+    ) -> LivelineChartSemantics {
+        // Momentum only reads the tail. Keep the full history for pan and zoom.
+        let points = data.suffix(LivelineMath.momentumLookback).map {
+            LivelinePoint(time: $0.time, value: value($0))
+        }
+        return semantics(
+            kind: kind,
+            capabilities: capabilities,
+            currentValue: points.last?.value ?? 0,
+            momentumPoints: points,
+            latestTime: data.last?.time,
+            earliestTime: data.first?.time,
+            sampleCount: data.count
+        )
     }
 
     private func semantics(
