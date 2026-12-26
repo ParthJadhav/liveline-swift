@@ -417,8 +417,12 @@ struct LivelineSankeyGraph: Equatable {
     var total: Double { links.reduce(0) { $0 + $1.value } }
 
     /// Node indices in each column, in first-appearance order.
-    func indices(inColumn column: Int) -> [Int] {
-        nodes.indices.filter { nodes[$0].column == column }
+    func nodeIndicesByColumn() -> [[Int]] {
+        var columns = [[Int]](repeating: [], count: columnCount)
+        for index in nodes.indices {
+            columns[nodes[index].column].append(index)
+        }
+        return columns
     }
 }
 
