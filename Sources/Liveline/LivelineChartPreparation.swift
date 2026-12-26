@@ -87,66 +87,49 @@ enum LivelineChartPreparer {
         includesLiveValue: Bool = true,
         state: LivelineRenderState? = nil
     ) -> LivelinePreparedChart {
-        let key = state.flatMap { _ in
-            cacheKey(
+        func prepareWindow(_ left: TimeInterval, _ right: TimeInterval) -> LivelinePreparedChart {
+            build(
                 for: content,
                 hiddenSeries: hiddenSeries,
-                leftEdge: leftEdge,
-                rightEdge: rightEdge,
-                config: config,
-                includesLiveValue: includesLiveValue
-            )
-        }
-        if let state, let key, let cached = state.preparedChart(for: key) {
-            if key.ignoresWindow || (key.leftEdge == leftEdge && key.rightEdge == rightEdge)
-                || cached.rangePointsFit(leftEdge: leftEdge, rightEdge: rightEdge) {
-                return cached
-            }
-            return build(
-                for: content,
-                hiddenSeries: hiddenSeries,
-                leftEdge: leftEdge,
-                rightEdge: rightEdge,
+                leftEdge: left,
+                rightEdge: right,
                 config: config,
                 includesLiveValue: includesLiveValue,
                 state: state
             )
         }
 
-        // A snapped key represents every exact window inside its bucket. Build
-        // against that bucket's outward-rounded bounds so a later cache hit
-        // cannot omit a point that lies just beyond the first caller's exact
-        // right edge. Without a cache key, preserve the exact caller bounds.
-        let preparationLeftEdge = key?.leftEdge ?? leftEdge
-        let preparationRightEdge = key?.rightEdge ?? rightEdge
-        let prepared = build(
-            for: content,
-            hiddenSeries: hiddenSeries,
-            leftEdge: preparationLeftEdge,
-            rightEdge: preparationRightEdge,
-            config: config,
-            includesLiveValue: includesLiveValue,
-            state: state
-        )
-        if let state, let key {
-            state.storePreparedChart(prepared, for: key, retaining: content)
-        }
-        guard let key else { return prepared }
-        if key.ignoresWindow || (key.leftEdge == leftEdge && key.rightEdge == rightEdge)
-            || prepared.rangePointsFit(leftEdge: leftEdge, rightEdge: rightEdge) {
-            return prepared
-        }
-        // Keep the bucketed chart cached for a later window that includes all
-        // of its points, but preserve exact semantics for this caller.
-        return build(
+        guard let cache = state, let key = cacheKey(
             for: content,
             hiddenSeries: hiddenSeries,
             leftEdge: leftEdge,
             rightEdge: rightEdge,
             config: config,
-            includesLiveValue: includesLiveValue,
-            state: state
-        )
+            includesLiveValue: includesLiveValue
+        ) else {
+            return prepareWindow(leftEdge, rightEdge)
+        }
+
+        let bucket: LivelinePreparedChart
+        if let cached = cache.preparedChart(for: key) {
+            bucket = cached
+        } else {
+            // Build against the outward-rounded bounds so a later window in
+            // this bucket cannot miss a sample just beyond the first right edge.
+            bucket = prepareWindow(key.leftEdge, key.rightEdge)
+            cache.storePreparedChart(bucket, for: key, retaining: content)
+        }
+        if key.ignoresWindow || (key.leftEdge == leftEdge && key.rightEdge == rightEdge)
+            || bucket.rangePointsFit(leftEdge: leftEdge, rightEdge: rightEdge) {
+            cache.discardExactLine()
+            return bucket
+        }
+
+        // Keep the bucket available for nearby windows that fit it.
+        guard case .line = content else { return prepareWindow(leftEdge, rightEdge) }
+        return cache.exactLine(in: leftEdge...rightEdge) {
+            prepareWindow(leftEdge, rightEdge)
+        }
     }
 
     private static func build(
