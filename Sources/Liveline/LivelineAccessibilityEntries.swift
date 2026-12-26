@@ -1,5 +1,5 @@
-/// Every datum VoiceOver can inspect, formatted when it is read. Counting and
-/// stepping through a dense chart never call a formatter.
+/// Every datum VoiceOver can inspect. Counting and moving the index never
+/// call a formatter. Each entry gets its wording on the first read.
 ///
 /// Equality formats both sides in full, so keep it out of rendering paths.
 struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
@@ -7,38 +7,33 @@ struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
 
     private struct Section {
         var start: Int
-        var entry: (Int) -> LivelineAccessibilityEntry
+        var entry: (Int, LivelineChartFormatting) -> LivelineAccessibilityEntry
     }
 
-    /// The last entry read. A live chart reads the selected one again every
-    /// frame, and some entries sort their samples to describe them.
+    /// Keep the first reading across frames and return visits, even when a
+    /// formatter reads mutable state. Space scales with visited entries.
     private final class Memo {
-        var index: Int?
-        var entry = LivelineAccessibilityEntry(id: "", label: "", value: "")
+        var visited: [Int: LivelineAccessibilityEntry] = [:]
     }
 
+    // Sections receive these at read time so the render cache can keep the
+    // data and visited strings without keeping the caller's closures alive.
+    var formatting = LivelineChartFormatting()
     private var sections: [Section] = []
     private var memo = Memo()
     private(set) var count = 0
 
     init() {}
 
-    init<Datum>(
-        _ data: [Datum],
-        entry: @escaping (Int, Datum) -> LivelineAccessibilityEntry
-    ) {
-        append(data, entry: entry)
-    }
-
     /// `entry` receives the datum's index within `data`.
     mutating func append<Datum>(
         _ data: [Datum],
-        entry: @escaping (Int, Datum) -> LivelineAccessibilityEntry
+        entry: @escaping (Int, Datum, LivelineChartFormatting) -> LivelineAccessibilityEntry
     ) {
         guard !data.isEmpty else { return }
         // Copies share a memo until one of them grows.
         if !isKnownUniquelyReferenced(&memo) { memo = Memo() }
-        sections.append(Section(start: count) { entry($0, data[$0]) })
+        sections.append(Section(start: count) { entry($0, data[$0], $1) })
         count += data.count
     }
 
@@ -47,7 +42,7 @@ struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
 
     subscript(position: Int) -> LivelineAccessibilityEntry {
         precondition(indices.contains(position), "Accessibility entry index out of range")
-        if memo.index == position { return memo.entry }
+        if let entry = memo.visited[position] { return entry }
         var low = 0
         var high = sections.count - 1
         while low < high {
@@ -58,9 +53,9 @@ struct LivelineAccessibilityEntries: RandomAccessCollection, Equatable {
                 high = middle - 1
             }
         }
-        let entry = sections[low].entry(position - sections[low].start)
-        memo.entry = entry
-        memo.index = position
+        let section = sections[low]
+        let entry = section.entry(position - section.start, formatting)
+        memo.visited[position] = entry
         return entry
     }
 

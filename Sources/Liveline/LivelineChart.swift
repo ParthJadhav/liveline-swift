@@ -467,7 +467,8 @@ public struct LivelineChart: View {
                 hiddenSeries: hiddenSeries,
                 includeEntries: includeAccessibilityEntries
             ),
-            retaining: content
+            retaining: content,
+            formatting: configuration.formatting
         ) {
             LivelineChartAccessibilityModel.make(
                 content: content,

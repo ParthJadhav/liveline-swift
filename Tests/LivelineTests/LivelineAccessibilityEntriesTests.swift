@@ -61,10 +61,14 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
             // One summary value, then at most six numbers and a time.
             XCTAssertLessThanOrEqual(calls, 8, "\(kind) formats entries nobody asked for")
 
-            // A live chart reads the selected entry again every frame.
+            // Re-evaluating the view or returning to this entry reuses its text.
             let callsAfterSpeaking = calls
             XCTAssertEqual(model.value(at: selected), spoken)
-            XCTAssertEqual(calls, callsAfterSpeaking, "\(kind) formats the selected entry every frame")
+            XCTAssertEqual(calls, callsAfterSpeaking, "\(kind) formats the selected entry again")
+            _ = model.value(at: 0)
+            let callsAfterMoving = calls
+            XCTAssertEqual(model.value(at: selected), spoken)
+            XCTAssertEqual(calls, callsAfterMoving, "\(kind) reformats a previously visited entry")
         }
     }
 
@@ -135,8 +139,6 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
         XCTAssertEqual(loadingModel.entryCount, 0)
     }
 
-    /// Entries are formatted when read. The one being spoken keeps its wording
-    /// until the model is rebuilt, even if a formatter reads state that moves.
     func testSpokenEntryKeepsItsWordingWhileAFormatterChanges() {
         var unit = "km"
         let configuration = LivelineChartConfiguration(
@@ -150,6 +152,84 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
         unit = "mi"
         XCTAssertEqual(model.value(at: 1), "T1, 1 km, 2 of 3")
         XCTAssertEqual(model.value(at: 2), "T2, 2 mi, 3 of 3")
+        XCTAssertEqual(model.value(at: 1), "T1, 1 km, 2 of 3")
+        let refreshed = Self.model(.line(data: points, value: 2), configuration)
+        XCTAssertEqual(refreshed.value(at: 1), "T1, 1 mi, 2 of 3")
+    }
+
+    func testRenderCacheReleasesFormatterOwnersAndUsesCurrentClosuresForNewEntries() {
+        final class Owner {
+            let name: String
+            init(_ name: String) { self.name = name }
+        }
+        let points = [LivelinePoint(time: 1, value: 10), LivelinePoint(time: 2, value: 20)]
+        let line = LivelineChartContent.line(data: points, value: 20)
+        for content in [line, .advanced(.horizon(points, .init()))] {
+            let state = LivelineRenderState()
+            weak var captured: Owner?
+
+            func read(_ index: Int, owner: Owner) -> LivelineAccessibilityEntry {
+                captured = owner
+                // Both owners agree on the cache key's probes.
+                let configuration = LivelineChartConfiguration(
+                    formatValue: { $0 == 10 || $0 == 20 ? owner.name : String($0) },
+                    formatTime: { $0 == 1 || $0 == 2 ? owner.name : String($0) }
+                )
+                let key = LivelineAccessibilityModelKey.make(
+                    content: content, semantics: content.semantics(), configuration: configuration,
+                    hiddenSeries: [], includeEntries: true)
+                let model = state.accessibilityModel(
+                    for: key, retaining: content, formatting: configuration.formatting
+                ) {
+                    Self.model(content, configuration)
+                }
+                return model.entries[index]
+            }
+
+            let first = read(0, owner: Owner("first"))
+            XCTAssertNil(captured)
+            let second = read(1, owner: Owner("second"))
+            XCTAssertNil(captured)
+            XCTAssertEqual(first.label, "first")
+            XCTAssertEqual(first.value, "first")
+            XCTAssertEqual(second.label, "second")
+            XCTAssertEqual(second.value, "second")
+            XCTAssertEqual(read(0, owner: Owner("third")), first)
+            XCTAssertNil(captured)
+            XCTAssertEqual(state.accessibilityModelBuildCount, 1)
+        }
+    }
+
+    func testAdjustmentsCrossVisibleSeriesInOrderAndStopAtBothEnds() {
+        var calls: [String] = []
+        let configuration = LivelineChartConfiguration(
+            formatValue: { calls.append("v\(Int($0))"); return String(Int($0)) },
+            formatTime: { calls.append("t\(Int($0))"); return "T\(Int($0))" }
+        )
+        func series(_ id: String, _ values: [Int]) -> LivelineSeries {
+            let points = values.map { LivelinePoint(time: Double($0), value: Double($0 * 10)) }
+            return LivelineSeries(id: id, data: points, value: 0, color: .blue)
+        }
+        let content = LivelineChartContent.series([
+            series("A", [1, 2]), series("hidden", [3, 4]), series("empty", []), series("B", [5, 6])
+        ])
+        let model = Self.model(content, configuration, hiddenSeries: ["hidden"])
+        XCTAssertEqual(model.entryCount, 4)
+        calls.removeAll() // Exclude the summary.
+        var index: Int?
+        func adjust(_ direction: LivelineAccessibilityAdjustment) -> String {
+            index = model.adjustedIndex(from: index, direction: direction)
+            return model.value(at: index)
+        }
+        XCTAssertEqual(adjust(.decrement), "B, T6, 60, 4 of 4")
+        XCTAssertEqual(adjust(.increment), "B, T6, 60, 4 of 4")
+        XCTAssertEqual(adjust(.decrement), "B, T5, 50, 3 of 4")
+        XCTAssertEqual(adjust(.decrement), "A, T2, 20, 2 of 4")
+        XCTAssertEqual(adjust(.decrement), "A, T1, 10, 1 of 4")
+        XCTAssertEqual(adjust(.decrement), "A, T1, 10, 1 of 4")
+        XCTAssertEqual(adjust(.increment), "A, T2, 20, 2 of 4")
+        XCTAssertEqual(adjust(.increment), "B, T5, 50, 3 of 4")
+        XCTAssertEqual(calls, ["t6", "v60", "t5", "v50", "t2", "v20", "t1", "v10"])
     }
 
     func testSectionsJoinInOrderAndCopiesStayIndependent() {
@@ -160,7 +240,7 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
         XCTAssertTrue(entries.isEmpty)
         var expected: [LivelineAccessibilityEntry] = []
         for (section, count) in [0, 3, 0, 1, 5, 0].enumerated() {
-            entries.append(Array(0..<count)) { index, _ in entry("\(section)-\(index)") }
+            entries.append(Array(0..<count)) { index, _, _ in entry("\(section)-\(index)") }
             expected += (0..<count).map { entry("\(section)-\($0)") }
         }
         XCTAssertEqual(entries.count, 9)
@@ -169,8 +249,8 @@ final class LivelineAccessibilityEntriesTests: XCTestCase {
 
         var first = entries
         var second = entries
-        first.append([0]) { _, _ in entry("first") }
-        second.append([0]) { _, _ in entry("second") }
+        first.append([0]) { _, _, _ in entry("first") }
+        second.append([0]) { _, _, _ in entry("second") }
         XCTAssertEqual(first[9], entry("first"))
         XCTAssertEqual(second[9], entry("second"))
         XCTAssertEqual(entries.count, 9)

@@ -22,9 +22,9 @@
 - Donut and funnel legends list only the categories the chart draws, so each row
   matches the color of its slice or stage. A category at zero no longer has a row
   or shifts the colors after it.
-- With VoiceOver or Switch Control on, new samples no longer make a chart prepare
-  spoken text for every value. Only the value being read is formatted, so dense
-  live charts stay responsive.
+- With VoiceOver or Switch Control on, charts format spoken entries as you
+  visit them. Custom formatters run on first inspection of each entry, and
+  returning to it reuses its wording until the accessibility model changes.
 
 ## 0.9.0 - 2026-12-22
 

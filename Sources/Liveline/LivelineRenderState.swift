@@ -172,15 +172,20 @@ final class LivelineRenderState: ObservableObject {
     func accessibilityModel(
         for key: LivelineAccessibilityModelKey,
         retaining source: LivelineChartContent,
+        formatting: LivelineChartFormatting,
         make: () -> LivelineChartAccessibilityModel
     ) -> LivelineChartAccessibilityModel {
-        if key == accessibilityModelKey, let cached = accessibilityModelCache {
+        if key == accessibilityModelKey, var cached = accessibilityModelCache {
+            if !cached.entries.isEmpty { cached.entries.formatting = formatting }
             return cached
         }
         let model = make()
         accessibilityModelBuildCount += 1
         accessibilityModelKey = key
+        // Cache only the data and text. A replacement formatter can have the
+        // same probe results as the old one and capture a different owner.
         accessibilityModelCache = model
+        accessibilityModelCache?.entries.formatting = LivelineChartFormatting()
         accessibilityModelSource = source
         return model
     }

@@ -425,7 +425,7 @@ final class LivelinePreparationTests: XCTestCase {
                     hiddenSeries: [],
                     includeEntries: true
                 )
-                return state.accessibilityModel(for: key, retaining: content) {
+                return state.accessibilityModel(for: key, retaining: content, formatting: configuration.formatting) {
                     LivelineChartAccessibilityModel.make(
                         content: content,
                         semantics: semantics,

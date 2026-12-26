@@ -9,6 +9,9 @@ extension LivelineChart {
         snapshotElapsedTime: TimeInterval?,
         accessibilityModel: LivelineChartAccessibilityModel
     ) -> some View {
+        // Resolve the selection with this view's formatters before the
+        // timeline starts. Frames only need the resulting text.
+        let spokenValue = accessibilityValue(accessibilityModel)
         if motion.requiresTimeline {
             TimelineView(.animation(minimumInterval: motion.minimumInterval)) { timeline in
                 chartCanvas(
@@ -17,7 +20,8 @@ extension LivelineChart {
                     semantics: semantics,
                     motion: motion,
                     snapshotElapsedTime: snapshotElapsedTime,
-                    accessibilityModel: accessibilityModel
+                    accessibilityModel: accessibilityModel,
+                    spokenValue: spokenValue
                 )
             }
         } else {
@@ -27,7 +31,8 @@ extension LivelineChart {
                 semantics: semantics,
                 motion: motion,
                 snapshotElapsedTime: snapshotElapsedTime,
-                accessibilityModel: accessibilityModel
+                accessibilityModel: accessibilityModel,
+                spokenValue: spokenValue
             )
         }
     }
@@ -38,7 +43,8 @@ extension LivelineChart {
         semantics: LivelineChartSemantics,
         motion: LivelineMotionPolicy,
         snapshotElapsedTime: TimeInterval?,
-        accessibilityModel: LivelineChartAccessibilityModel
+        accessibilityModel: LivelineChartAccessibilityModel,
+        spokenValue: String
     ) -> some View {
         scrubbableChartCanvas(
             wallTimestamp: wallTimestamp,
@@ -61,7 +67,7 @@ extension LivelineChart {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityModel.label))
-        .accessibilityValue(Text(accessibilityValue(accessibilityModel)))
+        .accessibilityValue(Text(spokenValue))
         .accessibilityHint(Text(accessibilityModel.hint))
         .accessibilityAdjustableAction { direction in
             if accessibilityModel.entries.isEmpty,
