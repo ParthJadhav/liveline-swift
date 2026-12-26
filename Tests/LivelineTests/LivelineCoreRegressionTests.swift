@@ -629,6 +629,7 @@ final class LivelineCoreRegressionTests: XCTestCase {
         for rtl in [false, true] {
             var layout = self.layout
             layout.isRTL = rtl
+            let state = LivelineRenderState()
             func snapshot(
                 _ settled: [LivelineCandle], live: LivelineCandle?, at location: CGPoint?
             ) -> LivelineInteractionSnapshot {
@@ -638,12 +639,12 @@ final class LivelineCoreRegressionTests: XCTestCase {
                 )
                 let prepared = LivelineChartPreparer.prepare(
                     for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
-                    config: configuration, includesLiveValue: false
+                    config: configuration, includesLiveValue: false, state: state
                 )
                 return LivelineInteractionBuilder.snapshot(
                     content: content, prepared: prepared, layout: layout, palette: palette,
                     configuration: configuration, hiddenSeries: [], behavior: content.semantics().capabilities.hoverBehavior,
-                    targetLocation: location
+                    targetLocation: location, state: state
                 )
             }
 
@@ -658,27 +659,56 @@ final class LivelineCoreRegressionTests: XCTestCase {
             XCTAssertEqual(selection?.hover.time, 4)
             XCTAssertEqual(selection?.hover.value, 14)
 
+            // Check the nearest representable positions on either side of the
+            // tie, then revise the close and insert a new candle between them.
+            for live in [revision, candle(3, 12), candle(4, 13)] {
+                let reference = snapshot(candles, live: live, at: nil)
+                XCTAssertEqual(
+                    LivelineHoverResolver.resolveSelection(location: midpoint, snapshot: reference)?.hover.value,
+                    live.close
+                )
+                for x in [midpoint.x.nextDown, midpoint.x, midpoint.x.nextUp] {
+                    let probe = CGPoint(x: x, y: midpoint.y)
+                    let targeted = snapshot(candles, live: live, at: probe)
+                    XCTAssertEqual(
+                        describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: targeted)),
+                        describe(LivelineHoverResolver.resolveSelection(location: probe, snapshot: reference))
+                    )
+                }
+            }
+
             // Panning back leaves one visible candle and the live update offscreen.
             let single = snapshot([candle(3, 2), candle(20, 6)], live: candle(21, 7), at: midpoint)
             XCTAssertEqual(single.targets.map { $0.selection.hover.value }, [2])
         }
     }
 
-    func testCachedWaterfallHoverFiltersAfterComputingTheRunningTotal() {
-        let points = [-10.0, 2, 5, 15].map { LivelinePoint(time: $0, value: 1) }
-        let content = LivelineChartContent.waterfall(data: points, style: .init())
+    func testHistogramHoverInvalidatesBinsForInteriorEditsAndRuleChanges() {
         let configuration = LivelineChartConfiguration(scrub: true, paused: true)
         let state = LivelineRenderState()
-        let prepared = LivelineChartPreparer.prepare(
-            for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
-            config: configuration, state: state
-        )
-        let snapshot = LivelineInteractionBuilder.snapshot(
-            content: content, prepared: prepared, layout: layout, palette: palette,
-            configuration: configuration, hiddenSeries: [], behavior: .discrete, state: state
-        )
-        XCTAssertEqual(snapshot.targets.map { $0.selection.hover.time }, [2, 5])
-        XCTAssertEqual(snapshot.targets.map { $0.selection.hover.value }, [2, 3])
+        var samples = [0.0, 2, 3, 7, 8]
+        let probe = CGPoint(x: layout.plotLeftX + layout.chartWidth / 8, y: layout.y(for: 0.5))
+        func hover(binCount: Int) -> LivelineHoverPoint? {
+            let content = LivelineChartContent.histogram(values: samples, style: .init(binning: .count(binCount)))
+            // Leave the previous bins in state until the pointer requests them.
+            let prepared = LivelineChartPreparer.prepare(
+                for: content, hiddenSeries: [], leftEdge: layout.leftEdge, rightEdge: layout.rightEdge,
+                config: configuration
+            )
+            let snapshot = LivelineInteractionBuilder.snapshot(
+                content: content, prepared: prepared, layout: layout, palette: palette,
+                configuration: configuration, hiddenSeries: [], behavior: content.semantics().capabilities.hoverBehavior,
+                targetLocation: probe, state: state
+            )
+            return LivelineHoverResolver.resolve(location: probe, snapshot: snapshot)
+        }
+
+        XCTAssertEqual(hover(binCount: 2)?.value, 3)
+        samples[2] = 6 // Same count and endpoints, different first bin.
+        XCTAssertEqual(hover(binCount: 2)?.value, 2)
+        let rebinned = hover(binCount: 4)
+        XCTAssertEqual(rebinned?.time, 1)
+        XCTAssertEqual(rebinned?.value, 1)
     }
 
     func testHoverNarrowingKeepsTheSameResolvedSelection() {

@@ -165,12 +165,8 @@ enum LivelineInteractionBuilder {
             }
 
         case let .waterfall(data, style):
-            let segments = LivelineMath.waterfallSegments(
-                points: data,
-                initialValue: style.resolvedInitialValue,
-                state: state
-            )
-            .livelineVisible(in: visibleRange)
+            let segments = LivelineMath.waterfallSegments(points: data, initialValue: style.resolvedInitialValue)
+                .livelineVisible(in: visibleRange)
             return interactionSlice(segments, nearestTo: targetLocation, layout: layout)
                 .map { segment in
                     let color = segment.delta >= 0 ? (style.positiveColor ?? palette.line) : style.negativeColor
@@ -430,17 +426,15 @@ enum LivelineInteractionBuilder {
                 width: layout.chartWidth,
                 height: layout.chartHeight
             )
-            let tiling = state?.treemapLayout(nodes: nodes, style: style, in: plotRect)
-                ?? LivelineMath.treemapLayout(
+            let geometry = LivelineRenderer.treemapGeometry(
+                nodes: nodes,
+                tiling: LivelineMath.treemapLayout(
                     nodes: nodes,
                     in: plotRect,
                     padding: style.resolvedPadding,
                     groupPadding: style.resolvedGroupPadding,
                     groupHeaderHeight: style.resolvedGroupHeaderHeight
-                )
-            let geometry = LivelineRenderer.treemapGeometry(
-                nodes: nodes,
-                tiling: tiling,
+                ),
                 style: style,
                 layout: layout,
                 palette: palette,
@@ -498,7 +492,7 @@ enum LivelineInteractionBuilder {
         case let .sankey(links, style):
             let geometry = LivelineRenderer.sankeyGeometry(
                 links: links,
-                graph: state?.sankeyGraph(links: links) ?? LivelineMath.sankeyGraph(links: links),
+                graph: LivelineMath.sankeyGraph(links: links),
                 style: style,
                 layout: layout,
                 palette: palette,
