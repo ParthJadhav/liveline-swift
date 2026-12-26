@@ -352,7 +352,7 @@ extension LivelineAdvancedLayout {
         style: LivelineOHLCVolumeStyle,
         layout: LivelineLayout
     ) -> LivelineOHLCVolumeLayout? {
-        let visible = values.filter { $0.time >= layout.leftEdge - 2 && $0.time <= layout.rightEdge }
+        let visible = values.livelineVisible(in: layout.sampleRange)
         guard !visible.isEmpty else { return nil }
         let plot = LivelineRenderer.advancedPlotRect(layout)
         let volumeHeight = plot.height * style.resolvedVolumeHeightRatio
