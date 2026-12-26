@@ -1252,6 +1252,43 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertNil(selection(small, offset: 11))
     }
 
+    func testNetworkAudioCountsEachEdgeOncePerEndpointOnTheFirstMatchingNode() throws {
+        let network = LivelineAdvancedChartContent.network(
+            [
+                .init(id: "a", label: "Alpha"),
+                .init(id: "a", label: "Copy"),
+                .init(id: "b", label: "Beta"),
+                .init(id: "c", label: "Isolated"),
+            ],
+            [
+                .init(source: "a", target: "b", value: 2),
+                .init(source: "a", target: "b", value: 3),
+                .init(source: "a", target: "a", value: 4),
+                .init(source: "missing", target: "b", value: 5),
+                .init(source: "b", target: "missing", value: 0),
+            ], .init())
+        let audio = LivelineAdvancedAudioGraph.make(content: network, visibleRange: nil)
+        let connections = try XCTUnwrap(
+            audio.series.first { $0.name == LivelineStrings.labelConnections })
+        XCTAssertEqual(connections.points.map(\.value), [3, 0, 4, 0])
+        let flow = try XCTUnwrap(audio.series.first { $0.name == LivelineStrings.labelFlow })
+        XCTAssertEqual(flow.points.map(\.value), [2, 3, 4, 5])
+        let format = LivelineStrings.labelFlowRouteFormat
+        let routes = [
+            String(format: format, "Alpha", "Beta"),
+            String(format: format, "Alpha", "Beta"),
+            String(format: format, "Alpha", "Alpha"),
+            String(format: format, "missing", "Beta"),
+        ]
+        XCTAssertEqual(flow.points.compactMap(\.category), routes)
+        XCTAssertEqual(audio.categoryOrder, ["Alpha", "Copy", "Beta", "Isolated"] + routes)
+
+        let normalized = LivelineAdvancedAudioGraph.make(
+            content: network.normalized(), visibleRange: nil)
+        let counts = normalized.series.first { $0.name == LivelineStrings.labelConnections }
+        XCTAssertEqual(counts?.points.map(\.value), [2, 0, 2, 0])
+    }
+
     func testFinancialAudioPreservesPricesThatRoundToTheSameLabel() {
         let profile = LivelineAdvancedChartContent.volumeProfile([
             .init(price: 100.001, volume: 5), .init(price: 100.002, volume: 7),
