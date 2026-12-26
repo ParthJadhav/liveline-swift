@@ -1209,6 +1209,36 @@ final class LivelineAdvancedChartTests: XCTestCase {
         XCTAssertEqual(parallelTargets[0].selection.anchor.x, parallel.x(axis: 1), accuracy: 0.001)
     }
 
+    func testParallelCoordinateRangesUseOnlyRecordsThatReachEachAxis() {
+        let records = [
+            LivelineParallelRecord(id: "empty", label: "Empty", values: []),
+            LivelineParallelRecord(id: "short", label: "Short", values: [2]),
+            LivelineParallelRecord(id: "long", label: "Long", values: [7, -4, 9, -3]),
+            LivelineParallelRecord(id: "middle", label: "Middle", values: [3, -8, 9]),
+        ]
+        XCTAssertEqual(
+            LivelineAdvancedLayout.parallelCoordinateRanges(records: records, axisCount: 5),
+            [2...7, -8 ... -4, 9...9, -3 ... -3, 0...1])
+        XCTAssertEqual(
+            LivelineAdvancedLayout.parallelCoordinateRanges(records: records, axisCount: 1),
+            [2...7])
+        XCTAssertEqual(
+            LivelineAdvancedLayout.parallelCoordinateRanges(records: [], axisCount: 0), [])
+    }
+
+    func testParallelCoordinateRangesPreserveTiesAndNormalizedValues() throws {
+        let maximum = Double.greatestFiniteMagnitude
+        let records = [
+            LivelineParallelRecord(id: "a", label: "A", values: [-0.0, .nan, maximum, -2]),
+            LivelineParallelRecord(id: "b", label: "B", values: [0, .infinity, -maximum, -.infinity]),
+        ]
+        let ranges = LivelineAdvancedLayout.parallelCoordinateRanges(records: records, axisCount: 4)
+        XCTAssertEqual(ranges, [0...0, 0...0, -maximum...maximum, -2...0])
+        let tied = try XCTUnwrap(ranges.first)
+        XCTAssertEqual(tied.lowerBound.sign, .minus)
+        XCTAssertEqual(tied.upperBound.sign, .minus)
+    }
+
     func testTernaryAudioSharesTheCompositionScaleWithRelativeMagnitude() {
         let audio = LivelineAdvancedAudioGraph.make(content: .ternary([
             .init(id: "a", label: "A", a: 2, b: 8, c: 0, magnitude: 250_000),

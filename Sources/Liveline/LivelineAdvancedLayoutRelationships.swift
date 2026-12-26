@@ -196,14 +196,24 @@ extension LivelineAdvancedLayout {
     static func parallelCoordinateRanges(
         records: [LivelineParallelRecord], axisCount: Int
     ) -> [ClosedRange<Double>] {
-        (0..<axisCount).map { axis -> ClosedRange<Double> in
-            let values = records.compactMap {
-                $0.values.indices.contains(axis) ? $0.values[axis] : nil
+        // Each record covers a prefix of the axes. Seed new axes from their
+        // first value so shorter records never contribute a default bound.
+        var ranges: [ClosedRange<Double>] = []
+        ranges.reserveCapacity(axisCount)
+        for record in records {
+            for axis in 0..<min(axisCount, record.values.count) {
+                let value = record.values[axis]
+                if axis == ranges.count {
+                    ranges.append(value...value)
+                } else if value < ranges[axis].lowerBound {
+                    ranges[axis] = value...ranges[axis].upperBound
+                } else if value > ranges[axis].upperBound {
+                    ranges[axis] = ranges[axis].lowerBound...value
+                }
             }
-            let lower = values.min() ?? 0
-            let upper = values.max() ?? 1
-            return lower...max(upper, lower)
         }
+        while ranges.count < axisCount { ranges.append(0...1) }
+        return ranges
     }
 
     static func parallelCoordinates(
