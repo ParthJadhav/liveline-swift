@@ -328,6 +328,8 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
             LivelineCalendarValue(date: Date(timeIntervalSince1970: 1_767_225_600 + Double($0) * 86_400), value: 1)
         }
         var style = LivelineCalendarHeatmapStyle(calendar: try calendar("GMT"))
+        // Keep the first weekday fixed so the locale change alone has to invalidate the plan.
+        style.calendar.firstWeekday = 1
         let state = LivelineRenderState()
         func plan() throws -> LivelineCalendarPlan { try XCTUnwrap(state.calendarPlan(values: values, style: style)) }
         let first = try plan()
@@ -344,7 +346,9 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(state.calendarPlanBuildCount, 2)
 
         style.calendar.locale = Locale(identifier: "fr_FR")
+        style.calendar.firstWeekday = 1
         XCTAssertNotEqual(try plan().days.compactMap(\.monthLabel), first.days.compactMap(\.monthLabel))
+        XCTAssertEqual(try plan().weekdaySymbols, style.calendar.veryShortWeekdaySymbols)
         XCTAssertEqual(state.calendarPlanBuildCount, 3)
 
         style.calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
@@ -352,8 +356,6 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         XCTAssertEqual(state.calendarPlanBuildCount, 4)
 
         let leadingOffset = try plan().leadingOffset
-        // The French locale can already start on Monday. Advance one day
-        // from the resolved weekday so the setting always changes.
         style.calendar.firstWeekday = style.calendar.firstWeekday % 7 + 1
         XCTAssertEqual(try plan().leadingOffset, (leadingOffset + 6) % 7)
         XCTAssertEqual(state.calendarPlanBuildCount, 5)
@@ -361,6 +363,89 @@ final class LivelineAdvancedRegressionTests: XCTestCase {
         style.showsMonthLabels = false
         XCTAssertTrue(try plan().days.allSatisfy { $0.monthLabel == nil })
         XCTAssertEqual(state.calendarPlanBuildCount, 6)
+    }
+
+    func testCalendarPlanChangesMonthBoundariesWithCalendarIdentifier() throws {
+        let state = LivelineRenderState()
+        let values = [0, 39].map {
+            LivelineCalendarValue(date: Date(timeIntervalSince1970: 1_767_225_600 + Double($0) * 86_400), value: 1)
+        }
+        let gregorian = try calendar("GMT")
+        var hebrew = Calendar(identifier: .hebrew)
+        hebrew.locale = gregorian.locale
+        hebrew.timeZone = gregorian.timeZone
+        hebrew.firstWeekday = gregorian.firstWeekday
+        func monthOffsets(_ calendar: Calendar) throws -> [Int] {
+            let plan = try XCTUnwrap(state.calendarPlan(values: values, style: .init(calendar: calendar)))
+            return plan.days.filter { $0.monthLabel != nil }.map(\.offset)
+        }
+        let january = try monthOffsets(gregorian)
+        XCTAssertNotEqual(try monthOffsets(hebrew), january)
+        XCTAssertEqual(try monthOffsets(gregorian), january)
+        XCTAssertEqual(state.calendarPlanBuildCount, 3)
+    }
+
+    func testCalendarPlanDistinguishesFixedOffsetsWithinTheSameMinute() throws {
+        let midnight = Date(timeIntervalSince1970: 1_767_225_600)
+        let values = [
+            LivelineCalendarValue(date: midnight.addingTimeInterval(-1), value: 1),
+            LivelineCalendarValue(date: midnight, value: 2),
+        ]
+        let state = LivelineRenderState()
+        let gmt = LivelineCalendarHeatmapStyle(calendar: try calendar("GMT"))
+        XCTAssertEqual(state.calendarPlan(values: values, style: gmt)?.totalDays, 2)
+
+        // Both zones can be named "GMT". Start from a different zone because
+        // Foundation can ignore assignments between zones it considers equal.
+        var shifted = try calendar("America/New_York")
+        shifted.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 1))
+        let style = LivelineCalendarHeatmapStyle(calendar: shifted)
+        let plan = try XCTUnwrap(state.calendarPlan(values: values, style: style))
+        let fresh = try XCTUnwrap(LivelineAdvancedLayout.calendarPlan(
+            values: values, calendar: shifted, showsMonthLabels: true))
+        XCTAssertEqual(plan.firstDay, fresh.firstDay)
+        XCTAssertEqual(plan.days.compactMap(\.entry), fresh.days.compactMap(\.entry))
+    }
+
+    func testCalendarHoverFollowsEditsAcrossRepeatedHourAndRTL() throws {
+        // New York saw 01:30 twice on 2 November 2025, at 05:30 and 06:30 UTC.
+        let first = Date(timeIntervalSince1970: 1_762_061_400)
+        var values = [
+            LivelineCalendarValue(date: first.addingTimeInterval(-7 * 86_400), value: 1),
+            LivelineCalendarValue(date: first, value: 2, label: "Earlier"),
+            LivelineCalendarValue(date: first.addingTimeInterval(3_600), value: 3, label: "Later"),
+        ]
+        let style = LivelineCalendarHeatmapStyle(calendar: try calendar("America/New_York"))
+        let state = LivelineRenderState()
+        var layout = self.layout
+        func selection(day: Int) throws -> LivelineTooltipSelection {
+            let grid = try XCTUnwrap(LivelineAdvancedLayout.calendar(
+                values: values, style: style, layout: layout, textScale: .standard, state: state))
+            let rect = grid.rect(dayOffset: day)
+            let point = CGPoint(x: rect.midX, y: rect.midY)
+            let family = LivelineAdvancedChartContent.calendarHeatmap(values, style)
+            let config = LivelineChartConfiguration(scrub: true)
+            let snapshot = LivelineInteractionBuilder.snapshot(
+                content: .advanced(family), prepared: family.prepared(leftEdge: 0, rightEdge: 2, configuration: config),
+                layout: layout, palette: .resolve(accent: .green, mode: .dark, lineWidth: 2),
+                configuration: config, hiddenSeries: [], behavior: .none, targetLocation: point, state: state)
+            return try XCTUnwrap(LivelineHoverResolver.resolveSelection(location: point, snapshot: snapshot))
+        }
+        let ltr = try selection(day: 7)
+        XCTAssertEqual(ltr.heading, "Later")
+        layout.isRTL = true
+        let rtl = try selection(day: 7)
+        XCTAssertEqual(rtl.hover.time, values[2].date.timeIntervalSince1970)
+        XCTAssertEqual(ltr.anchor.x + rtl.anchor.x, layout.size.width, accuracy: 0.001)
+        XCTAssertEqual(ltr.anchor.y, rtl.anchor.y)
+        XCTAssertEqual(state.calendarPlanBuildCount, 1)
+
+        values[2].date.addTimeInterval(86_400)
+        XCTAssertEqual(try selection(day: 7).heading, "Earlier")
+        XCTAssertEqual(try selection(day: 8).hover.time, values[2].date.timeIntervalSince1970)
+        values[2].label = "Updated"
+        XCTAssertEqual(try selection(day: 8).heading, "Updated")
+        XCTAssertEqual(state.calendarPlanBuildCount, 3)
     }
 
     func testCalendarPlanKeepsSkippedShortAndRepeatedDaysInPlace() throws {

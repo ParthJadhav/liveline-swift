@@ -654,6 +654,7 @@ struct LivelineCalendarPlanKey: Equatable {
     var calendar: Calendar.Identifier
     var locale: String
     var timeZone: String
+    var offsetAtFirstValue: Int?
     var firstWeekday: Int
 
     init(values: [LivelineCalendarValue], style: LivelineCalendarHeatmapStyle) {
@@ -661,7 +662,11 @@ struct LivelineCalendarPlanKey: Equatable {
         showsMonthLabels = style.showsMonthLabels
         calendar = style.calendar.identifier
         locale = (style.calendar.locale ?? .current).identifier
-        timeZone = style.calendar.timeZone.identifier
+        let zone = style.calendar.timeZone
+        timeZone = zone.identifier
+        // Fixed offsets can share a minute-rounded identifier. Compare the
+        // exact offset at a stable input date, independent of the wall clock.
+        offsetAtFirstValue = values.first.map { zone.secondsFromGMT(for: $0.date) }
         firstWeekday = style.calendar.firstWeekday
     }
 }
