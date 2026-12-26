@@ -271,6 +271,53 @@ final class LivelineCoreRegressionTests: XCTestCase {
         )
     }
 
+    func testSeriesMomentumUsesOnlyTheWindowButKeepsTheFullDomain() {
+        // An outlier just outside the lookback must not flatten the rising tail.
+        let cases: [(Int, LivelineMomentum)] = [(4, .flat), (5, .up), (20, .flat), (21, .up)]
+        for (count, expected) in cases {
+            let recent = (0..<count).map { index in
+                LivelinePoint(time: Double(100 + index), value: count >= 20 && index == 0 ? 1000 : Double(index))
+            }
+            let data = [LivelinePoint(time: 0, value: 1000)] + recent
+            let content = LivelineChartContent.series([
+                LivelineSeries(id: "primary", data: data, value: 42, color: .blue),
+                LivelineSeries(id: "other", data: [
+                    LivelinePoint(time: -10, value: 1), LivelinePoint(time: 125, value: 2),
+                ], value: 2, color: .red),
+            ])
+
+            let semantics = content.semantics(activeWindow: 30)
+            XCTAssertEqual(semantics.momentum, expected, "visible count \(count)")
+            XCTAssertEqual(semantics.currentValue, 42)
+            XCTAssertEqual(semantics.earliestTime, -10)
+            XCTAssertEqual(semantics.latestTime, 125)
+            XCTAssertEqual(semantics.sampleCount, data.count)
+        }
+    }
+
+    func testSeriesSemanticsFallsBackToFullHistoryWithoutAWindowedPrimary() {
+        let history = [0, 1, 2, 3, 100].map { LivelinePoint(time: Double($0), value: -Double($0)) }
+        let content = LivelineChartContent.series([
+            LivelineSeries(id: "empty", data: [], value: 0, color: .blue),
+            LivelineSeries(id: "sparse", data: history, value: -101, color: .red),
+            LivelineSeries(id: "dense", data: [
+                LivelinePoint(time: 99, value: 1), LivelinePoint(time: 100, value: 2),
+            ], value: 2, color: .green),
+        ])
+
+        XCTAssertEqual(content.semantics(activeWindow: 10).currentValue, 2)
+        for semantics in [
+            content.semantics(),
+            content.semantics(hiddenSeries: ["dense"], activeWindow: 10),
+            content.semantics(hiddenSeries: ["empty", "sparse", "dense"], activeWindow: 10),
+        ] {
+            XCTAssertEqual(semantics.currentValue, -101)
+            XCTAssertEqual(semantics.momentum, .down)
+            XCTAssertEqual(semantics.sampleCount, history.count)
+            XCTAssertEqual(semantics.identity.seriesIDs, ["empty", "sparse", "dense"])
+        }
+    }
+
     func testTimelineAndUnlabeledHeatmapUseGlobalLaneAndRowCounts() throws {
         let timeline = LivelineChartContent.timeline(
             data: [
