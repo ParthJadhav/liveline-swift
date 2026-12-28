@@ -249,6 +249,57 @@ final class LivelineViewportTests: XCTestCase {
 
     #if os(macOS)
     @MainActor
+    func testReselectingWindowRestoresFullSpanAtLiveEdge() throws {
+        // Ask SwiftUI to expose its accessibility tree in the XCTest process.
+        let app = NSApplication.shared
+        let attribute = "AXEnhancedUserInterface" as NSString
+        let setter = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        let previous = app.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: attribute)?.takeUnretainedValue()
+        app.perform(setter, with: true, with: attribute)
+        defer { app.perform(setter, with: previous ?? NSNumber(value: false), with: attribute) }
+        var configuration = LivelineChartConfiguration(style: .standard)
+        configuration.window = 30
+        configuration.windows = [.init(label: "30s", seconds: 30), .init(label: "1m", seconds: 60)]
+        configuration.zoomAndPan = true
+        var selections: [TimeInterval] = []
+        configuration.onWindowChange = { selections.append($0) }
+        let points = (0...100).map { LivelinePoint(time: Double($0), value: 1) }
+        var mounted: LivelineChart?
+        let host = NSHostingView(rootView: ViewportHost(
+            chart: LivelineChart(data: points, configuration: configuration)
+        ) { mounted = $0 })
+        host.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
+        host.layoutSubtreeIfNeeded()
+
+        func minuteButton(in element: AnyObject) -> AnyObject? {
+            if element.accessibilityIdentifier() == "liveline-window-1m" { return element }
+            for child in element.accessibilityChildren() ?? [] {
+                if let button = minuteButton(in: child as AnyObject) { return button }
+            }
+            return nil
+        }
+
+        XCTAssertTrue(try XCTUnwrap(minuteButton(in: host)).accessibilityPerformPress())
+        host.layoutSubtreeIfNeeded()
+        let chart = try XCTUnwrap(mounted)
+        XCTAssertEqual(selections, [60])
+        XCTAssertEqual(chart.activeWindow, 60)
+        let zoomed = chart.currentViewport().zoomed(by: 4, anchorFraction: 1, limits: limits)
+        chart.zoomBaseline = chart.currentViewport()
+        chart.panBaseline = zoomed
+        chart.viewport = zoomed.panned(by: -20, limits: limits)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(chart.currentViewport().range(liveEdge: 100), 65...80)
+
+        XCTAssertTrue(try XCTUnwrap(minuteButton(in: host)).accessibilityPerformPress())
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(selections, [60, 60])
+        XCTAssertNil(chart.zoomBaseline)
+        XCTAssertNil(chart.panBaseline)
+        XCTAssertEqual(chart.currentViewport().range(liveEdge: 110), 50...110)
+    }
+
+    @MainActor
     func testDisablingZoomAndPanResumesLiveAtSelectedWindow() throws {
         var configuration = LivelineChartConfiguration(style: .standard)
         configuration.windows = [.init(label: "30s", seconds: 30), .init(label: "1m", seconds: 60)]

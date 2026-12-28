@@ -597,6 +597,10 @@ extension LivelineChart {
                 ForEach(configuration.windows) { option in
                     let active = activeWindow == option.seconds
                     Button {
+                        // Reselecting the same window won't trigger activeWindow's onChange.
+                        if active && configuration.zoomAndPan {
+                            resetViewport()
+                        }
                         activeWindow = option.seconds
                         configuration.onWindowChange?(option.seconds)
                     } label: {
