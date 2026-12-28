@@ -114,10 +114,10 @@ public struct LivelineViewportLimits: Equatable {
         if let minimumSpan, minimumSpan.isFinite, minimumSpan > 0 {
             floor = minimumSpan
         } else if sampleCount > 1 {
-            // Three sample intervals: enough for a visible segment on either
-            // side of whatever the reader zoomed into.
+            // Cap three average intervals at the selected window so sparse
+            // samples can't widen it on a pinch or pan.
             let interval = (domain.upperBound - domain.lowerBound) / Double(sampleCount - 1)
-            floor = max(absoluteMinimumSpan, interval * 3)
+            floor = max(absoluteMinimumSpan, min(safeWindow, interval * 3))
         } else {
             floor = max(absoluteMinimumSpan, safeWindow / 50)
         }
