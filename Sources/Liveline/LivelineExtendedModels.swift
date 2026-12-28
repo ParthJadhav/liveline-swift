@@ -864,7 +864,8 @@ public struct LivelineSankeyLink: Identifiable, Sendable {
 public struct LivelineSankeyStyle: Sendable {
     /// Width of a node's column bar, in points.
     public var nodeWidth: CGFloat
-    /// Vertical gap between two nodes stacked in the same column.
+    /// Vertical gap between two nodes stacked in the same column. A crowded
+    /// column uses smaller gaps so its nodes fit the plot.
     public var nodeSpacing: CGFloat
     public var linkOpacity: Double
     public var cornerRadius: CGFloat

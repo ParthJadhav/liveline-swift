@@ -397,6 +397,85 @@ final class LivelineMathTests: XCTestCase {
         XCTAssertEqual(geometry.nodes[1].rect.minX, geometry.nodes[2].rect.minX, accuracy: 0.001)
     }
 
+    func testSankeyGeometryKeepsACrowdedColumnInsideThePlot() {
+        // Sixteen default 8pt gaps use up all 128 points.
+        let geometry = fanOutSankeyGeometry(values: Array(repeating: 1, count: 17), plotHeight: 128)
+        let source = geometry.nodes[0]
+        let destinations = Array(geometry.nodes.dropFirst())
+
+        XCTAssertEqual(destinations.map(\.node.label), (0..<17).map { "D\($0)" })
+        assertSankeyColumnFits(destinations, in: geometry.plotRect)
+        for destination in destinations {
+            XCTAssertEqual(destination.rect.height, destinations[0].rect.height, accuracy: 0.001)
+        }
+        XCTAssertEqual(
+            source.rect.height,
+            destinations.reduce(0) { $0 + $1.rect.height },
+            accuracy: 0.001
+        )
+        XCTAssertEqual(source.rect.midY, geometry.plotRect.midY, accuracy: 0.001)
+    }
+
+    func testSankeyGeometryKeepsSkewedAndVeryShortColumnsInsideThePlot() {
+        // Sixteen tiny flows are raised to the minimum height beside a large one.
+        let skewed = [1_000] + Array(repeating: 1.0, count: 16)
+        for plotHeight: CGFloat in [128, 140, 12] {
+            let geometry = fanOutSankeyGeometry(values: skewed, plotHeight: plotHeight)
+            let destinations = Array(geometry.nodes.dropFirst())
+            XCTAssertEqual(destinations.count, 17)
+            assertSankeyColumnFits(destinations, in: geometry.plotRect)
+            XCTAssertGreaterThan(destinations[0].rect.height, destinations[1].rect.height)
+        }
+    }
+
+    func testSankeyGeometryKeepsTheRequestedSpacingWhenThereIsRoom() {
+        let geometry = fanOutSankeyGeometry(values: [3, 2, 1], plotHeight: 128)
+        let destinations = Array(geometry.nodes.dropFirst())
+        assertSankeyColumnFits(destinations, in: geometry.plotRect)
+        for (upper, lower) in zip(destinations, destinations.dropFirst()) {
+            XCTAssertEqual(lower.rect.minY - upper.rect.maxY, 8, accuracy: 0.001)
+        }
+        // Two 8pt gaps leave 112 points for the flow.
+        XCTAssertEqual(geometry.nodes[0].rect.height, 112, accuracy: 0.001)
+    }
+
+    private func fanOutSankeyGeometry(values: [Double], plotHeight: CGFloat) -> LivelineSankeyGeometry {
+        let links = values.enumerated().map { index, value in
+            LivelineSankeyLink(source: "Source", target: "D\(index)", value: value)
+        }
+        return LivelineRenderer.sankeyGeometry(
+            links: links,
+            graph: LivelineMath.sankeyGraph(links: links),
+            style: LivelineSankeyStyle(),
+            layout: LivelineLayout(
+                size: CGSize(width: 400, height: plotHeight + 40),
+                padding: LivelineResolvedPadding(top: 20, right: 20, bottom: 20, left: 20),
+                minValue: 0,
+                maxValue: 1,
+                leftEdge: 0,
+                rightEdge: 10
+            ),
+            palette: LivelinePalette.resolve(accent: .blue, mode: .dark, lineWidth: 2),
+            reveal: 1
+        )
+    }
+
+    private func assertSankeyColumnFits(
+        _ nodes: [LivelineSankeyNodeMark],
+        in plotRect: CGRect,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        for node in nodes {
+            XCTAssertGreaterThan(node.rect.height, 0, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(node.rect.minY, plotRect.minY - 0.001, file: file, line: line)
+            XCTAssertLessThanOrEqual(node.rect.maxY, plotRect.maxY + 0.001, file: file, line: line)
+        }
+        for (upper, lower) in zip(nodes, nodes.dropFirst()) {
+            XCTAssertLessThanOrEqual(upper.rect.maxY, lower.rect.minY + 0.001, file: file, line: line)
+        }
+    }
+
     func testSankeyGeometryMirrorsTheFlowInRightToLeftLayouts() {
         let links = [LivelineSankeyLink(source: "A", target: "B", value: 10)]
         func geometry(isRTL: Bool) -> LivelineSankeyGeometry {
