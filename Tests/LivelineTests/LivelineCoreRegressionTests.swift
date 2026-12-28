@@ -558,6 +558,67 @@ final class LivelineCoreRegressionTests: XCTestCase {
         XCTAssertEqual(prepared.primaryValue, 12)
     }
 
+    func testCandlesEndingBeforeViewportDoNotAffectVisibleRangeOrClose() {
+        let content = LivelineChartContent.candle(
+            data: [], value: 11,
+            candles: [
+                LivelineCandle(time: 2, open: 100, high: 150, low: 50, close: 110),
+                LivelineCandle(time: 8, open: 10, high: 12, low: 10, close: 11),
+            ],
+            candleWidth: 2,
+            liveCandle: LivelineCandle(time: 3, open: 850, high: 1_000, low: 800, close: 900),
+            lineData: [], lineValue: nil
+        )
+
+        let prepared = LivelineChartPreparer.prepare(
+            for: content, hiddenSeries: [], leftEdge: 6, rightEdge: 10,
+            config: LivelineChartConfiguration()
+        )
+
+        XCTAssertEqual(prepared.rangePoints.map(\.value), [12, 10])
+        XCTAssertEqual(prepared.primaryValue, 11)
+    }
+
+    func testLiveCorrectionReplacesOnlyFirstMatchingCandleInRange() {
+        let content = LivelineChartContent.candle(
+            data: [], value: 100,
+            candles: [
+                LivelineCandle(time: 5, open: 100, high: 150, low: 50, close: 110),
+                LivelineCandle(time: 5, open: 100, high: 104, low: 98, close: 102),
+                LivelineCandle(time: 6, open: 102, high: 103, low: 97, close: 101),
+            ],
+            candleWidth: 2,
+            liveCandle: LivelineCandle(time: 5, open: 100, high: 105, low: 99, close: 104),
+            lineData: [], lineValue: nil
+        )
+
+        let prepared = LivelineChartPreparer.prepare(
+            for: content, hiddenSeries: [], leftEdge: 6, rightEdge: 10,
+            config: LivelineChartConfiguration()
+        )
+
+        XCTAssertEqual(prepared.rangePoints.map(\.value), [105, 99, 104, 98, 103, 97])
+        XCTAssertEqual(prepared.primaryValue, 104)
+    }
+
+    func testLiveCorrectionPreservesLineDataAndValue() {
+        let content = LivelineChartContent.candle(
+            data: [LivelinePoint(time: 2, value: 150)], value: 150,
+            candles: [LivelineCandle(time: 2, open: 100, high: 150, low: 90, close: 150)],
+            candleWidth: 1,
+            liveCandle: LivelineCandle(time: 2, open: 100, high: 105, low: 99, close: 104),
+            lineData: [LivelinePoint(time: 2, value: 101)], lineValue: 102
+        )
+
+        let prepared = LivelineChartPreparer.prepare(
+            for: content, hiddenSeries: [], leftEdge: 0, rightEdge: 10,
+            config: LivelineChartConfiguration()
+        )
+
+        XCTAssertEqual(prepared.rangePoints.map(\.value), [101, 105, 99])
+        XCTAssertEqual(prepared.primaryValue, 102)
+    }
+
     func testVisibleLiveCandleStillContributesItsRangeAndClose() {
         let content = LivelineChartContent.candle(
             data: [
