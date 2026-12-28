@@ -2,6 +2,21 @@ import SwiftUI
 import XCTest
 @testable import Liveline
 
+#if os(macOS)
+// Install the chart's state in the host so the test can drive it between updates.
+extension LivelineChart: DynamicProperty {}
+
+private struct ViewportHost: View {
+    var chart: LivelineChart
+    let observe: (LivelineChart) -> Void
+
+    var body: some View {
+        observe(chart)
+        return chart.body
+    }
+}
+#endif
+
 /// Zoom and pan are pure functions over a viewport and its limits, so the whole
 /// interaction model can be checked without ever recognizing a gesture.
 final class LivelineViewportTests: XCTestCase {
@@ -209,6 +224,59 @@ final class LivelineViewportTests: XCTestCase {
     }
 
     // MARK: - Configuration
+
+    #if os(macOS)
+    @MainActor
+    func testDisablingZoomAndPanResumesLiveAtSelectedWindow() throws {
+        var configuration = LivelineChartConfiguration(style: .standard)
+        configuration.windows = [.init(label: "30s", seconds: 30), .init(label: "1m", seconds: 60)]
+        configuration.zoomAndPan = true
+        var points = (0...100).map { LivelinePoint(time: Double($0), value: 1) }
+        var mounted: LivelineChart?
+        func root() -> ViewportHost {
+            ViewportHost(chart: LivelineChart(data: points, configuration: configuration)) {
+                mounted = $0
+            }
+        }
+        let host = NSHostingView(rootView: root())
+        host.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
+        host.layoutSubtreeIfNeeded()
+        var chart = try XCTUnwrap(mounted)
+        chart.activeWindow = 60
+        host.layoutSubtreeIfNeeded()
+
+        // Interrupt both gestures before their end handlers clear the baselines.
+        let zoomed = chart.currentViewport().zoomed(by: 2, anchorFraction: 1, limits: limits)
+        chart.panBaseline = zoomed
+        let frozen = zoomed.panned(by: -20, limits: limits)
+        chart.viewport = frozen
+        chart.zoomBaseline = frozen
+        points.append(LivelinePoint(time: 110, value: 2))
+        host.rootView = root()
+        host.layoutSubtreeIfNeeded()
+        chart = try XCTUnwrap(mounted)
+        XCTAssertEqual(chart.currentViewport().range(liveEdge: 110), 50...80)
+
+        configuration.zoomAndPan = false
+        host.rootView = root()
+        host.layoutSubtreeIfNeeded()
+        chart = try XCTUnwrap(mounted)
+        XCTAssertNil(chart.viewport)
+        XCTAssertNil(chart.panBaseline)
+        XCTAssertNil(chart.zoomBaseline)
+        XCTAssertEqual(chart.currentViewport().range(liveEdge: 110), 50...110)
+
+        configuration.zoomAndPan = true
+        host.rootView = root()
+        host.layoutSubtreeIfNeeded()
+        chart = try XCTUnwrap(mounted)
+        chart.zoom(
+            magnification: 2, at: .zero, baseline: chart.zoomBaseline ?? chart.currentViewport(),
+            configuration: configuration, semantics: chart.content.semantics()
+        )
+        XCTAssertEqual(chart.currentViewport(), .following(window: 30))
+    }
+    #endif
 
     func testZoomAndPanIsOffByDefaultAndLimitsAreSanitized() {
         var configuration = LivelineChartConfiguration(style: .standard)
