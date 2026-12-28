@@ -454,9 +454,12 @@ extension LivelineRenderer {
             if isLive {
                 candleAlpha *= liveBirthAlpha
             }
-            if let scrubX, centerX > scrubX {
-                let distance = min((centerX - scrubX) / max(bodyWidth * 1.5, 1), 1)
-                candleAlpha *= 1 - scrubAmount * 0.5 * Double(distance)
+            if let scrubX {
+                let newerDistance = (centerX - scrubX) * layout.forwardXDirection
+                if newerDistance > 0 {
+                    let distance = min(newerDistance / max(bodyWidth * 1.5, 1), 1)
+                    candleAlpha *= 1 - scrubAmount * 0.5 * Double(distance)
+                }
             }
 
             var candleLayer = layer

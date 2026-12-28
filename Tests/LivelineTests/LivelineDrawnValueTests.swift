@@ -174,6 +174,42 @@ final class LivelineDrawnValueTests: XCTestCase {
         XCTAssertFalse(try guideIsVisible(contents[0], at: 100, rightEdge: nil))
     }
 
+    @MainActor
+    func testScrubbingCandlesFadesOnlyTheNewerOnes() throws {
+        let candles = stride(from: 0.0, to: 100, by: 5).map {
+            LivelineCandle(time: $0, open: 8, high: 12, low: 8, close: 12)
+        }
+        let content = LivelineChartContent.candle(
+            data: candles.map { .init(time: $0.time, value: $0.close) }, value: 12, candles: candles,
+            candleWidth: 5, liveCandle: nil, lineData: [], lineValue: nil
+        )
+        for isRTL in [false, true] {
+            for fadeEffects in [true, false] {
+                // The window holds the candles from 30 to 55; the pointer is on the middle of the one at 45.
+                let (drawn, still) = try draw(content, frozenRightEdge: 60, now: 100, fadeEffects: fadeEffects, isRTL: isRTL)
+                let scrubbed = try draw(
+                    content, frozenRightEdge: 60, now: 100, hoverTime: 47.5, fadeEffects: fadeEffects, isRTL: isRTL
+                ).image
+                // How much a candle's body lightens, low enough to miss the tooltip and beside its middle.
+                func fade(ofCandleAt time: Double) throws -> CGFloat {
+                    let x = Int(drawn.layout.x(for: time + 2.5)) + 4, y = Int(drawn.layout.y(for: 8.7))
+                    let before = try XCTUnwrap(still.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)).redComponent
+                    let after = try XCTUnwrap(scrubbed.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)).redComponent
+                    XCTAssertLessThan(before, 0.5, "no candle at t=\(time), RTL \(isRTL)")
+                    return after - before
+                }
+                let label = "RTL \(isRTL), fade effects \(fadeEffects)"
+                XCTAssertEqual(try fade(ofCandleAt: 35), 0, accuracy: 0.03, "older candle, \(label)")
+                XCTAssertEqual(try fade(ofCandleAt: 45), 0, accuracy: 0.03, "selected candle, \(label)")
+                if fadeEffects {
+                    XCTAssertGreaterThan(try fade(ofCandleAt: 55), 0.2, "newer candle, \(label)")
+                } else {
+                    XCTAssertEqual(try fade(ofCandleAt: 55), 0, accuracy: 0.03, "newer candle, \(label)")
+                }
+            }
+        }
+    }
+
     /// Samples near 100 up to t=60, then `live`. A window ending at 58 shows only the old ones.
     private func history(live: Double = 200, through end: Double = 100) -> [LivelinePoint] {
         stride(from: 0.0, through: end, by: 2).map { time in
