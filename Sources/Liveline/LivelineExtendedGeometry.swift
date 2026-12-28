@@ -814,15 +814,28 @@ extension LivelineRenderer {
         }
 
         let nodeWidth = min(style.resolvedNodeWidth, plotRect.width / CGFloat(max(graph.columnCount, 1)) / 2)
-        let spacing = style.resolvedNodeSpacing
         let columns = graph.nodeIndicesByColumn()
+        // Tiny flows stay visible at a point, or less when a column holds more
+        // nodes than the plot has room for.
+        let largestColumn = columns.map(\.count).max() ?? 1
+        let minimumHeight = min(1, plotRect.height / CGFloat(2 * max(largestColumn, 1)))
+        // The requested gap, reduced where a column's nodes would not fit.
+        func spacing(nodeCount: Int, nodesHeight: CGFloat) -> CGFloat {
+            guard nodeCount > 1 else { return 0 }
+            let room = max(0, plotRect.height - nodesHeight)
+            return min(style.resolvedNodeSpacing, room / CGFloat(nodeCount - 1))
+        }
 
         // One value-to-pixel scale shared by every column, so a node's height
         // means the same thing wherever it sits.
         var scale = CGFloat.greatestFiniteMagnitude
         for column in columns where !column.isEmpty {
             let throughput = column.reduce(0) { $0 + graph.nodes[$1].throughput }
-            let available = plotRect.height - spacing * CGFloat(column.count - 1)
+            let gap = spacing(
+                nodeCount: column.count,
+                nodesHeight: minimumHeight * CGFloat(column.count)
+            )
+            let available = plotRect.height - gap * CGFloat(column.count - 1)
             guard throughput > 0, available > 0 else { continue }
             scale = min(scale, available / CGFloat(throughput))
         }
@@ -842,13 +855,17 @@ extension LivelineRenderer {
         var rects = [CGRect](repeating: .zero, count: graph.nodes.count)
         for (columnIndex, column) in columns.enumerated() {
             guard !column.isEmpty else { continue }
-            let heights = column.map { max(CGFloat(graph.nodes[$0].throughput) * scale, 1) }
-            let stackHeight = heights.reduce(0, +) + spacing * CGFloat(column.count - 1)
+            let heights = column.map { max(CGFloat(graph.nodes[$0].throughput) * scale, minimumHeight) }
+            // Nodes raised to the minimum height can need more room than the
+            // scale left for them, so the gaps give it up.
+            let nodesHeight = heights.reduce(0, +)
+            let gap = spacing(nodeCount: column.count, nodesHeight: nodesHeight)
+            let stackHeight = nodesHeight + gap * CGFloat(column.count - 1)
             var y = plotRect.minY + (plotRect.height - stackHeight) / 2
             let x = plotRect.minX + CGFloat(columnIndex) * columnStep
             for (offset, nodeIndex) in column.enumerated() {
                 rects[nodeIndex] = CGRect(x: x, y: y, width: nodeWidth, height: heights[offset])
-                y += heights[offset] + spacing
+                y += heights[offset] + gap
             }
         }
 
@@ -859,7 +876,7 @@ extension LivelineRenderer {
         let linkMarks = graph.links.compactMap { link -> LivelineSankeyLinkMark? in
             let sourceRect = rects[link.sourceIndex]
             let targetRect = rects[link.targetIndex]
-            let thickness = max(CGFloat(link.value) * scale, 1)
+            let thickness = max(CGFloat(link.value) * scale, minimumHeight)
             let startY = sourceRect.minY + sourceCursor[link.sourceIndex]
             let endY = targetRect.minY + targetCursor[link.targetIndex]
             sourceCursor[link.sourceIndex] += thickness
