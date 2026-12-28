@@ -500,11 +500,12 @@ enum LivelineChartPreparer {
         case let .candle(data, value, candles, candleWidth, liveCandle, lineData, lineValue):
             let lineSource = lineData.isEmpty ? data : lineData
             let visible = lineSource.livelineVisible(in: sampleRange)
+            let candleRange = leftEdge...rightEdge
             let visibleLive = liveCandle.flatMap {
-                LivelineMath.candleIsVisible($0, width: candleWidth, in: sampleRange) ? $0 : nil
+                LivelineMath.candleIsVisible($0, width: candleWidth, in: candleRange) ? $0 : nil
             }
             let visibleCandles = LivelineMath.candles(
-                candles.livelineVisible(in: sampleRange, candleWidth: candleWidth),
+                candles.livelineVisible(in: candleRange, candleWidth: candleWidth),
                 including: visibleLive
             )
             var range = visible
