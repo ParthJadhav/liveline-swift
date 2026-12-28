@@ -148,6 +148,7 @@ extension LivelineChart {
             configuration: configuration,
             hiddenSeries: hiddenSeries,
             activeWindow: visibleSpan,
+            frozenRightEdge: viewport?.frozenEnd,
             title: accessibilityModel.label,
             summary: accessibilityModel.summary
         )
