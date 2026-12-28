@@ -580,6 +580,11 @@ public struct LivelineChart: View {
                 self.accessibilityIndex = count > 0 ? count - 1 : nil
             }
         }
+        .onChange(of: configuration.zoomAndPan) { isEnabled in
+            if !isEnabled {
+                resetViewport()
+            }
+        }
         .onChange(of: configuration.scrub) { isEnabled in
             if !isEnabled {
                 endHover(source: .scrub, configuration: configuration)
