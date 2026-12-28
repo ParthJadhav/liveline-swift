@@ -67,6 +67,35 @@ final class LivelineImageExportTests: XCTestCase {
         XCTAssertEqual(decoded.height, 120)
     }
 
+    @MainActor
+    func testLiveCorrectionRendersLikeHistoryWithoutSupersededCandle() throws {
+        let first = LivelineCandle(time: 2, open: 100, high: 110, low: 90, close: 101)
+        let stale = LivelineCandle(time: 4, open: 109, high: 110, low: 91, close: 92)
+        let live = LivelineCandle(time: 4, open: 101, high: 105, low: 99, close: 104)
+        let last = LivelineCandle(time: 6, open: 104, high: 106, low: 98, close: 100)
+        let exporter = LivelineChartImageExporter(
+            size: CGSize(width: 320, height: 180), scale: 1, elapsedTime: 2, backgroundColor: .black
+        )
+
+        func render(_ candles: [LivelineCandle]) throws -> Data {
+            let chart = LivelineChart(
+                data: [LivelinePoint(time: 6, value: 100)], value: 100,
+                candles: candles, candleWidth: 2, liveCandle: live,
+                configuration: LivelineChartConfiguration(
+                    theme: .dark, window: 10, grid: false, badge: false, fadeEffects: false
+                )
+            )
+            return try XCTUnwrap(exporter.cgImage(chart)?.dataProvider?.data) as Data
+        }
+
+        // The first candle fixes the range so a stale body alone will fail the comparison.
+        let corrected = try render([first, stale, last])
+        let reference = try render([first, last])
+        XCTAssertEqual(corrected.count, reference.count)
+        let differences = zip(corrected, reference).filter { abs(Int($0) - Int($1)) > 2 }
+        XCTAssertLessThan(differences.count, corrected.count / 1_000)
+    }
+
     /// Repeated exports of the same chart at the same instant must produce the
     /// same picture: nothing about the frame may depend on when the call
     /// happened, which is why the exporter pins the renderer clock instead of

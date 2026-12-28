@@ -500,18 +500,17 @@ enum LivelineChartPreparer {
         case let .candle(data, value, candles, candleWidth, liveCandle, lineData, lineValue):
             let lineSource = lineData.isEmpty ? data : lineData
             let visible = lineSource.livelineVisible(in: sampleRange)
+            let visibleLive = liveCandle.flatMap {
+                LivelineMath.candleIsVisible($0, width: candleWidth, in: sampleRange) ? $0 : nil
+            }
+            let visibleCandles = LivelineMath.candles(
+                candles.livelineVisible(in: sampleRange, candleWidth: candleWidth),
+                including: visibleLive
+            )
             var range = visible
-            for candle in candles.livelineVisible(in: sampleRange, candleWidth: candleWidth) {
+            for candle in visibleCandles {
                 range.append(LivelinePoint(time: candle.time, value: candle.high))
                 range.append(LivelinePoint(time: candle.time, value: candle.low))
-            }
-
-            let liveCandleIsVisible = liveCandle.map {
-                LivelineMath.candleIsVisible($0, width: candleWidth, in: sampleRange)
-            } ?? false
-            if let liveCandle, liveCandleIsVisible {
-                range.append(LivelinePoint(time: liveCandle.time, value: liveCandle.high))
-                range.append(LivelinePoint(time: liveCandle.time, value: liveCandle.low))
             }
 
             let usesFallbackRange = range.isEmpty
@@ -527,7 +526,8 @@ enum LivelineChartPreparer {
                 rangePoints: range,
                 rangeOverride: nil,
                 primaryValue: lineValue
-                    ?? ((liveCandleIsVisible || usesFallbackRange) ? liveCandle?.close : nil)
+                    ?? visibleLive?.close
+                    ?? (usesFallbackRange ? liveCandle?.close : nil)
                     ?? value
             )
 

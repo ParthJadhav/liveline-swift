@@ -60,28 +60,20 @@ extension LivelineRenderer {
         )
         let lineDensityProgress = state.candleLineDensityProgress
 
-        var visibleCandles = candles.livelineVisible(in: leftEdge...rightEdge, candleWidth: candleWidth)
-        if let smoothLive, smoothLive.time + candleWidth >= leftEdge, smoothLive.time <= rightEdge {
-            visibleCandles.append(smoothLive)
+        let visibleRange = leftEdge...rightEdge
+        var visibleLive = smoothLive.flatMap {
+            LivelineMath.candleIsVisible($0, width: candleWidth, in: visibleRange) ? $0 : nil
         }
-
-        var candlesToDraw = visibleCandles
         if lineModeProgress > 0.01,
-           let live = smoothLive,
+           let close = visibleLive?.close,
            let lineSmoothClose = state.candleLineSmoothClose {
-            let blendedClose = live.close + (lineSmoothClose - live.close) * lineModeProgress
-            let blendedLive = LivelineCandle(
-                time: live.time,
-                open: live.open,
-                high: live.high,
-                low: live.low,
-                close: blendedClose
-            )
-            if let liveIndex = candlesToDraw.lastIndex(where: { $0.time == live.time }) {
-                candlesToDraw[liveIndex] = blendedLive
-            }
+            visibleLive?.close = close + (lineSmoothClose - close) * lineModeProgress
         }
 
+        var candlesToDraw = LivelineMath.candles(
+            candles.livelineVisible(in: visibleRange, candleWidth: candleWidth),
+            including: visibleLive
+        )
         if lineModeProgress > 0.01, lineModeProgress < 0.99 {
             candlesToDraw = candlesToDraw.map { collapse(candle: $0, scale: 1 - lineModeProgress) }
         }
