@@ -903,6 +903,48 @@ final class LivelineAccessibilityTests: XCTestCase {
 
     #if canImport(Accessibility)
     @MainActor
+    func testAudioGraphKeepsPannedHistoryUntilReturningToLive() {
+        func line(through latest: Int) -> LivelineChartContent {
+            let data = stride(from: 0, through: latest, by: 10).map {
+                LivelinePoint(time: Double($0), value: Double($0) * 2)
+            }
+            return .line(data: data, value: Double(latest) * 2)
+        }
+
+        let history = LivelineViewport(span: 30, frozenEnd: 50)
+        let content = line(through: 100)
+        var chart = LivelineChartDescriptor(
+            content: content,
+            semantics: content.semantics(activeWindow: history.span),
+            configuration: LivelineChartConfiguration(formatTime: { "T\(Int($0))" }),
+            hiddenSeries: [],
+            activeWindow: history.span,
+            frozenRightEdge: history.frozenEnd,
+            title: "Line chart",
+            summary: ""
+        )
+        let descriptor = chart.makeChartDescriptor()
+        func check(_ range: ClosedRange<Double>, labels: [String]) {
+            XCTAssertEqual((descriptor.xAxis as? AXNumericDataAxisDescriptor)?.range, range)
+            XCTAssertEqual(descriptor.series.first?.dataPoints.compactMap(\.label), labels)
+            XCTAssertEqual(descriptor.yAxis?.range, (range.lowerBound * 2)...(range.upperBound * 2))
+        }
+        check(20...50, labels: ["T20", "T30", "T40", "T50"])
+
+        chart.content = line(through: 110)
+        chart.semantics = chart.content.semantics(activeWindow: history.span)
+        chart.updateChartDescriptor(descriptor)
+        check(20...50, labels: ["T20", "T30", "T40", "T50"])
+
+        let limits = LivelineViewportLimits(domain: 0...110, minimumSpan: 1, maximumSpan: 110)
+        let live = history.followingLive(limits: limits)
+        chart.activeWindow = live.span
+        chart.frozenRightEdge = live.frozenEnd
+        chart.updateChartDescriptor(descriptor)
+        check(80...110, labels: ["T80", "T90", "T100", "T110"])
+    }
+
+    @MainActor
     func testChartDescriptorBuildsAxesAndSeriesForVoiceOver() {
         let content = LivelineChartContent.line(
             data: (0...4).map { LivelinePoint(time: TimeInterval($0), value: Double($0) * 3) },

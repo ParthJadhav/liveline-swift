@@ -59,14 +59,13 @@ struct LivelineAudioGraphModel: Equatable {
         configuration: LivelineChartConfiguration,
         hiddenSeries: Set<String>,
         activeWindow: TimeInterval,
+        frozenRightEdge: TimeInterval? = nil,
         title: String,
         summary: String
     ) -> LivelineAudioGraphModel {
-        // The chart only ever renders the trailing `activeWindow` of a
-        // time-based dataset, so the descriptor must describe that same span.
         let visibleRange: ClosedRange<TimeInterval>?
-        if let latest = semantics.latestTime, activeWindow.isFinite, activeWindow > 0 {
-            visibleRange = (latest - activeWindow)...latest
+        if let end = frozenRightEdge ?? semantics.latestTime, end.isFinite, activeWindow.isFinite, activeWindow > 0 {
+            visibleRange = (end - activeWindow)...end
         } else {
             visibleRange = nil
         }
@@ -438,6 +437,7 @@ struct LivelineChartDescriptor: AXChartDescriptorRepresentable {
     var configuration: LivelineChartConfiguration
     var hiddenSeries: Set<String>
     var activeWindow: TimeInterval
+    var frozenRightEdge: TimeInterval? = nil
     var title: String
     var summary: String
 
@@ -468,6 +468,7 @@ struct LivelineChartDescriptor: AXChartDescriptorRepresentable {
             configuration: configuration,
             hiddenSeries: hiddenSeries,
             activeWindow: activeWindow,
+            frozenRightEdge: frozenRightEdge,
             title: title,
             summary: summary
         )
@@ -484,6 +485,7 @@ extension View {
         configuration: LivelineChartConfiguration,
         hiddenSeries: Set<String>,
         activeWindow: TimeInterval,
+        frozenRightEdge: TimeInterval? = nil,
         title: String,
         summary: String
     ) -> some View {
@@ -495,6 +497,7 @@ extension View {
                 configuration: configuration,
                 hiddenSeries: hiddenSeries,
                 activeWindow: activeWindow,
+                frozenRightEdge: frozenRightEdge,
                 title: title,
                 summary: summary
             )
