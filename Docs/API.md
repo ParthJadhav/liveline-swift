@@ -659,9 +659,9 @@ always shows newer data, whichever side that edge is on.
 
 ### Limits
 
-- **Zooming in** stops at `minimumSpan`, or at three sample intervals when that
-  is `nil`, so there is always a visible segment either side of what was zoomed
-  into.
+- **Zooming in** stops at `minimumSpan`. When it is `nil`, the chart uses three
+  average sample intervals, capped at the selected window so sparse data
+  never widens the window when you zoom in or pan.
 - **Zooming out** stops at `maximumZoomOut` times the selected window, capped
   again by how much data actually exists.
 - **Panning** is clamped to the data domain: the oldest sample on one end, the

@@ -99,9 +99,8 @@ public struct LivelineChartViewport {
     public var exaggerate: Bool
     /// The tightest span a pinch may zoom to, in seconds.
     ///
-    /// `nil` derives it from the data: three sample intervals, so there is
-    /// always a visible segment either side of whatever was zoomed into. Only
-    /// consulted when ``LivelineChartInteraction/zoomAndPan`` is on.
+    /// With `nil`, the chart uses three average sample intervals, capped at
+    /// the selected window. Only consulted when ``LivelineChartInteraction/zoomAndPan`` is on.
     public var minimumSpan: TimeInterval?
     /// How many times the selected window a pinch may zoom out to, before the
     /// extent of the data caps it further. Only consulted when

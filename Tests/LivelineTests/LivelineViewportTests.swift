@@ -59,6 +59,11 @@ final class LivelineViewportTests: XCTestCase {
         XCTAssertEqual(limits.minimumSpan, 12, accuracy: 0.0001)
     }
 
+    func testExplicitMinimumSpanCanExceedTheSelectedWindow() {
+        let limits = LivelineViewportLimits.resolve(window: 30, domain: 0...120, sampleCount: 5, minimumSpan: 60)
+        XCTAssertEqual(limits.minimumSpan, 60)
+    }
+
     func testLimitsNeverInvertWhenTheDataIsThinnerThanTheWindow() {
         let limits = LivelineViewportLimits.resolve(window: 30, domain: 0...1, sampleCount: 2)
         XCTAssertLessThanOrEqual(limits.minimumSpan, limits.maximumSpan)
@@ -67,6 +72,14 @@ final class LivelineViewportTests: XCTestCase {
     }
 
     // MARK: - Zoom clamping
+
+    func testZoomingInOnSparseSamplesDoesNotWidenTheWindow() {
+        let limits = LivelineViewportLimits.resolve(window: 30, domain: 0...120, sampleCount: 5)
+        let live = LivelineViewport.following(window: 30)
+
+        XCTAssertEqual(limits.minimumSpan, 30)
+        XCTAssertEqual(live.zoomed(by: 2, anchorFraction: 0.5, limits: limits), live)
+    }
 
     func testZoomClampsAtTheMinimumSpan() {
         let zoomed = LivelineViewport(span: 30, frozenEnd: 60)
@@ -116,6 +129,15 @@ final class LivelineViewportTests: XCTestCase {
     }
 
     // MARK: - Pan clamping
+
+    func testPanningSparseSamplesPreservesTheWindowAwayFromLiveAndBack() {
+        let limits = LivelineViewportLimits.resolve(window: 30, domain: 0...120, sampleCount: 5)
+        let live = LivelineViewport.following(window: 30)
+        let panned = live.panned(by: -5, limits: limits)
+
+        XCTAssertEqual(panned.range(liveEdge: 120), 85...115)
+        XCTAssertEqual(panned.panned(by: 5, limits: limits), live)
+    }
 
     func testPanClampsAtTheOldestSample() {
         let panned = LivelineViewport(span: 30, frozenEnd: 60)
