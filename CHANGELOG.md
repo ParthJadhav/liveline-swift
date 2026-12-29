@@ -43,14 +43,10 @@
   returning to it reuses its wording until the accessibility model changes.
 - Sankey diagrams with many nodes in a column shrink the gaps between them so
   every node stays inside the plot, instead of overflowing it.
-<<<<<<< HEAD
 - Scrubbing a right-to-left candle chart with `fadeEffects` on dims the newer
   candles, as line mode does, instead of the older ones.
-||||||| 31c8b7b
-=======
 - Tooltips and `onHover` on bars, scatter, candles and other separate marks select
   only marks inside the plot, instead of one hidden just before its left edge.
->>>>>>> 365a67cd08a17d41a39ee14b46f32e64caabf296
 
 ## 0.9.0 - 2026-12-22
 
