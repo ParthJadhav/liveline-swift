@@ -74,8 +74,6 @@ struct LivelineGaugeRenderGeometry {
     var targetProgress: Double?
     var startDegrees: Double
     var endDegrees: Double
-    /// The value the gauge shows once `displayedValue` has counted up to it.
-    var value: Double
     var displayedValue: Double
 }
 
@@ -358,7 +356,6 @@ extension LivelineRenderer {
             targetProgress: style.resolvedTarget.map { LivelineMath.gaugeProgress(value: $0, range: range) },
             startDegrees: style.resolvedStartAngleDegrees,
             endDegrees: style.resolvedStartAngleDegrees + style.resolvedSweepDegrees,
-            value: value,
             displayedValue: range.lowerBound + (value - range.lowerBound) * LivelineMath.easedReveal(reveal)
         )
     }

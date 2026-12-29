@@ -283,23 +283,24 @@ final class LivelineMarkFitTests: XCTestCase {
         XCTAssertGreaterThan(try textHeight(donut, large), 19)
     }
 
-    func testANumberThatWouldTouchItsRingIsLeftOut() throws {
-        let small = CGSize(width: 200, height: 150), large = CGSize(width: 960, height: 540)
-        func drawsANumber(
+    func testALongNumberShrinksIntoItsRingAndIsNeverLeftOut() throws {
+        /// The dark pixels of the number, as distances from its middle. The rings are pale.
+        func number(
             _ content: LivelineChartContent, _ size: CGSize, _ textScale: LivelineTextScale = .standard
-        ) throws -> Bool {
-            let drawn = try draw(content, size: size, padding: .init(top: 6, right: 6, bottom: 6, left: 6), textScale: textScale)
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            return stride(from: center.x - 24, to: center.x + 24, by: 1).contains { x in
-                stride(from: center.y - 10, to: center.y + size.height * 0.2, by: 1).contains { y in
-                    let pixel = color(drawn.image, x, y)
-                    return pixel.red < 0.4 && pixel.blue < 0.4
+        ) throws -> CGSize {
+            let image = try draw(content, size: size, padding: .init(top: 6, right: 6, bottom: 6, left: 6), textScale: textScale).image
+            var box = CGRect.null
+            for x in 0..<image.pixelsWide {
+                for y in 0..<image.pixelsHigh {
+                    let pixel = color(image, CGFloat(x), CGFloat(y))
+                    if pixel.red < 0.4, pixel.blue < 0.4 { box = box.union(CGRect(x: x, y: y, width: 1, height: 1)) }
                 }
             }
+            return box.isNull ? .zero : box.size
         }
         func gauge(_ value: Double, sweep: Double = 240) -> LivelineChartContent {
             .gauge(value: value, range: 0...2_000_000, style: .init(
-                startAngleDegrees: 270 - sweep / 2, sweepDegrees: sweep, trackOpacity: 0.1, showsTicks: false
+                startAngleDegrees: 270 - sweep / 2, sweepDegrees: sweep, trackOpacity: 0.1, progressColor: .yellow, showsTicks: false
             ))
         }
         func donut(_ value: Double, hole: CGFloat = 0.58) -> LivelineChartContent {
@@ -307,16 +308,51 @@ final class LivelineMarkFitTests: XCTestCase {
                 innerRadiusRatio: hole, colors: [.yellow], showsLabels: false
             ))
         }
-        for (name, make) in [("gauge", { gauge($0) }), ("donut", { donut($0) })] as [(String, (Double) -> LivelineChartContent)] {
-            XCTAssertTrue(try drawsANumber(make(72), small), name)
-            XCTAssertFalse(try drawsANumber(make(1_234_567.89), small), name)
-            XCTAssertTrue(try drawsANumber(make(1_234_567.89), large), name)
+        let long = 1_234_567.89
+        let small = CGSize(width: 200, height: 150)
+        for (name, make, today) in [
+            ("gauge", { gauge($0) }, gauge(long, sweep: 60)), ("donut", { donut($0) }, donut(long, hole: 0)),
+        ] as [(String, (Double) -> LivelineChartContent, LivelineChartContent)] {
+            // A short arc above the number, and a pie without a hole, leave it at its regular size.
+            let regular = try number(today, small)
+            let shrunk = try number(make(long), small)
+            XCTAssertGreaterThan(shrunk.width, 30, "\(name): the number is drawn")
+            XCTAssertLessThan(shrunk.width, regular.width - 10, "\(name): the number is smaller than it was")
+            XCTAssertGreaterThan(try number(make(long), CGSize(width: 960, height: 540)).width, shrunk.width, name)
+            // Even where nothing readable fits.
+            XCTAssertGreaterThan(try number(make(long), CGSize(width: 80, height: 60)).width, 20, name)
         }
-        // Enlarged text goes back to its regular size before it is left out.
-        XCTAssertTrue(try drawsANumber(gauge(72), small, LivelineTextScale(factor: 1.8)))
-        // Nothing to touch: a short arc above the number, and a pie without a hole.
-        XCTAssertTrue(try drawsANumber(gauge(1_234_567.89, sweep: 60), small))
-        XCTAssertTrue(try drawsANumber(donut(1_234_567.89, hole: 0), small))
+        // A number that fits keeps its size, and enlarged text only gives up what it must.
+        let short = try number(gauge(72), small)
+        XCTAssertEqual(short.height, try number(gauge(72, sweep: 60), small).height)
+        XCTAssertGreaterThanOrEqual(try number(gauge(72), small, LivelineTextScale(factor: 1.8)).height, short.height)
+    }
+
+    func testANumberClearsTheRingAroundIt() {
+        let ran = expectation(description: "drawn")
+        ran.assertForOverFulfill = false
+        _ = ImageRenderer(content: Canvas { context, _ in
+            let center = CGPoint(x: 100, y: 100)
+            func size(_ text: String, radius: CGFloat, _ textScale: LivelineTextScale = .standard) -> CGFloat {
+                LivelineRenderer.ringClearFontSize(
+                    text, size: 24, at: center, ringCenter: center, ringRadius: radius, ringWidth: 10,
+                    degrees: 0...360, context: context, textScale: textScale
+                )
+            }
+            XCTAssertEqual(size("72", radius: 50), 24)
+            let fitted = size("1234567.89", radius: 50)
+            XCTAssertLessThan(fitted, 24)
+            XCTAssertGreaterThan(fitted, 6)
+            let font = Font.system(size: fitted, weight: .semibold, design: .rounded)
+            let width = LivelineRenderer.measureText("0000000.00", context: context, font: font).width
+            XCTAssertLessThan(hypot(width / 2, fitted * 0.35), 43.1, "2 pt clear of the ring")
+            XCTAssertGreaterThan(width, 76, "no smaller than it has to be")
+            XCTAssertEqual(size("1111111.11", radius: 50), size("8888888.88", radius: 50))
+            XCTAssertEqual(size("1234567.89", radius: 10), 6)
+            XCTAssertEqual(size("1234567.89", radius: 10, LivelineTextScale(factor: 1.5)), 4)
+            ran.fulfill()
+        }.frame(width: 200, height: 200)).cgImage
+        wait(for: [ran], timeout: 1)
     }
 
     // MARK: Chips
