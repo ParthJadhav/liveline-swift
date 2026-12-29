@@ -183,7 +183,10 @@ extension LivelineRenderer {
                 let lowerY = layout.y(for: segment.lower * localReveal)
                 let upperY = layout.y(for: segment.upper * localReveal)
                 let height = max(abs(lowerY - upperY) - style.resolvedSegmentSpacing, 1)
-                let top = min(min(lowerY, upperY) + style.resolvedSegmentSpacing / 2, layout.bottomY - height)
+                var top = min(lowerY, upperY) + style.resolvedSegmentSpacing / 2
+                // Keep the sliver of an empty segment on the axis. A segment that
+                // reaches below the plot, as while the range eases, is clipped.
+                if max(lowerY, upperY) <= layout.bottomY { top = min(top, layout.bottomY - height) }
                 let rect = CGRect(x: x - width / 2, y: top, width: width, height: height)
                 let radius = min(style.resolvedCornerRadius, width / 2, height / 2)
                 layer.fill(

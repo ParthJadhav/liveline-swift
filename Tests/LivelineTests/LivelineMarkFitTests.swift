@@ -24,18 +24,19 @@ final class LivelineMarkFitTests: XCTestCase {
         size: CGSize = CGSize(width: 480, height: 260),
         fadeEffects: Bool = false,
         padding: LivelinePadding? = nil,
-        isRTL: Bool = false
+        isRTL: Bool = false,
+        easingFrom previous: LivelineRenderState? = nil
     ) throws -> Drawn {
-        let state = LivelineRenderState()
+        let state = previous ?? LivelineRenderState()
         let content = content.normalized()
         var config = LivelineChartConfiguration(theme: .light, style: .standard, fadeEffects: fadeEffects)
         if let padding { config.padding = padding }
         let view = Canvas { context, size in
             LivelineRenderer.draw(context: &context, state: state, input: .init(
                 content: content, semantics: content.semantics(activeWindow: window), accent: .blue, configuration: config,
-                motion: LivelineMotionPolicy(isPaused: false, requiresTimeline: false, settlesImmediately: true),
+                motion: LivelineMotionPolicy(isPaused: false, requiresTimeline: false, settlesImmediately: previous == nil),
                 activeWindow: window, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: nil,
-                timestamp: 0, size: size, isRTL: isRTL
+                timestamp: previous == nil ? 0 : 1.0 / 60, size: size, isRTL: isRTL
             ))
         }
         .frame(width: size.width, height: size.height)
@@ -165,6 +166,44 @@ final class LivelineMarkFitTests: XCTestCase {
         let drawn = try draw(.bars(data: points, style: .init()))
         let pixel = color(drawn.image, drawn.layout.x(for: 96), drawn.layout.bottomY - 0.5)
         XCTAssertGreaterThan(pixel.blue - pixel.red, 0.3)
+    }
+
+    func testAZeroStackedSegmentKeepsItsSliverOnTheTimeAxis() throws {
+        let stacks = times.map { LivelineStackedPoint(time: $0, values: [$0 == 96 ? 0 : 10]) }
+        let drawn = try draw(.stackedBars(data: stacks, style: .init(colors: [.blue])))
+        let pixel = color(drawn.image, drawn.layout.x(for: 96), drawn.layout.bottomY - 0.5)
+        XCTAssertGreaterThan(pixel.blue - pixel.red, 0.3)
+    }
+
+    func testANegativeStackedSegmentStaysBelowZeroWhileTheRangeCatchesUp() throws {
+        /// Rows the red (negative) segment of the newest stack covers.
+        func redRows(_ drawn: Drawn) -> [CGFloat] {
+            let x = drawn.layout.x(for: 96)
+            return stride(from: drawn.layout.padding.top + 0.5, to: drawn.layout.bottomY, by: 1).filter {
+                let pixel = color(drawn.image, x, $0)
+                return pixel.red - pixel.blue > 0.3
+            }
+        }
+        func stacks(times: [Double], newest: [Double]) -> [LivelineStackedPoint] {
+            times.map { .init(time: $0, values: $0 == 96 ? newest : [20, 30]) }
+        }
+        let colors: [Color] = [.blue, .blue, .red]
+        let cases: [(name: String, times: [Double], before: [Double], after: [Double], content: ([LivelineStackedPoint]) -> LivelineChartContent)] = [
+            ("positive to mixed", times, [20, 30], [20, 30, -40], { .stackedBars(data: $0, style: .init(colors: colors)) }),
+            ("mixed to more negative", times, [20, 30, -5], [20, 30, -80], { .stackedBars(data: $0, style: .init(colors: colors)) }),
+            ("one stacked area sample", [96], [20, 30], [20, 30, -40], { .stackedAreas(data: $0, style: .init(colors: colors)) }),
+        ]
+        for item in cases {
+            let first = try draw(item.content(stacks(times: item.times, newest: item.before)))
+            let content = item.content(stacks(times: item.times, newest: item.after))
+            let easing = try draw(content, easingFrom: first.state)
+            let zeroY = easing.layout.y(for: 0)
+            XCTAssertGreaterThan(easing.layout.y(for: item.after[2]), easing.layout.bottomY + 20, "\(item.name): the range has not caught up")
+            XCTAssertEqual(redRows(easing).filter { $0 < zeroY - 1 }, [], item.name)
+
+            let settled = redRows(try draw(content))
+            XCTAssertGreaterThan(settled.count, 40, "\(item.name): the segment is drawn once the range fits")
+        }
     }
 
     // MARK: Axis ends
