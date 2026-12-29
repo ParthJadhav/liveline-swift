@@ -22,6 +22,9 @@ struct LivelinePreparedChart {
     /// Edge values stay out of them: they come from samples outside the window.
     let rangePointsEarliestTime: TimeInterval
     let rangePointsLatestTime: TimeInterval
+    /// The value the marks stand on when none of them goes below it. The value
+    /// range then starts there, without a margin.
+    let restingBaseline: Double?
 
     init(
         primaryVisible: [LivelinePoint],
@@ -30,7 +33,8 @@ struct LivelinePreparedChart {
         loneSamples: [LivelinePoint] = [],
         edgeValues: [LivelinePoint] = [],
         rangeOverride: ClosedRange<Double>?,
-        primaryValue: Double
+        primaryValue: Double,
+        restingBaseline: Double? = nil
     ) {
         var minimum = Double.infinity
         var maximum = -Double.infinity
@@ -57,6 +61,7 @@ struct LivelinePreparedChart {
         self.rangePointsMaximum = maximum
         self.rangePointsEarliestTime = earliestTime
         self.rangePointsLatestTime = latestTime
+        self.restingBaseline = restingBaseline
     }
 
     func rangePointsFit(leftEdge: TimeInterval, rightEdge: TimeInterval) -> Bool {
@@ -173,11 +178,13 @@ enum LivelineChartPreparer {
         case let .bars(data, style):
             let (visible, source) = window(data, range: sampleRange)
             let range = LivelineMath.barRangePoints(points: source, baseline: style.resolvedBaseline)
+            let primaryValue = data.last?.value ?? style.resolvedBaseline
             return LivelinePreparedChart(
                 primaryVisible: visible,
                 rangePoints: range,
                 rangeOverride: nil,
-                primaryValue: data.last?.value ?? style.resolvedBaseline
+                primaryValue: primaryValue,
+                restingBaseline: restingBaseline(style.resolvedBaseline, bounds: range, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config)
             )
 
         case let .range(data, _):
@@ -243,7 +250,8 @@ enum LivelineChartPreparer {
                 primaryVisible: visible,
                 rangePoints: source,
                 rangeOverride: rangeOverride(bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
-                primaryValue: primaryValue
+                primaryValue: primaryValue,
+                restingBaseline: restingBaseline(style.resolvedBaseline, bounds: bounds, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config)
             )
 
         case let .bubbles(data, _):
@@ -339,7 +347,8 @@ enum LivelineChartPreparer {
                 },
                 rangePoints: rangePoints,
                 rangeOverride: rangeOverride(bounds: rangePoints, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config),
-                primaryValue: primaryValue
+                primaryValue: primaryValue,
+                restingBaseline: restingBaseline(0, bounds: rangePoints, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config)
             )
 
         case let .stackedAreas(data, style):
@@ -371,7 +380,10 @@ enum LivelineChartPreparer {
                     includesLiveValue: includesLiveValue,
                     config: config
                 ),
-                primaryValue: primaryValue
+                primaryValue: primaryValue,
+                restingBaseline: style.baseline == .zero
+                    ? restingBaseline(0, bounds: rangePoints + edges, primaryValue: primaryValue, includesLiveValue: includesLiveValue, config: config)
+                    : nil
             )
 
         case let .timeline(data, _):
@@ -446,7 +458,8 @@ enum LivelineChartPreparer {
                     ? []
                     : bins.enumerated().map { LivelinePoint(time: Double($0.offset), value: Double($0.element.count)) },
                 rangeOverride: 0...Double(max(maximumCount, 1)),
-                primaryValue: Double(values.count)
+                primaryValue: Double(values.count),
+                restingBaseline: 0
             )
 
         case let .bullet(style):
@@ -658,6 +671,21 @@ enum LivelineChartPreparer {
             referenceValue: config.referenceLine?.value,
             exaggerate: config.exaggerate
         )
+    }
+
+    /// `baseline`, unless something the value range is fitted to lies below it.
+    private static func restingBaseline(
+        _ baseline: Double,
+        bounds: [LivelinePoint],
+        primaryValue: Double,
+        includesLiveValue: Bool,
+        config: LivelineChartConfiguration
+    ) -> Double? {
+        guard bounds.allSatisfy({ $0.value >= baseline }),
+              !includesLiveValue || primaryValue >= baseline,
+              config.referenceLine.map({ $0.value >= baseline }) ?? true
+        else { return nil }
+        return baseline
     }
 
     fileprivate static func ignoresWindow(_ kind: LivelineChartKind) -> Bool {

@@ -41,6 +41,27 @@ final class ChartSceneTests: XCTestCase {
         XCTAssertLessThanOrEqual(values.reads.count, count * 4)
     }
 
+    @MainActor
+    func testChartsWithoutAxesAreCenteredInTheFrame() {
+        for (width, height) in [(160, 120), (960, 540), (1_920, 1_080)] {
+            func padding(_ chart: RenderChart) -> LivelinePadding {
+                var options = RenderOptions()
+                (options.chart, options.width, options.height) = (chart, width, height)
+                return ChartScene(options: options, elapsedTime: 0).chartPadding
+            }
+            for chart in [RenderChart.radar, .donut, .gauge, .funnel] {
+                XCTAssertEqual(padding(chart).left, padding(chart).right, "\(chart) at \(width)")
+                XCTAssertEqual(padding(chart).top, padding(chart).bottom, "\(chart) at \(width)")
+            }
+            // No value labels on the right, but time labels below.
+            for chart in [RenderChart.timeline, .heatmap] {
+                XCTAssertEqual(padding(chart).right, padding(.donut).right, "\(chart) at \(width)")
+                XCTAssertEqual(padding(chart).bottom, padding(.bars).bottom, "\(chart) at \(width)")
+            }
+            XCTAssertGreaterThan(padding(.bars).right ?? 0, padding(.donut).right ?? 0)
+        }
+    }
+
     /// The formula the scene used before the peak moved out of the loop.
     private func itemsScanningForThePeakEveryTime(_ values: [Double]) -> [LivelineTimelineItem] {
         let labels = ["Plan", "Build", "Review", "Ship"]

@@ -1377,8 +1377,9 @@ final class LivelinePreparationTests: XCTestCase {
             assertEqual(fitted(content, 80, 90), range(of: 208, 109), name)
         }
         let areas = LivelineChartContent.stackedAreas(data: drop.map { .init(time: $0.time, values: [$0.value]) }, style: .init())
-        assertEqual(fitted(areas, 90, 210), range(of: 0, 109))
-        assertEqual(fitted(areas, 80, 90), range(of: 0, 208))
+        // Positive areas stand on zero, so only the top keeps its margin.
+        assertEqual(fitted(areas, 90, 210), 0...range(of: 0, 109).upperBound)
+        assertEqual(fitted(areas, 80, 90), 0...range(of: 0, 208).upperBound)
         let centered = LivelineChartContent.stackedAreas(
             data: drop.map { .init(time: $0.time, values: [$0.value]) }, style: .init(baseline: .centered)
         )

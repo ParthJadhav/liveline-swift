@@ -2,6 +2,9 @@ import Foundation
 import SwiftUI
 
 extension LivelineRenderer {
+    static let maximumBarWidth: CGFloat = 48
+    static let maximumBoxPlotWidth: CGFloat = 40
+
     static func plotClip(_ layout: LivelineLayout) -> Path {
         Path(
             CGRect(
@@ -24,6 +27,33 @@ extension LivelineRenderer {
         minimum: CGFloat = 2,
         maximum: CGFloat
     ) -> CGFloat where Times.Element == TimeInterval {
+        bucketWidth(
+            sortedTimes: sortedTimes,
+            window: layout.rightEdge - layout.leftEdge,
+            plotWidth: layout.chartWidth,
+            ratio: ratio,
+            minimum: minimum,
+            maximum: maximum
+        )
+    }
+
+    static func bucketWidth<Times: Sequence>(
+        sortedTimes: Times,
+        window: TimeInterval,
+        plotWidth: CGFloat,
+        ratio: CGFloat,
+        minimum: CGFloat = 2,
+        maximum: CGFloat
+    ) -> CGFloat where Times.Element == TimeInterval {
+        let (smallestDelta, count) = smallestGap(sortedTimes: sortedTimes)
+        let bucket = smallestDelta ?? window / Double(max(count, 8))
+        let width = CGFloat(bucket / max(window, 0.001)) * plotWidth
+        return min(max(width * ratio, minimum), maximum)
+    }
+
+    private static func smallestGap<Times: Sequence>(
+        sortedTimes: Times
+    ) -> (gap: TimeInterval?, count: Int) where Times.Element == TimeInterval {
         var count = 0
         var previous: TimeInterval?
         var smallestDelta: TimeInterval?
@@ -37,13 +67,61 @@ extension LivelineRenderer {
             }
             previous = time
         }
-        let fallbackCount = max(count, 8)
-        let bucket = smallestDelta
-            ?? (layout.rightEdge - layout.leftEdge) / Double(fallbackCount)
-        let width = CGFloat(
-            bucket / max(layout.rightEdge - layout.leftEdge, 0.001)
-        ) * layout.chartWidth
-        return min(max(width * ratio, minimum), maximum)
+        return (smallestDelta, count)
+    }
+
+    /// Seconds to leave past the live edge so the newest mark is drawn whole.
+    /// It uses the width the mark is drawn at, and at most 1/8 of the window so
+    /// sparse data does not open a large gap.
+    static func liveMarkRoom(
+        content: LivelineChartContent,
+        anchor: TimeInterval,
+        window: TimeInterval,
+        plotWidth: CGFloat
+    ) -> TimeInterval {
+        func room<Element: LivelineTimedDatum>(
+            _ data: [Element],
+            width: (LazyMapSequence<ArraySlice<Element>, TimeInterval>) -> CGFloat
+        ) -> TimeInterval {
+            let limit = window / 8
+            var room = 0.0
+            // Room moves the left edge too. A sample that leaves there can only
+            // widen the marks, so growing the room until it holds always ends.
+            while room < limit {
+                let right = anchor + max(room, window * windowBufferNoBadge)
+                let times = data.livelineVisibleSlice(in: (right - window)...right).lazy.map(\.time)
+                let needed = min(Double((width(times) / 2 + 2) / plotWidth) * window, limit)
+                guard needed > room else { break }
+                room = needed
+            }
+            return room
+        }
+
+        guard window.isFinite, window > 0, anchor.isFinite else { return 0 }
+        switch content {
+        case let .bars(data, style):
+            return room(data) {
+                bucketWidth(sortedTimes: $0, window: window, plotWidth: plotWidth, ratio: style.resolvedWidthRatio, minimum: 1, maximum: maximumBarWidth)
+            }
+        case let .stackedBars(data, style):
+            return room(data) {
+                bucketWidth(sortedTimes: $0, window: window, plotWidth: plotWidth, ratio: style.resolvedWidthRatio, maximum: maximumBarWidth)
+            }
+        case let .waterfall(data, style):
+            return room(data) {
+                bucketWidth(sortedTimes: $0, window: window, plotWidth: plotWidth, ratio: style.resolvedWidthRatio, maximum: maximumBarWidth)
+            }
+        case let .boxPlots(data, style):
+            return room(data) {
+                bucketWidth(sortedTimes: $0, window: window, plotWidth: plotWidth, ratio: style.resolvedWidthRatio, minimum: 3, maximum: maximumBoxPlotWidth)
+            }
+        case let .heatmap(data, style):
+            return room(data) {
+                bucketWidth(sortedTimes: Set($0).sorted(), window: window, plotWidth: plotWidth, ratio: style.resolvedCellWidthRatio, maximum: .greatestFiniteMagnitude)
+            }
+        default:
+            return 0
+        }
     }
 
     /// The vertical hover guide for charts whose tooltip carries the values.

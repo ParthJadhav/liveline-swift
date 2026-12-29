@@ -41,26 +41,48 @@ extension LivelineRenderer {
         textScale: LivelineTextScale
     ) {
         guard style.showsLabels || style.showsValues else { return }
+        let font = textScale.font(10, weight: .semibold)
         for stage in geometry.stages where stage.reveal > 0.65 {
             var labelLayer = context
             labelLayer.opacity *= LivelineMath.easedReveal((stage.reveal - 0.65) / 0.35)
-            let label: String
-            if style.showsLabels, style.showsValues {
-                label = "\(stage.entry.label) · \(formatValue(stage.entry.value))"
-            } else if style.showsLabels {
-                label = stage.entry.label
-            } else {
-                label = formatValue(stage.entry.value)
-            }
+            guard let label = funnelLabel(
+                name: style.showsLabels ? stage.entry.label : nil,
+                value: style.showsValues ? formatValue(stage.entry.value) : nil,
+                width: stage.rect.width - 16,
+                context: context,
+                font: font
+            ) else { continue }
             drawText(
                 label,
                 context: &labelLayer,
                 at: CGPoint(x: stage.rect.midX, y: stage.rect.midY),
                 anchor: .center,
                 color: .white.opacity(0.94),
-                font: textScale.font(10, weight: .semibold)
+                font: font
             )
         }
+    }
+
+    /// The part of a stage's label that fits `width`. The name gives way first,
+    /// so the number is always complete or absent.
+    static func funnelLabel(
+        name: String?,
+        value: String?,
+        width: CGFloat,
+        context: GraphicsContext,
+        font: Font
+    ) -> String? {
+        func shortened(_ name: String, width: CGFloat) -> String? {
+            let label = sampleLabel(name, context: context, font: font, width: width)
+            return label.isEmpty || label == "…" ? nil : label
+        }
+        guard let value else { return name.flatMap { shortened($0, width: width) } }
+        if let name {
+            let suffix = " · \(value)"
+            let suffixWidth = measureText(suffix, context: context, font: font).width
+            if let label = shortened(name, width: width - suffixWidth) { return label + suffix }
+        }
+        return measureText(value, context: context, font: font).width <= width ? value : nil
     }
 
     static func drawHistogram(

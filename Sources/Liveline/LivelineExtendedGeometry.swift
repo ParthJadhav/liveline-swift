@@ -9,6 +9,7 @@ struct LivelineTimelineMark {
 }
 
 struct LivelineTimelineGeometry {
+    var plotRect: CGRect
     var progress: Double
     var laneCount: Int
     var laneHeight: CGFloat
@@ -163,6 +164,7 @@ extension LivelineRenderer {
             )
         }
         return LivelineTimelineGeometry(
+            plotRect: plotClip(layout).boundingRect,
             progress: progress,
             laneCount: laneCount,
             laneHeight: laneHeight,

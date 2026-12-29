@@ -161,7 +161,7 @@ extension LivelineRenderer {
     ) {
         let progress = LivelineMath.easedReveal(reveal)
         guard !points.isEmpty, progress > 0.001 else { return }
-        let width = bucketWidth(sortedTimes: points.lazy.map(\.time), layout: layout, ratio: style.resolvedWidthRatio, maximum: 48)
+        let width = bucketWidth(sortedTimes: points.lazy.map(\.time), layout: layout, ratio: style.resolvedWidthRatio, maximum: maximumBarWidth)
         var layer = context
         layer.clip(to: plotClip(layout))
 
@@ -182,8 +182,8 @@ extension LivelineRenderer {
             ).enumerated() {
                 let lowerY = layout.y(for: segment.lower * localReveal)
                 let upperY = layout.y(for: segment.upper * localReveal)
-                let top = min(lowerY, upperY) + style.resolvedSegmentSpacing / 2
                 let height = max(abs(lowerY - upperY) - style.resolvedSegmentSpacing, 1)
+                let top = min(min(lowerY, upperY) + style.resolvedSegmentSpacing / 2, layout.bottomY - height)
                 let rect = CGRect(x: x - width / 2, y: top, width: width, height: height)
                 let radius = min(style.resolvedCornerRadius, width / 2, height / 2)
                 layer.fill(
@@ -323,16 +323,21 @@ extension LivelineRenderer {
         textScale: LivelineTextScale
     ) {
         guard style.showsLabels else { return }
-        for mark in geometry.marks where mark.reveal > 0.72 && mark.rect.width > 30 {
+        let font = textScale.font(9, weight: .semibold)
+        for mark in geometry.marks where mark.reveal > 0.72 {
+            let visible = mark.rect.intersection(geometry.plotRect)
+            guard visible.width > 30 else { continue }
+            let label = sampleLabel(mark.item.label, context: context, font: font, width: visible.width - 12)
+            guard !label.isEmpty, label != "…" else { continue }
             var labelLayer = context
             labelLayer.opacity *= LivelineMath.easedReveal((mark.reveal - 0.72) / 0.28)
             drawText(
-                mark.item.label,
+                label,
                 context: &labelLayer,
-                at: CGPoint(x: mark.rect.midX, y: mark.rect.midY),
+                at: CGPoint(x: visible.midX, y: mark.rect.midY),
                 anchor: .center,
                 color: .white.opacity(0.92),
-                font: textScale.font(9, weight: .semibold)
+                font: font
             )
         }
     }
@@ -578,13 +583,22 @@ extension LivelineRenderer {
 
         var valueLayer = context
         valueLayer.opacity *= LivelineMath.easedReveal((geometry.progress - 0.55) / 0.45)
+        let total = formatValue(geometry.total)
+        let size = fittedFontSize(
+            total,
+            preferred: min(max(15, geometry.innerRadius * 0.34), 32),
+            minimum: 15,
+            maximumWidth: geometry.innerRadius * 1.5,
+            context: context,
+            textScale: textScale
+        )
         drawText(
-            formatValue(geometry.total),
+            total,
             context: &valueLayer,
             at: geometry.center,
             anchor: .center,
             color: palette.tooltipText,
-            font: textScale.font(15, weight: .semibold, design: .rounded)
+            font: textScale.font(size, weight: .semibold, design: .rounded)
         )
     }
 
@@ -706,8 +720,17 @@ extension LivelineRenderer {
         guard style.showsValue else { return }
         var valueLayer = context
         valueLayer.opacity *= LivelineMath.easedReveal((geometry.revealProgress - 0.35) / 0.65)
+        let value = formatValue(geometry.displayedValue)
+        let size = fittedFontSize(
+            value,
+            preferred: min(max(24, geometry.gauge.radius * 0.26), 44),
+            minimum: 24,
+            maximumWidth: geometry.gauge.radius * 1.4,
+            context: context,
+            textScale: textScale
+        )
         drawText(
-            formatValue(geometry.displayedValue),
+            value,
             context: &valueLayer,
             at: CGPoint(
                 x: geometry.gauge.center.x,
@@ -715,7 +738,26 @@ extension LivelineRenderer {
             ),
             anchor: .center,
             color: palette.tooltipText,
-            font: textScale.font(24, weight: .semibold, design: .rounded)
+            font: textScale.font(size, weight: .semibold, design: .rounded)
         )
+    }
+
+    /// The size for the number inside a ring: `preferred`, or less when the
+    /// text is wider than `maximumWidth`, but never below `minimum`. Every digit
+    /// is measured as a zero so a counting value keeps its size.
+    static func fittedFontSize(
+        _ text: String,
+        preferred: CGFloat,
+        minimum: CGFloat,
+        maximumWidth: CGFloat,
+        context: GraphicsContext,
+        textScale: LivelineTextScale
+    ) -> CGFloat {
+        guard preferred > minimum else { return minimum }
+        let widest = String(text.map { $0.isWholeNumber ? "0" : $0 })
+        let font = textScale.font(preferred, weight: .semibold, design: .rounded)
+        let width = measureText(widest, context: context, font: font).width
+        guard width > maximumWidth else { return preferred }
+        return max(preferred * maximumWidth / width, minimum)
     }
 }

@@ -73,10 +73,14 @@ extension LivelineRenderer {
         formatValue: (Double) -> String,
         textScale: LivelineTextScale,
         alpha: Double,
+        restingBaseline: Double? = nil,
         fadeEffects: Bool,
         deltaTime: TimeInterval
     ) {
         guard alpha > 0.01 else { return }
+        // Decided before a scale cut suspends the fades, so labels keep their
+        // strength while a chart that uses them is panned.
+        let rampsAtEdges = fadeEffects
         let fadeEffects = fadeEffects && !state.cutsValueRange
         var layer = context
         layer.opacity *= alpha
@@ -102,8 +106,10 @@ extension LivelineRenderer {
             guard y >= layout.padding.top - 2, y <= layout.bottomY + 2 else { continue }
 
             let edgeDistance = min(y - layout.padding.top, layout.bottomY - y)
-            let edgeAlpha = max(0, min(1, edgeDistance / 32))
-            let labelAlpha = (isDivisible(value, by: coarse) ? 1 : fineTarget) * Double(edgeAlpha)
+            // The baseline the marks stand on is labeled at the very edge.
+            let isResting = restingBaseline.map { abs(value - $0) < fine * 0.001 } ?? false
+            let edgeAlpha = isResting ? 1 : edgeStrength(edgeDistance / 32, ramps: rampsAtEdges)
+            let labelAlpha = (isDivisible(value, by: coarse) ? 1 : fineTarget) * edgeAlpha
             targets[value] = labelAlpha
         }
 
@@ -171,6 +177,13 @@ extension LivelineRenderer {
         }
     }
 
+    /// How strongly a label near the end of its axis is drawn. The ramp helps
+    /// labels enter and leave a moving chart. Without fade effects a half-faded
+    /// label looks like a fault, so it is drawn in full or not at all.
+    static func edgeStrength(_ ramp: CGFloat, ramps: Bool) -> Double {
+        ramps ? Double(max(0, min(1, ramp))) : ramp >= 0.5 ? 1 : 0
+    }
+
     static func drawTimeAxis(
         context: inout GraphicsContext,
         layout: LivelineLayout,
@@ -219,7 +232,7 @@ extension LivelineRenderer {
             let x = layout.x(for: labelTime)
             let isTarget = targets.contains(key)
             let edgeDistance = min(x - layout.plotLeftX, layout.rightX - x)
-            let target = isTarget ? max(0, min(1, edgeDistance / 50)) : 0
+            let target = isTarget ? edgeStrength(edgeDistance / 50, ramps: fadeEffects) : 0
             var next = fadeEffects ? LivelineMath.lerp(label.alpha, target, speed: 0.08, deltaTime: deltaTime) : target
             if abs(next - target) < 0.02 { next = target }
             if next < 0.01, target == 0 {
