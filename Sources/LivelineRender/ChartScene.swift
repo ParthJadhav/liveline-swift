@@ -217,7 +217,9 @@ struct ChartScene: View {
         } else {
             sampleCount = options.values.count
         }
-        return max(30, Double(max(sampleCount - 1, 1)) * sampleInterval + 12)
+        // A candle starts one interval before its close, so the first needs it too.
+        let intervals = max(sampleCount - 1, 1) + (options.chart == .candle ? 1 : 0)
+        return max(30, Double(intervals) * sampleInterval + 12)
     }
 
     private func timePoints(_ values: [Double]) -> [LivelinePoint] {

@@ -1,5 +1,6 @@
 #if os(macOS)
 import Liveline
+import SwiftUI
 import XCTest
 @testable import LivelineRender
 
@@ -60,6 +61,64 @@ final class ChartSceneTests: XCTestCase {
             }
             XCTAssertGreaterThan(padding(.bars).right ?? 0, padding(.donut).right ?? 0)
         }
+    }
+
+    @MainActor
+    func testTheFirstAndLastCandleBodiesAreWholeInALongSeries() throws {
+        for count in [6, 50, 100] {
+            var options = RenderOptions()
+            (options.chart, options.style, options.showValue) = (.candle, .standard, false)
+            // Only the first and the last candle rise, so only they are green.
+            options.values = (0..<(count - 1)).map { 1_000 - Double($0) }
+            options.values.append(1_015 - Double(count - 2))
+
+            let scene = ChartScene(options: options, elapsedTime: 0)
+            let columns = try greenColumns(in: scene, width: options.width, height: options.height)
+            let padding = scene.chartPadding
+            let plotLeft = CGFloat(options.width) * 0.035 + (padding.left ?? 0)
+            let plotRight = CGFloat(options.width) * 0.965 - (padding.right ?? 0)
+            // A body is 70 % of a sample's 8 seconds wide, in a window that
+            // spans every candle and the 12 seconds beside them.
+            let body = (plotRight - plotLeft) * 8 * 0.7 / CGFloat(max(30, count * 8 + 12))
+
+            XCTAssertEqual(columns.count, 2, "\(count) candles: \(columns)")
+            let first = try XCTUnwrap(columns.first), last = try XCTUnwrap(columns.last)
+            XCTAssertEqual(CGFloat(first.count), body, accuracy: 2, "first of \(count)")
+            XCTAssertEqual(CGFloat(last.count), body, accuracy: 2, "last of \(count)")
+            XCTAssertGreaterThanOrEqual(CGFloat(first.lowerBound), plotLeft - 1, "first of \(count)")
+            XCTAssertLessThanOrEqual(CGFloat(last.upperBound), plotRight + 1, "last of \(count)")
+        }
+    }
+
+    /// The runs of neighbouring columns that hold the green of a rising candle.
+    /// The current price line is drawn fainter and does not count.
+    @MainActor
+    private func greenColumns(in scene: ChartScene, width: Int, height: Int) throws -> [Range<Int>] {
+        let view = NSHostingView(rootView: scene)
+        view.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let data = try XCTUnwrap(bitmap.bitmapData)
+
+        var runs: [Range<Int>] = []
+        for x in 0..<width {
+            let isGreen = (0..<height).contains { y in
+                let pixel = data + y * bitmap.bytesPerRow + x * 4
+                return Int(pixel[1]) > 120 && Int(pixel[1]) > Int(pixel[0]) + 60
+            }
+            guard isGreen else { continue }
+            if let run = runs.last, run.upperBound == x {
+                runs[runs.count - 1] = run.lowerBound..<(x + 1)
+            } else {
+                runs.append(x..<(x + 1))
+            }
+        }
+        return runs
     }
 
     /// The formula the scene used before the peak moved out of the loop.
