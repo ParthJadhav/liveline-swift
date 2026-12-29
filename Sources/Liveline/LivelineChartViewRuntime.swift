@@ -564,14 +564,13 @@ extension LivelineChart {
                     )
                     .foregroundColor(activeControlColor(configuration))
                     .background(controlBackground(active: true, configuration: configuration))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("liveline-live")
             .accessibilityLabel(Text(LivelineStrings.controlLive))
             .accessibilityHint(Text(LivelineStrings.controlLiveHint))
-            .padding(controlGroupPadding(configuration))
-            .background(groupBackground(configuration))
-            .clipShape(RoundedRectangle(cornerRadius: controlGroupCornerRadius(configuration), style: .continuous))
+            .modifier(controlGroup(configuration))
         }
     }
 
@@ -615,6 +614,7 @@ extension LivelineChart {
                             )
                             .foregroundColor(active ? activeControlColor(configuration) : inactiveControlColor(configuration))
                             .background(controlBackground(active: active, configuration: configuration))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("liveline-window-\(option.label)")
@@ -623,9 +623,7 @@ extension LivelineChart {
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            .padding(controlGroupPadding(configuration))
-            .background(groupBackground(configuration))
-            .clipShape(RoundedRectangle(cornerRadius: controlGroupCornerRadius(configuration), style: .continuous))
+            .modifier(controlGroup(configuration))
         }
     }
 
@@ -636,9 +634,7 @@ extension LivelineChart {
                 modeButton(mode: .line, active: lineMode, configuration: configuration)
                 modeButton(mode: .candle, active: !lineMode, configuration: configuration)
             }
-            .padding(controlGroupPadding(configuration))
-            .background(groupBackground(configuration))
-            .clipShape(RoundedRectangle(cornerRadius: controlGroupCornerRadius(configuration), style: .continuous))
+            .modifier(controlGroup(configuration))
         }
     }
 
@@ -654,6 +650,7 @@ extension LivelineChart {
                     minHeight: resolvedControlHitDimension
                 )
                 .background(controlBackground(active: active, configuration: configuration))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(mode == .line ? "liveline-mode-line" : "liveline-mode-candle")
@@ -700,6 +697,7 @@ extension LivelineChart {
                         )
                         .foregroundColor(visible ? activeControlColor(configuration) : inactiveControlColor(configuration))
                         .background(controlBackground(active: visible, configuration: configuration))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!canToggle)
@@ -718,9 +716,7 @@ extension LivelineChart {
                     .accessibilityAddTraits(visible ? .isSelected : [])
                 }
             }
-            .padding(controlGroupPadding(configuration))
-            .background(groupBackground(configuration))
-            .clipShape(RoundedRectangle(cornerRadius: controlGroupCornerRadius(configuration), style: .continuous))
+            .modifier(controlGroup(configuration))
         }
     }
 
@@ -764,6 +760,15 @@ extension LivelineChart {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: configuration.windowStyle == .rounded ? 999 : 4, style: .continuous))
+        .padding(.vertical, LivelineControlMetrics.chipVerticalInset)
+    }
+
+    func controlGroup(_ configuration: LivelineChartConfiguration) -> LivelineControlGroupModifier {
+        LivelineControlGroupModifier(
+            padding: controlGroupPadding(configuration),
+            background: groupBackground(configuration),
+            cornerRadius: controlGroupCornerRadius(configuration)
+        )
     }
 
     func controlGroupPadding(_ configuration: LivelineChartConfiguration) -> CGFloat {
@@ -1029,4 +1034,22 @@ extension LivelineChart {
         endHover(source: .scrub, configuration: configuration)
     }
     #endif
+}
+
+/// Draws the box around a row of chips. Clipping the row to the box instead
+/// would also cut the chips' tap area.
+struct LivelineControlGroupModifier: ViewModifier {
+    let padding: CGFloat
+    let background: Color
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(background)
+                    .padding(.vertical, LivelineControlMetrics.chipVerticalInset)
+            )
+    }
 }

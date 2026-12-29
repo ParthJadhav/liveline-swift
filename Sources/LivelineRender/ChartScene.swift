@@ -55,7 +55,7 @@ struct ChartScene: View {
             let candles = candleValues(values)
             let close = candles.last?.close ?? 0
             return AnyView(LivelineChart(
-                data: candles.map { LivelinePoint(time: $0.time, value: $0.close) },
+                data: candles.map { LivelinePoint(time: $0.time + sampleInterval, value: $0.close) },
                 value: close,
                 candles: candles,
                 candleWidth: sampleInterval,
@@ -185,17 +185,29 @@ struct ChartScene: View {
     private var outerVerticalPadding: CGFloat {
         max(4, CGFloat(options.height) * 0.055)
     }
-    private var chartPadding: LivelinePadding {
+    var chartPadding: LivelinePadding {
         let width = CGFloat(options.width)
         let height = CGFloat(options.height)
+        let top = min(20, max(6, height * 0.12))
+        let side = min(20, max(6, width * 0.08))
         return LivelinePadding(
-            top: min(20, max(6, height * 0.12)),
-            right: min(82, max(12, width * 0.20)),
-            bottom: min(38, max(10, height * 0.18)),
-            left: options.chart == .heatmap
-                ? min(76, max(16, width * 0.25))
-                : min(20, max(6, width * 0.08))
+            top: top,
+            right: hasValueAxis ? min(82, max(12, width * 0.20)) : side,
+            bottom: hasTimeAxis ? min(38, max(10, height * 0.18)) : top,
+            left: options.chart == .heatmap ? min(76, max(16, width * 0.25)) : side
         )
+    }
+    private var hasValueAxis: Bool {
+        switch options.chart {
+        case .timeline, .heatmap, .radar, .donut, .gauge, .funnel: false
+        case .line, .bars, .candle, .multi, .stackedBar, .stackedArea: true
+        }
+    }
+    private var hasTimeAxis: Bool {
+        switch options.chart {
+        case .radar, .donut, .gauge, .funnel: false
+        case .line, .bars, .candle, .multi, .stackedBar, .stackedArea, .timeline, .heatmap: true
+        }
     }
     private var chartWindow: TimeInterval {
         let sampleCount: Int
@@ -205,7 +217,9 @@ struct ChartScene: View {
         } else {
             sampleCount = options.values.count
         }
-        return max(30, Double(max(sampleCount - 1, 1)) * sampleInterval + 12)
+        // A candle starts one interval before its close, so the first needs it too.
+        let intervals = max(sampleCount - 1, 1) + (options.chart == .candle ? 1 : 0)
+        return max(30, Double(intervals) * sampleInterval + 12)
     }
 
     private func timePoints(_ values: [Double]) -> [LivelinePoint] {
@@ -218,8 +232,9 @@ struct ChartScene: View {
         values.enumerated().map { index, close in
             let open = index == 0 ? close * 0.985 : values[index - 1]
             let spread = max(abs(close - open) * 0.45, max(abs(close), 1) * 0.018)
+            // A candle's time is its start. The last one closes at the base time.
             return LivelineCandle(
-                time: baseTime - Double(values.count - index - 1) * sampleInterval,
+                time: baseTime - Double(values.count - index) * sampleInterval,
                 open: open,
                 high: max(open, close) + spread,
                 low: min(open, close) - spread,

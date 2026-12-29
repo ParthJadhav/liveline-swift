@@ -97,7 +97,10 @@ enum LivelineRenderer {
         let anchor = anchorTime(latestTime: input.semantics.latestTime, timelineTimestamp: presentationTimestamp, window: effectiveWindow)
         let needsArrowRoom = capabilities.isLiveLine && showBadge && config.showsMomentum
         let buffer = needsArrowRoom ? max(baseBuffer, Double(37 / chartWidth)) : baseBuffer
-        let liveRightEdge = anchor + effectiveWindow * buffer
+        let liveRightEdge = anchor + max(
+            effectiveWindow * buffer,
+            liveMarkRoom(content: input.content, anchor: anchor, window: effectiveWindow, plotWidth: chartWidth)
+        )
         state.liveRightEdge = liveRightEdge
         // A frozen viewport substitutes its own right edge and nothing else
         // changes: decimation, hover narrowing, the time axis, and the prepared
@@ -272,7 +275,7 @@ enum LivelineRenderer {
         }
 
         if config.grid, capabilities.usesCartesianGrid {
-            drawGrid(context: &layer, layout: layout, palette: palette, state: state, formatValue: input.semantics.axisFormatter(config.formatValue), textScale: textScale, alpha: revealAmount(state.chartReveal, over: capabilities.axisReveal, fadeEffects: config.fadeEffects), fadeEffects: config.fadeEffects, deltaTime: dt)
+            drawGrid(context: &layer, layout: layout, palette: palette, state: state, formatValue: input.semantics.axisFormatter(config.formatValue), textScale: textScale, alpha: revealAmount(state.chartReveal, over: capabilities.axisReveal, fadeEffects: config.fadeEffects), restingBaseline: renderData.restingBaseline, fadeEffects: config.fadeEffects, deltaTime: dt)
         }
 
         // Bands sit between the grid and the marks: a backdrop for the data
@@ -604,7 +607,7 @@ extension LivelineRenderer {
     ) -> ClosedRange<Double> {
         if let rangeOverride = renderData.rangeOverride {
             return rangeIncludingActivePoint(
-                rangeOverride,
+                rangeStandingOnBaseline(rangeOverride, renderData: renderData),
                 renderData: renderData,
                 visibleTimeRange: visibleTimeRange,
                 config: config
@@ -620,11 +623,23 @@ extension LivelineRenderer {
             exaggerate: config.exaggerate
         )
         return rangeIncludingActivePoint(
-            range,
+            rangeStandingOnBaseline(range, renderData: renderData),
             renderData: renderData,
             visibleTimeRange: visibleTimeRange,
             config: config
         )
+    }
+
+    /// Drops the margin below marks that all rise from their baseline, so they
+    /// stand on the time axis.
+    static func rangeStandingOnBaseline(
+        _ range: ClosedRange<Double>,
+        renderData: LivelinePreparedChart
+    ) -> ClosedRange<Double> {
+        guard let baseline = renderData.restingBaseline,
+              range.lowerBound < baseline, baseline < range.upperBound
+        else { return range }
+        return baseline...range.upperBound
     }
 
     static func rangeIncludingActivePoint(

@@ -159,6 +159,8 @@ enum LivelineRemoteSelectionPolicy {
 
 enum LivelineControlMetrics {
     static let minimumHitDimension: CGFloat = 44
+    /// Drawn chips are this much shorter than their tap area, above and below.
+    static let chipVerticalInset: CGFloat = 8
 }
 
 /// Recognition policy for the iOS scrub pan. UIKit applies its own movement

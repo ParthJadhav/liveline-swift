@@ -27,7 +27,7 @@ extension LivelineRenderer {
             layout: layout,
             ratio: style.resolvedWidthRatio,
             minimum: 1,
-            maximum: 48
+            maximum: maximumBarWidth
         )
 
         for (index, point) in points.enumerated() {
@@ -36,8 +36,9 @@ extension LivelineRenderer {
             let x = layout.x(for: point.time)
             let valueY = layout.clampedY(for: point.value)
             let displayedY = baselineY + (valueY - baselineY) * CGFloat(localReveal)
-            let top = min(displayedY, baselineY)
             let height = max(abs(displayedY - baselineY), 1)
+            // A bar at the baseline keeps its sliver when that is the plot's bottom.
+            let top = min(displayedY, baselineY, layout.bottomY - height)
             let rect = CGRect(x: x - width / 2, y: top, width: width, height: height)
             let radius = min(style.resolvedCornerRadius, width / 2, height / 2)
             let color = point.value >= style.resolvedBaseline ? (style.positiveColor ?? palette.line) : style.negativeColor
@@ -242,7 +243,11 @@ extension LivelineRenderer {
         let progress = LivelineMath.easedReveal(reveal)
         guard !points.isEmpty, progress > 0.001 else { return }
         var layer = context
-        layer.clip(to: plotClip(layout))
+        // Heads are centered inside the plot, so one resting on the plot's bottom
+        // edge reaches past it by half its size.
+        var clip = plotClip(layout).boundingRect
+        clip.size.height += style.resolvedHeadSize / 2 + style.resolvedOutlineWidth
+        layer.clip(to: Path(clip))
         let baselineY = layout.clampedY(for: style.resolvedBaseline)
 
         if style.showsBaseline {
@@ -350,7 +355,7 @@ extension LivelineRenderer {
             layout: layout,
             ratio: style.resolvedWidthRatio,
             minimum: 3,
-            maximum: 40
+            maximum: maximumBoxPlotWidth
         )
         let whiskerWidth = width * style.resolvedWhiskerWidthRatio
 
@@ -415,7 +420,7 @@ extension LivelineRenderer {
             sortedTimes: segments.lazy.map(\.time),
             layout: layout,
             ratio: style.resolvedWidthRatio,
-            maximum: 48
+            maximum: maximumBarWidth
         )
 
         var layer = context
