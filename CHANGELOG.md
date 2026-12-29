@@ -45,6 +45,8 @@
   every node stays inside the plot, instead of overflowing it.
 - Scrubbing a right-to-left candle chart with `fadeEffects` on dims the newer
   candles, as line mode does, instead of the older ones.
+- Tooltips and `onHover` on bars, scatter, candles and other separate marks select
+  only marks inside the plot, instead of one hidden just before its left edge.
 
 ## 0.9.0 - 2026-12-22
 

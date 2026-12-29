@@ -19,7 +19,7 @@ enum LivelineInteractionBuilder {
         var snapshot = LivelineInteractionSnapshot(
             layout: layout,
             points: behavior == .discrete
-                ? prepared.hoverPoints.livelineVisible(in: selectableRange(for: content, in: layout))
+                ? prepared.hoverPoints.livelineVisible(in: layout.visibleRange)
                 : prepared.hoverPoints,
             behavior: behavior,
             isEnabled: configuration.resolvesTooltipSelection,
@@ -49,17 +49,6 @@ enum LivelineInteractionBuilder {
     ) -> [LivelinePoint] {
         guard case let .stackedAreas(_, style) = content, style.baseline == .centered else { return [] }
         return prepared.rangePoints
-    }
-
-    /// The times of the samples hover can select. Charts that connect their
-    /// samples read the ones just before the plot only to draw what enters it.
-    private static func selectableRange(
-        for content: LivelineChartContent, in layout: LivelineLayout
-    ) -> ClosedRange<TimeInterval> {
-        switch content {
-        case .line, .series, .steps, .range, .stackedAreas: layout.visibleRange
-        default: layout.sampleRange
-        }
     }
 
     private static func targetScope(
@@ -94,7 +83,9 @@ enum LivelineInteractionBuilder {
     ) -> [LivelineInteractionTarget] {
         let value = configuration.formatValue
         let time = configuration.formatTime
-        let visibleRange = selectableRange(for: content, in: layout)
+        // Only what the plot shows can be selected. Samples just before it are
+        // read to draw what enters the plot, and to fit the value axis.
+        let visibleRange = layout.visibleRange
 
         switch content {
         case .line:
