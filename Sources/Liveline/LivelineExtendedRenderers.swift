@@ -584,10 +584,8 @@ extension LivelineRenderer {
             }
         }
 
-        var valueLayer = context
-        valueLayer.opacity *= LivelineMath.easedReveal((geometry.progress - 0.55) / 0.45)
         let total = formatValue(geometry.total)
-        let size = fittedFontSize(
+        let fitted = fittedFontSize(
             total,
             preferred: min(max(15, geometry.innerRadius * 0.34), 32),
             minimum: 15,
@@ -595,6 +593,21 @@ extension LivelineRenderer {
             context: context,
             textScale: textScale
         )
+        // Without a hole there is no ring to stay clear of.
+        guard let size = geometry.innerRadius <= 0 ? fitted : ringClearFontSize(
+            total,
+            size: fitted,
+            minimum: 15,
+            at: geometry.center,
+            ringCenter: geometry.center,
+            ringRadius: geometry.pathRadius,
+            ringWidth: geometry.ringWidth,
+            degrees: 0...360,
+            context: context,
+            textScale: textScale
+        ) else { return }
+        var valueLayer = context
+        valueLayer.opacity *= LivelineMath.easedReveal((geometry.progress - 0.55) / 0.45)
         drawText(
             total,
             context: &valueLayer,
@@ -721,24 +734,42 @@ extension LivelineRenderer {
         textScale: LivelineTextScale
     ) {
         guard style.showsValue else { return }
+        let center = CGPoint(
+            x: geometry.gauge.center.x,
+            y: geometry.gauge.center.y + min(10, geometry.gauge.radius * 0.08)
+        )
+        func fontSize(_ text: String) -> CGFloat? {
+            ringClearFontSize(
+                text,
+                size: fittedFontSize(
+                    text,
+                    preferred: min(max(24, geometry.gauge.radius * 0.26), 44),
+                    minimum: 24,
+                    maximumWidth: geometry.gauge.radius * 1.4,
+                    context: context,
+                    textScale: textScale
+                ),
+                minimum: 24,
+                at: center,
+                ringCenter: geometry.gauge.center,
+                ringRadius: geometry.gauge.radius,
+                ringWidth: style.resolvedLineWidth,
+                degrees: geometry.startDegrees...geometry.endDegrees,
+                context: context,
+                textScale: textScale
+            )
+        }
+        // The value to come must fit as well, or the number would count up and
+        // then vanish.
+        if geometry.displayedValue != geometry.value, fontSize(formatValue(geometry.value)) == nil { return }
+        let value = formatValue(geometry.displayedValue)
+        guard let size = fontSize(value) else { return }
         var valueLayer = context
         valueLayer.opacity *= LivelineMath.easedReveal((geometry.revealProgress - 0.35) / 0.65)
-        let value = formatValue(geometry.displayedValue)
-        let size = fittedFontSize(
-            value,
-            preferred: min(max(24, geometry.gauge.radius * 0.26), 44),
-            minimum: 24,
-            maximumWidth: geometry.gauge.radius * 1.4,
-            context: context,
-            textScale: textScale
-        )
         drawText(
             value,
             context: &valueLayer,
-            at: CGPoint(
-                x: geometry.gauge.center.x,
-                y: geometry.gauge.center.y + min(10, geometry.gauge.radius * 0.08)
-            ),
+            at: center,
             anchor: .center,
             color: palette.tooltipText,
             font: textScale.font(size, weight: .semibold, design: .rounded)
@@ -757,10 +788,51 @@ extension LivelineRenderer {
         textScale: LivelineTextScale
     ) -> CGFloat {
         guard preferred > minimum else { return minimum }
-        let widest = String(text.map { $0.isWholeNumber ? "0" : $0 })
-        let font = textScale.font(preferred, weight: .semibold, design: .rounded)
-        let width = measureText(widest, context: context, font: font).width
+        let width = numberWidth(text, size: preferred, context: context, textScale: textScale)
         guard width > maximumWidth else { return preferred }
         return max(preferred * maximumWidth / width, minimum)
+    }
+
+    /// `size` when the number, centred on `center`, stays clear of the ring
+    /// around it. Enlarged text falls back to its regular `minimum`. A number
+    /// that touches the ring even then is left out, which `nil` stands for.
+    static func ringClearFontSize(
+        _ text: String,
+        size: CGFloat,
+        minimum: CGFloat,
+        at center: CGPoint,
+        ringCenter: CGPoint,
+        ringRadius: CGFloat,
+        ringWidth: CGFloat,
+        degrees: ClosedRange<Double>,
+        context: GraphicsContext,
+        textScale: LivelineTextScale
+    ) -> CGFloat? {
+        [size, minimum / textScale.factor].first { size in
+            let halfWidth = numberWidth(text, size: size, context: context, textScale: textScale) / 2
+            // Digits are about 0.7 of the font size high.
+            let halfHeight = textScale.scaled(size) * 0.35
+            return !stride(from: degrees.lowerBound, through: degrees.upperBound, by: 2).contains { angle in
+                let point = LivelineMath.polarPoint(center: ringCenter, radius: ringRadius, angle: angle * .pi / 180)
+                return hypot(
+                    max(abs(point.x - center.x) - halfWidth, 0),
+                    max(abs(point.y - center.y) - halfHeight, 0)
+                ) < ringWidth / 2
+            }
+        }
+    }
+
+    /// The width of a number with every digit measured as a zero.
+    private static func numberWidth(
+        _ text: String,
+        size: CGFloat,
+        context: GraphicsContext,
+        textScale: LivelineTextScale
+    ) -> CGFloat {
+        measureText(
+            String(text.map { $0.isWholeNumber ? "0" : $0 }),
+            context: context,
+            font: textScale.font(size, weight: .semibold, design: .rounded)
+        ).width
     }
 }

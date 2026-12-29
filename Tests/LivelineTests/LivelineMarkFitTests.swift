@@ -25,6 +25,7 @@ final class LivelineMarkFitTests: XCTestCase {
         fadeEffects: Bool = false,
         padding: LivelinePadding? = nil,
         isRTL: Bool = false,
+        textScale: LivelineTextScale = .standard,
         easingFrom previous: LivelineRenderState? = nil
     ) throws -> Drawn {
         let state = previous ?? LivelineRenderState()
@@ -36,7 +37,7 @@ final class LivelineMarkFitTests: XCTestCase {
                 content: content, semantics: content.semantics(activeWindow: window), accent: .blue, configuration: config,
                 motion: LivelineMotionPolicy(isPaused: false, requiresTimeline: false, settlesImmediately: previous == nil),
                 activeWindow: window, frozenRightEdge: frozenRightEdge, hiddenSeries: [], hoverLocation: nil,
-                timestamp: previous == nil ? 0 : 1.0 / 60, size: size, isRTL: isRTL
+                timestamp: previous == nil ? 0 : 1.0 / 60, size: size, textScale: textScale, isRTL: isRTL
             ))
         }
         .frame(width: size.width, height: size.height)
@@ -280,6 +281,42 @@ final class LivelineMarkFitTests: XCTestCase {
         let donut = LivelineChartContent.donut(data: [.init(id: "a", label: "", value: 88)], style: .init(showsLabels: false))
         XCTAssertLessThan(try textHeight(donut, small), 14)
         XCTAssertGreaterThan(try textHeight(donut, large), 19)
+    }
+
+    func testANumberThatWouldTouchItsRingIsLeftOut() throws {
+        let small = CGSize(width: 200, height: 150), large = CGSize(width: 960, height: 540)
+        func drawsANumber(
+            _ content: LivelineChartContent, _ size: CGSize, _ textScale: LivelineTextScale = .standard
+        ) throws -> Bool {
+            let drawn = try draw(content, size: size, padding: .init(top: 6, right: 6, bottom: 6, left: 6), textScale: textScale)
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            return stride(from: center.x - 24, to: center.x + 24, by: 1).contains { x in
+                stride(from: center.y - 10, to: center.y + size.height * 0.2, by: 1).contains { y in
+                    let pixel = color(drawn.image, x, y)
+                    return pixel.red < 0.4 && pixel.blue < 0.4
+                }
+            }
+        }
+        func gauge(_ value: Double, sweep: Double = 240) -> LivelineChartContent {
+            .gauge(value: value, range: 0...2_000_000, style: .init(
+                startAngleDegrees: 270 - sweep / 2, sweepDegrees: sweep, trackOpacity: 0.1, showsTicks: false
+            ))
+        }
+        func donut(_ value: Double, hole: CGFloat = 0.58) -> LivelineChartContent {
+            .donut(data: [.init(id: "a", label: "", value: value)], style: .init(
+                innerRadiusRatio: hole, colors: [.yellow], showsLabels: false
+            ))
+        }
+        for (name, make) in [("gauge", { gauge($0) }), ("donut", { donut($0) })] as [(String, (Double) -> LivelineChartContent)] {
+            XCTAssertTrue(try drawsANumber(make(72), small), name)
+            XCTAssertFalse(try drawsANumber(make(1_234_567.89), small), name)
+            XCTAssertTrue(try drawsANumber(make(1_234_567.89), large), name)
+        }
+        // Enlarged text goes back to its regular size before it is left out.
+        XCTAssertTrue(try drawsANumber(gauge(72), small, LivelineTextScale(factor: 1.8)))
+        // Nothing to touch: a short arc above the number, and a pie without a hole.
+        XCTAssertTrue(try drawsANumber(gauge(1_234_567.89, sweep: 60), small))
+        XCTAssertTrue(try drawsANumber(donut(1_234_567.89, hole: 0), small))
     }
 
     // MARK: Chips
