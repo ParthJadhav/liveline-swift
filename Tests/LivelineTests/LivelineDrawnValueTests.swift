@@ -631,10 +631,14 @@ final class LivelineDrawnValueTests: XCTestCase {
     /// What `onHover` reports and the tooltip selects with the pointer at `time`.
     @MainActor
     private func hover(
-        _ content: LivelineChartContent, at time: Double, rightEdge: Double, window: Double, isRTL: Bool = false
+        _ content: LivelineChartContent, at time: Double, rightEdge: Double, window: Double, lineMode: Bool = false,
+        isRTL: Bool = false
     ) throws -> (point: LivelineHoverPoint?, tooltip: LivelineTooltipSelection?, layout: LivelineLayout) {
         let state = LivelineRenderState()
-        _ = try draw(content, frozenRightEdge: rightEdge, now: 3_000, hoverTime: time, window: window, isRTL: isRTL, state: state)
+        _ = try draw(
+            content, frozenRightEdge: rightEdge, now: 3_000, lineMode: lineMode, hoverTime: time, window: window,
+            isRTL: isRTL, state: state
+        )
         let snapshot = try XCTUnwrap(state.interactionSnapshot)
         let location = CGPoint(x: snapshot.layout.x(for: time), y: 100)
         return (
@@ -707,6 +711,78 @@ final class LivelineDrawnValueTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    /// Every chart that draws a separate mark for each sample, 10 high.
+    private func discrete(at times: [Double]) -> [(name: String, content: LivelineChartContent)] {
+        let data = times.map { LivelinePoint(time: $0, value: 10) }
+        return [
+            ("bars", .bars(data: data, style: .init())),
+            ("scatter", .scatter(data: data, value: 10, style: .init())),
+            ("lollipops", .lollipops(data: data, style: .init())),
+            ("bubbles", .bubbles(data: times.map { .init(time: $0, value: 10, magnitude: 2) }, style: .init())),
+            ("box plots", .boxPlots(
+                data: times.map {
+                    .init(time: $0, minimum: 8, lowerQuartile: 9, median: 10, upperQuartile: 11, maximum: 12)
+                },
+                style: .init()
+            )),
+            ("waterfall", .waterfall(data: data, style: .init())),
+            ("error bars", .errorBars(data: times.map { .init(time: $0, value: 10, lower: 9, upper: 11) }, style: .init())),
+            ("dumbbells", .dumbbells(data: times.map { .init(time: $0, start: 8, end: 10) }, style: .init())),
+            ("stacked bars", .stackedBars(data: times.map { .init(time: $0, values: [4, 6]) }, style: .init())),
+        ]
+    }
+
+    @MainActor
+    func testHoverNeverSelectsAMarkJustBeforeThePlot() throws {
+        for isRTL in [false, true] {
+            // The plot opens at 100, a second after a mark that is not drawn.
+            for (name, content) in discrete(at: [99, 105, 110]) {
+                let (point, tooltip, _) = try hover(content, at: 100.5, rightEdge: 110, window: 10, isRTL: isRTL)
+                XCTAssertEqual(point?.time, 105, "\(name) hover, RTL \(isRTL)")
+                XCTAssertEqual(tooltip?.hover.time, 105, "\(name) tooltip, RTL \(isRTL)")
+                // A waterfall still counts the change before the plot.
+                XCTAssertEqual(tooltip?.hover.value, name == "waterfall" ? 20 : 10, name)
+            }
+            // A mark on the edge is drawn, so it can be selected.
+            for (name, content) in discrete(at: [99, 100, 105]) {
+                let (point, tooltip, _) = try hover(content, at: 100.5, rightEdge: 110, window: 10, isRTL: isRTL)
+                XCTAssertEqual(point?.time, 100, "\(name) hover, RTL \(isRTL)")
+                XCTAssertEqual(tooltip?.hover.time, 100, "\(name) tooltip, RTL \(isRTL)")
+            }
+            for (name, content) in discrete(at: [99]) {
+                let (point, tooltip, _) = try hover(content, at: 100.5, rightEdge: 110, window: 10, isRTL: isRTL)
+                XCTAssertNil(point, "\(name) has no mark in view to select, RTL \(isRTL)")
+                XCTAssertNil(tooltip, "\(name) has no mark in view to select, RTL \(isRTL)")
+            }
+        }
+    }
+
+    @MainActor
+    func testCandleTooltipsSelectOnlyWhatThePlotShows() throws {
+        func content(_ times: [Double], width: Double, ticks: [Double] = []) -> LivelineChartContent {
+            .candle(
+                data: times.map { .init(time: $0, value: 10) }, value: 10,
+                candles: times.map { .init(time: $0, open: 10, high: 12, low: 8, close: 10) },
+                candleWidth: width, liveCandle: nil, lineData: ticks.map { .init(time: $0, value: 10) }, lineValue: nil
+            )
+        }
+        for isRTL in [false, true] {
+            // Ends at 99.5, before the plot opens at 100.
+            let ended = try hover(content([98.5, 105, 109], width: 1), at: 100.5, rightEdge: 110, window: 10, isRTL: isRTL)
+            XCTAssertEqual(ended.tooltip?.hover.time, 105.5, "RTL \(isRTL)")
+            // Starts before the plot and reaches into it, so part of it is drawn.
+            let entering = try hover(content([99, 105, 109], width: 4), at: 100.5, rightEdge: 110, window: 10, isRTL: isRTL)
+            XCTAssertEqual(entering.tooltip?.hover.time, 101, "RTL \(isRTL)")
+
+            let line = try hover(
+                content([99, 105, 109], width: 4, ticks: [99, 105, 110]), at: 100.5, rightEdge: 110, window: 10,
+                lineMode: true, isRTL: isRTL
+            )
+            XCTAssertEqual(line.tooltip?.hover.time, 105, "RTL \(isRTL)")
+            XCTAssertEqual(try XCTUnwrap(line.point).time, 100.5, accuracy: 0.01, "the callback left the line, RTL \(isRTL)")
         }
     }
 
