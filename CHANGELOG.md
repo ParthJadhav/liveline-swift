@@ -43,6 +43,8 @@
   returning to it reuses its wording until the accessibility model changes.
 - Sankey diagrams with many nodes in a column shrink the gaps between them so
   every node stays inside the plot, instead of overflowing it.
+- Scrubbing a right-to-left candle chart with `fadeEffects` on dims the newer
+  candles, as line mode does, instead of the older ones.
 
 ## 0.9.0 - 2026-12-22
 
