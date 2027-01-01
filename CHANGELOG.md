@@ -49,6 +49,8 @@
   candles, as line mode does, instead of the older ones.
 - Tooltips and `onHover` on bars, scatter, candles and other separate marks select
   only marks inside the plot, instead of one hidden just before its left edge.
+- Tooltips on multi-series charts select the nearest sample of any visible series,
+  so a first series that stalls or reports rarely no longer holds them back.
 
 ## 0.9.0 - 2026-12-22
 
