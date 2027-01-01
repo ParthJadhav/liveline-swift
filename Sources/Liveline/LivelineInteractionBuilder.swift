@@ -591,7 +591,16 @@ enum LivelineInteractionBuilder {
                 rightEdge: layout.rightEdge,
                 includesLiveValue: state?.includesLiveValue ?? true
             ).filter(\.hasVisibleSlice)
-            let samples = lines.lazy.map { $0.points.livelineVisible(in: visibleRange) }.first { !$0.isEmpty } ?? []
+            // Any line's sample can be selected, so one that stops reporting or
+            // reports rarely does not hold the others back.
+            var samples: [LivelinePoint] = []
+            for sample in lines.flatMap({
+                interactionSlice($0.points.livelineVisible(in: visibleRange), nearestTo: targetLocation, layout: layout)
+            }).sorted(by: { $0.time < $1.time }) where sample.time != samples.last?.time {
+                // Report the first line's value there, as `onHover` does.
+                let value = lines.first.flatMap { LivelineMath.interpolateOrdered(points: $0.line, at: sample.time) }
+                samples.append(LivelinePoint(time: sample.time, value: value ?? sample.value))
+            }
             return interactionSlice(samples, nearestTo: targetLocation, layout: layout).map { point in
                 let rows = lines.compactMap { entry -> LivelineTooltipRow? in
                     guard let interpolated = LivelineMath.interpolateOrdered(

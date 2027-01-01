@@ -787,7 +787,7 @@ final class LivelineDrawnValueTests: XCTestCase {
     }
 
     @MainActor
-    func testATooltipSelectsFromTheFirstSeriesWithASampleInThePlot() throws {
+    func testATooltipIgnoresSeriesSamplesBeforeThePlot() throws {
         // The first series has two samples just before the plot opens at 601, and none in it.
         let paused = [599.5, 600.5, 900].map { LivelinePoint(time: $0, value: 5) }
         let frequent = stride(from: 0.0, through: 3_000, by: 10).map { LivelinePoint(time: $0, value: 100) }
