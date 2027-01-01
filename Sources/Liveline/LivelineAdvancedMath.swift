@@ -203,9 +203,10 @@ enum LivelineAdvancedMath {
         return start..<low
     }
 
-    // Decimal price ticks can land just below an integer after subtracting
-    // two large prices. Snap only within the rounding error of the operands.
-    private static func gridFloor(_ delta: Double, size: Double, anchor: Double) -> Double {
+    // Decimal price ticks and histogram bin edges can land just below an
+    // integer after subtracting two values. Snap only within the rounding
+    // error of the operands.
+    static func gridFloor(_ delta: Double, size: Double, anchor: Double) -> Double {
         let units = delta / size
         let nearest = units.rounded()
         let tolerance = min(0.000001, 4 * max(anchor.ulp, delta.ulp) / size)

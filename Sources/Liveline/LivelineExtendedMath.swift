@@ -237,7 +237,8 @@ extension LivelineMath {
         let width = (maximum - minimum) / Double(binCount)
         var counts = [Int](repeating: 0, count: binCount)
         for sample in samples {
-            let index = min(Int((sample - minimum) / width), binCount - 1)
+            let offset = LivelineAdvancedMath.gridFloor(sample - minimum, size: width, anchor: minimum)
+            let index = min(Int(offset), binCount - 1)
             counts[max(index, 0)] += 1
         }
         // Keep this construction deliberately imperative. The Swift compiler
